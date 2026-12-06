@@ -24,7 +24,7 @@ def add_normalized(
     target_sum: float = 1e4,
     log1p: bool = True,
 ):
-    """Each row scaled to ``target_sum`` total counts, then ``log1p``; sparse stays sparse."""
+    """Each row scaled to ``target_sum`` total counts, then ``log1p``, as float32; sparse stays sparse, in its format."""
 
 
 @implementation(
@@ -36,9 +36,10 @@ def add_normalized(
 def _add_normalized(adata, *, use, out, target_sum, log1p):
     import scanpy as sc
 
-    tmp = ad.AnnData(get(adata, use).copy())  # scanpy works in place, on this copy
+    x = get(adata, use)
+    tmp = ad.AnnData(x.astype(np.float32))  # scanpy works in place, on this copy
     sc.pp.normalize_total(tmp, target_sum=target_sum)
     if log1p:
         sc.pp.log1p(tmp)
     y: Any = tmp.X
-    HANDLER.put(adata, out, y.astype(np.float32))
+    HANDLER.put(adata, out, y if isinstance(x, np.ndarray) else y.asformat(x.format))  # scanpy makes CSC into CSR
