@@ -52,9 +52,17 @@ def test_mask_values_match_by_value(adata):
         add_mask(adata, use=["obs", "dose"], values=["0"], out=["obs", "m2"])
 
 
-def test_split_fractions_leave_rows_to_train_on(adata):
-    with pytest.raises(PlanError, match="nothing to train on"):
-        add_split_labels(adata, out=["obs", "split"], test_frac=0.7, val_frac=0.5)
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        ({"test_frac": 0.7, "val_frac": 0.5}, "nothing to train on"),
+        ({"test_frac": -0.1}, r"fractions are not negative: test_frac=-0.1, val_frac=0.1"),
+        ({"group_by": ["drug"], "test": ["d0", "d1"], "val": ["d1"]}, r"\['d1'\] are both test and val groups"),
+    ],
+)
+def test_impossible_splits_are_refused(adata, params, message):
+    with pytest.raises(PlanError, match=message):
+        add_split_labels(adata, out=["obs", "split"], **params)
 
 
 def test_a_materialized_copy_in_memory_is_writeable(adata):
