@@ -41,6 +41,12 @@ def test_select_by_names_reorders_and_renames(adata):
     assert materialize(adata).n_obs == adata.n_obs
 
 
+def test_a_mask_selects_by_position_when_names_repeat(adata):
+    adata.obs_names = ["c"] * adata.n_obs
+    adata.obs["first"] = np.arange(adata.n_obs) < 3
+    assert select(adata, mask=["obs", "first"]).n_obs == 3
+
+
 def test_a_mask_of_the_other_axis_is_refused(adata):
     from annchain import PlanError
 

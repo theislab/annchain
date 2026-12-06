@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import Any
 
 import anndata as ad
+import numpy as np
 import pandas as pd
 from annchain import ALL, ANY, implementation, same_as, step
 from annchain.types import (
@@ -61,8 +63,9 @@ def _select_axis(adata: ad.AnnData, axis: str, indexer) -> ad.AnnData:
 @implementation(select, name="anndata", accepts=ANY, produces=ANY)
 def _select(adata, *, axis, names, mask: Field | None, rename):
     index: pd.Index = getattr(adata, f"{axis}_names")
+    keep: Any
     if mask is not None:
-        keep: pd.Index = index[as_mask(adata, mask)]
+        keep = np.flatnonzero(as_mask(adata, mask))  # positions: names may repeat
     elif names is not None:
         keep = pd.Index([str(n) for n in names])
         if len(missing := keep.difference(index)):
@@ -70,8 +73,8 @@ def _select(adata, *, axis, names, mask: Field | None, rename):
         if keep.has_duplicates:
             raise ValueError("names repeat")
     else:
-        keep = index
-    if not len(keep):
+        keep = np.arange(len(index))
+    if len(keep) == 0:
         raise ValueError(f"nothing selected along {axis}")
     out = _select_axis(adata, axis, keep)
     if rename:
