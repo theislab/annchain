@@ -1,9 +1,13 @@
 # annchain-extra
 
-Analysis steps on AnnData for [annchain](https://github.com/theislab/annchain), registered through the
-`annchain.steps` entry points. The AnnData type and `anndata:load`, `anndata:write`, `anndata:select`, `anndata:sort`
-and `anndata:concat` are in annchain itself (`annchain.anndata`).
+Analysis steps on AnnData for [annchain](https://github.com/theislab/annchain), and `zarrs` implementations of
+`anndata:load` and `anndata:write`, registered through the `annchain.steps` entry points. The AnnData type and
+`anndata:load`, `anndata:write`, `anndata:select`, `anndata:sort` and `anndata:concat` are in annchain itself
+(`annchain.anndata`).
 
+- `zarrs` implementations of `anndata:load` and `anndata:write`: annchain's own, reading and writing with the
+  [zarrs](https://github.com/zarrs/zarrs-python) codec pipeline. With this package installed, a plan names the one it
+  wants (`impl: zarrs` or `impl: anndata`).
 - `anndata:materialize`, `anndata:add_materialized`
 - `anndata:add_split_labels`, `anndata:add_mask`
 - `anndata:add_normalized` and `anndata:add_pca` (scanpy), `anndata:add_zscore` (scikit-learn), `anndata:add_whitening`
@@ -12,9 +16,9 @@ and `anndata:concat` are in annchain itself (`annchain.anndata`).
 ```yaml
 inputs: {cells: cells.zarr}
 steps:
-  - {step: "anndata:load", inputs: {source: cells}, fields: [[layers, null], [var, shared]], lazy: [[layers, null]]}
+  - {step: "anndata:load", impl: zarrs, inputs: {source: cells}, fields: [[layers, null], [var, shared]], lazy: [[layers, null]]}
   - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, null], mask_var: [var, shared], out: [obsm, pca]}
-  - {step: "anndata:write", inputs: {adata: adata}, target: pca.zarr, fields: [[obsm, pca], [varm, pca], [uns, pca]]}
+  - {step: "anndata:write", impl: zarrs, inputs: {adata: adata}, target: pca.zarr, fields: [[obsm, pca], [varm, pca], [uns, pca]]}
 ```
 
 A later plan reads `[cells.zarr, pca.zarr]` as one AnnData.

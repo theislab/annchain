@@ -78,8 +78,8 @@ def test_normalized_values(adata):
 
 @pytest.mark.parametrize("mode", ["lazy", "backed"])
 def test_pca_of_lazy_or_backed_x_matches_in_memory(base, mode):
-    memory = load(PathReference(base), fields=[("layers", None)])
-    other = load(PathReference(base), fields=[("layers", None)], **{mode: [("layers", None)]})
+    memory = load(PathReference(base), fields=[("layers", None)], impl="anndata")
+    other = load(PathReference(base), fields=[("layers", None)], impl="zarrs", **{mode: [("layers", None)]})
     for a in (memory, other):
         add_pca(a, use=("layers", None), out=["obsm", "pca"], n_comps=3)
     np.testing.assert_allclose(np.abs(other.obsm["pca"]), np.abs(memory.obsm["pca"]), rtol=1e-4, atol=1e-4)
@@ -89,3 +89,16 @@ def test_pca_of_lazy_or_backed_x_matches_in_memory(base, mode):
 def test_whitened_columns_have_identity_covariance(adata, method):
     add_whitening(adata, use=("layers", None), out=["layers", "w"], method=method)
     np.testing.assert_allclose(np.cov(adata.layers["w"], rowvar=False), np.eye(adata.n_vars), atol=1e-4)
+
+
+def test_zarrs_load_and_write_match_anndata(base, tmp_path):
+    from annchain.anndata import write
+
+    loaded = {i: load(PathReference(base), impl=i) for i in ("anndata", "zarrs")}
+    for i, a in loaded.items():
+        write(a, target=tmp_path / f"{i}.zarr", impl=i)
+    a, b = (load(PathReference(tmp_path / f"{i}.zarr"), impl="anndata") for i in loaded)
+    assert (a.X != loaded["zarrs"].X).nnz == 0
+    assert (a.X != b.X).nnz == 0
+    assert a.obs.equals(b.obs)
+    assert a.var.equals(b.var)

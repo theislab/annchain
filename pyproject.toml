@@ -19,7 +19,11 @@ dependencies = [
   "scanpy>=1.11",
   "scikit-learn>=1.9.1",
   "scipy",
+  "zarr>=3.1.4",
+  "zarrs",
 ]
+entry-points."annchain.steps"."anndata:load" = "annchain_extra"
+entry-points."annchain.steps"."anndata:write" = "annchain_extra"
 entry-points."annchain.steps"."anndata:add_mask" = "annchain_extra"
 entry-points."annchain.steps"."anndata:add_materialized" = "annchain_extra"
 entry-points."annchain.steps"."anndata:add_normalized" = "annchain_extra"
