@@ -177,7 +177,12 @@ def _load(source, *, fields, lazy, backed):
     return adata
 
 
-@step("anndata:write", reads={"adata": ["fields"]})
+def _check_write(p) -> None:
+    if Path(p["target"]).suffix in H5:
+        raise ValueError(f"anndata:write writes a zarr store, not {Path(p['target']).suffix}: {p['target']}")
+
+
+@step("anndata:write", reads={"adata": ["fields"]}, check=_check_write)
 def write(adata: ad.AnnData, *, target: OutputPath, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """``fields`` of ``adata``, with its obs and var names, as a zarr store: a later load takes it after its base."""
 

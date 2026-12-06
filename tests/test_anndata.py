@@ -286,3 +286,9 @@ def test_concat_keeps_what_every_member_has_and_checks_join(make):
     assert dict(joined.uns) == {"kept": "same"}
     with pytest.raises(PlanError, match="join is inner or outer"):
         concat({"a": a, "b": b}, join="left")
+
+
+@pytest.mark.parametrize("name", ["out.h5ad", "out.h5"])
+def test_a_write_to_an_h5ad_target_is_refused(base, tmp_path, name):
+    with pytest.raises(PlanError, match="writes a zarr store"):
+        Plan({"cells": base}, [load(fields=[("layers", None)]), write(tmp_path / name, [("layers", None)])]).check()
