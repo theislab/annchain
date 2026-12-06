@@ -41,6 +41,17 @@ def test_mask_values_are_a_list_not_a_string():
         bind("anndata:add_mask", {"use": ["obs", "drug"], "values": "d0", "out": ["obs", "m"]})
 
 
+def test_mask_values_match_by_value(adata):
+    from annchain_extra import add_mask
+
+    adata.obs["dose"] = pd.array(np.repeat(np.arange(11), 20), dtype="Int64")
+    adata.obs.loc["c0", "dose"] = pd.NA
+    add_mask(adata, use=["obs", "dose"], values=[0.0], out=["obs", "m"])
+    assert adata.obs["m"].to_numpy().nonzero()[0].tolist() == list(range(1, 20))
+    with pytest.raises(ValueError, match=r"has no value \['0'\]"):
+        add_mask(adata, use=["obs", "dose"], values=["0"], out=["obs", "m2"])
+
+
 def test_split_fractions_leave_rows_to_train_on(adata):
     with pytest.raises(PlanError, match="nothing to train on"):
         add_split_labels(adata, out=["obs", "split"], test_frac=0.7, val_frac=0.5)

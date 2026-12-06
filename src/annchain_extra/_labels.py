@@ -117,6 +117,7 @@ def add_mask(adata: ad.AnnData, *, use: Field, values: Collection, out: Field):
 def _add_mask(adata, *, use, values, out):
     column = get(adata, use)
     possible = column.cat.categories if isinstance(column.dtype, pd.CategoricalDtype) else column.unique()
-    if missing := sorted({str(v) for v in values} - {str(c) for c in possible}):
-        raise ValueError(f"{list(use)} has no value {missing}")
-    HANDLER.put(adata, out, np.isin(np.asarray(column).astype(str), [str(v) for v in values]))
+    values = pd.Index(list(values))
+    if len(missing := values[~values.isin(possible)]) > 0:
+        raise ValueError(f"{list(use)} has no value {list(missing)}")
+    HANDLER.put(adata, out, column.isin(values).to_numpy(dtype=bool, na_value=False))
