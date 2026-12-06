@@ -45,14 +45,11 @@ READ_FORMS = {
 
 
 def get(adata: ad.AnnData, f: Field) -> Any:
-    return adata.X if f == X else getattr(adata, f[0])[f[1]]
+    return getattr(adata, f[0])[f[1]]  # layers[None] is X
 
 
 def put(adata: ad.AnnData, f: Field, value: Any) -> None:
-    if f == X:
-        adata.X = value
-    else:
-        getattr(adata, f[0])[f[1]] = value
+    getattr(adata, f[0])[f[1]] = value
 
 
 def one(p: dict[str, Any], *names: str) -> None:
@@ -102,8 +99,7 @@ class AnnDataFields:
         return f
 
     def fields(self, adata: ad.AnnData) -> dict[Field, Any]:
-        out: dict[Field, Any] = {X: adata.X} if adata.X is not None else {}
-        out |= {(df, c): getattr(adata, df)[c] for df in ("obs", "var") for c in getattr(adata, df).columns}
+        out: dict[Field, Any] = {(df, c): getattr(adata, df)[c] for df in ("obs", "var") for c in getattr(adata, df).columns}
         for slot in ("obsm", "varm", "obsp", "varp", "layers", "uns"):
             out |= {(slot, k): v for k, v in getattr(adata, slot).items()}
         return out
