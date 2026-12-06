@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
+from typing import Any
 
 import anndata as ad
 import numpy as np
@@ -50,7 +51,7 @@ def add_split_labels(
     *,
     out: Field,
     group_by: Collection[str] = (),
-    shared: Mapping[str, str] | None = None,
+    shared: Mapping[str, Any] | None = None,
     test: Collection[str] = (),
     val: Collection[str] = (),
     test_frac: float = 0.2,
