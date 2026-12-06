@@ -302,6 +302,8 @@ def test_sort_is_stable_and_checks_its_columns():
 def test_a_selection_mask_names_one_field():
     with pytest.raises(ValueError, match="mask is one field"):
         bind("anndata:select", {"mask": ["obs"]})
+    with pytest.raises(TypeError, match=r"names is a list of names, e.g. \['m0'\]"):
+        bind("anndata:select", {"names": "m0"})
 
 
 def test_concat_keeps_what_every_member_has_and_checks_join(make):

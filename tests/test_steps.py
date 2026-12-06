@@ -1,10 +1,9 @@
 import warnings
 
-import anndata as ad
 import numpy as np
 import pandas as pd
 import pytest
-from annchain import PlanError, implementation, step
+from annchain import PlanError
 
 from annchain_extra import add_materialized, add_split_labels, materialize
 
@@ -33,6 +32,13 @@ def test_a_mask_of_the_other_axis_is_refused(adata):
 
     with pytest.raises(PlanError, match="mask_obs is a obs field"):
         add_pca(adata, use=("layers", None), out=["obsm", "pca"], mask_obs=["var", "shared"])
+
+
+def test_mask_values_are_a_list_not_a_string():
+    from annchain._step import bind
+
+    with pytest.raises(TypeError, match=r"values is a list of values, e.g. \['d0'\]"):
+        bind("anndata:add_mask", {"use": ["obs", "drug"], "values": "d0", "out": ["obs", "m"]})
 
 
 def test_split_fractions_leave_rows_to_train_on(adata):

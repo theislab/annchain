@@ -23,6 +23,8 @@ def _check_axis(axis: str) -> None:
 def _check_select(p) -> None:
     one(p, "mask")
     _check_axis(p["axis"])
+    if isinstance(p["names"], str):
+        raise TypeError(f"names is a list of names, e.g. [{p['names']!r}]")
     if p["names"] is not None and p["mask"] is not None:
         raise TypeError("give names or mask, not both")
     if p["mask"] is not None and p["mask"][0] != p["axis"]:

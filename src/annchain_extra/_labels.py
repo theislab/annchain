@@ -95,6 +95,8 @@ def _add_split_labels(adata, *, out, group_by, shared, test, val, test_frac, val
 
 def _check_mask(p) -> None:
     one(p, "use", "out")
+    if isinstance(p["values"], str):
+        raise TypeError(f"values is a list of values, e.g. [{p['values']!r}]")
     if p["use"][0] not in ("obs", "var") or p["out"][0] != p["use"][0]:
         raise ValueError(
             f"anndata:add_mask reads and writes a column of one axis, obs or var; got {list(p['use'])} -> {list(p['out'])}"
