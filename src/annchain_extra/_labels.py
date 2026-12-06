@@ -29,6 +29,8 @@ def assign(groups: Collection[str], *, test=(), val=(), test_frac=0.0, val_frac=
 
 def _check_split(p) -> None:
     one(p, "out")
+    if p["out"][0] != "obs":
+        raise ValueError(f"out is an obs field, got {list(p['out'])}")
     if isinstance(p["group_by"], str):
         raise TypeError(f"group_by is a list of obs columns, e.g. [{p['group_by']}]")
     if (len(p["test"]) > 0 or len(p["val"]) > 0) and len(p["group_by"]) == 0:

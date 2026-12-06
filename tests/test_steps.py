@@ -57,6 +57,9 @@ def test_a_materialized_copy_in_memory_is_writeable(adata):
         ("anndata:add_pca", {"use": ("layers", None), "out": ["layers", "p"]}, r"out is an obsm field"),
         ("anndata:add_pca", {"use": ("layers", None), "out": []}, r"out is one field"),
         ("anndata:add_zscore", {"use": ("layers", None), "out": ("layers", None)}, r"not X"),
+        ("anndata:add_zscore", {"use": ("layers", None), "out": ["obs", "z"]}, r"out is an array field"),
+        ("anndata:add_whitening", {"use": ("layers", None), "out": ["obs", "w"]}, r"out is an array field"),
+        ("anndata:add_split_labels", {"out": ["var", "s"]}, r"out is an obs field"),
     ],
 )
 def test_a_parameter_naming_one_field_is_checked(adata, step, params, message):

@@ -26,6 +26,8 @@ def _dense(adata, use: Field) -> np.ndarray:
 
 def _check_fit(p) -> None:
     one(p, "use", "out", "mask_obs", "mask_var")
+    if p["out"][0] not in ("layers", "obsm", "varm", "obsp", "varp"):
+        raise ValueError(f"out is an array field (X, layers, obsm, varm, obsp, varp), got {list(p['out'])}")
     if p["out"] == ("layers", None):
         raise ValueError("out also names what is fitted in uns, so it is not X")
     for name, axis in (("mask_obs", "obs"), ("mask_var", "var")):
