@@ -4,7 +4,7 @@ import pytest
 from annchain import ANY, PlanError, implementation, step
 from annchain.types import SCIPY_CSR
 
-from annchain_anndata import X, add_materialized, add_split_labels, concat, materialize, select
+from annchain_anndata import X, add_materialized, add_split_labels, concat, materialize, select, sort
 
 
 def test_split_labels_hold_out_whole_groups(adata):
@@ -105,3 +105,11 @@ def test_a_parameter_naming_one_field_is_checked(adata, step, params, message):
 
     with pytest.raises(ValueError, match=message):
         declare(step, params)
+
+
+def test_sort_is_stable_and_checks_its_columns():
+    adata = ad.AnnData(obs={"g": [2, 1, 2, 1]}, var={"v": [0]}, X=np.arange(4.0)[:, None])
+    adata.obs_names = ["a", "b", "c", "d"]
+    assert list(sort(adata, by="g").obs_names) == ["b", "d", "a", "c"]
+    with pytest.raises(PlanError, match="by must be a column name"):
+        sort(adata, by=[])

@@ -84,19 +84,22 @@ def _select(adata, *, axis, names, mask: Field | None, rename):
     return out
 
 
-def _sort_fields(params):
-    axis, by = params["axis"], params["by"]
-    _check_axis(axis)  # here, not in check=: this callable runs first
-    keys = [by] if isinstance(by, str) else by
-    if not isinstance(keys, list | tuple) or not keys or not all(isinstance(k, str) and k for k in keys):
+def _keys(by) -> list[str]:
+    return [by] if isinstance(by, str) else list(by)
+
+
+def _check_sort(p) -> None:
+    _check_axis(p["axis"])
+    by = p["by"]
+    if not isinstance(by, str | list | tuple) or len(_keys(by)) == 0 or not all(isinstance(k, str) and k for k in _keys(by)):
         raise ValueError("by must be a column name or a nonempty list of column names")
-    return [(axis, key) for key in keys]
 
 
 @step(
     "anndata:sort",
-    reads={"adata": [ALL, _sort_fields]},
+    reads={"adata": [ALL, lambda p: [(p["axis"], k) for k in _keys(p["by"])]]},
     outputs={"sorted": same_as("adata")},
+    check=_check_sort,
 )
 def sort(adata: ad.AnnData, *, by: str | Sequence[str], axis: str = "obs"):
     """Stably order cells or features by metadata columns, preserving ties in source order."""
@@ -105,7 +108,7 @@ def sort(adata: ad.AnnData, *, by: str | Sequence[str], axis: str = "obs"):
 @implementation(sort, name="pandas", accepts=ANY, produces=ANY)
 def _sort(adata, *, by, axis):
     frame = getattr(adata, axis).reset_index(drop=True)
-    order = frame.sort_values(list(by) if not isinstance(by, str) else by, kind="stable").index.to_numpy()
+    order = frame.sort_values(_keys(by), kind="stable").index.to_numpy()
     return _select_axis(adata, axis, order)
 
 
