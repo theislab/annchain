@@ -80,7 +80,7 @@ def test_a_collection_reads_a_field_of_every_member(make):
     a.obs["x"] = 1
     with pytest.raises(KeyError, match=r"\[b\] has no \['\[obs, x\]'\]"):
         count_each({"a": a, "b": make()[30:50].copy()})
-    with pytest.raises(PlanError, match="'adata' is a dict, the step takes a anndata:anndata"):
+    with pytest.raises(PlanError, match="'adata' is of type dict; the step takes anndata:anndata"):
         select({"a": a}, names=["c0"])
 
 
