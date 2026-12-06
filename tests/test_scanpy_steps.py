@@ -1,7 +1,10 @@
 import numpy as np
+import pytest
+from annchain import PathReference
 
 from annchain_anndata import (
     X,
+    load,
     add_mask,
     add_normalized,
     add_pca,
@@ -68,8 +71,8 @@ def test_fitted_values(adata):
     np.testing.assert_allclose(adata.obsm["pca"], (x - mean) @ adata.varm["pca"], rtol=1e-4, atol=1e-4)  # centred
     np.testing.assert_allclose(adata.uns["pca"]["variance_ratio"].sum(), 1, rtol=1e-6)  # all 6 components
     add_zscore(adata, use=X, mask_obs=["obs", "fit"], out=["layers", "z"])
-    np.testing.assert_allclose(adata.uns["z"]["std"], x[rows].std(0) + 1e-8)
-    np.testing.assert_allclose(adata.layers["z"], (x - mean) / (x[rows].std(0) + 1e-8), rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(adata.uns["z"]["std"], x[rows].std(0))
+    np.testing.assert_allclose(adata.layers["z"], (x - mean) / x[rows].std(0), rtol=1e-5, atol=1e-5)
 
 
 def test_normalized_values(adata):
@@ -79,3 +82,18 @@ def test_normalized_values(adata):
     np.testing.assert_allclose(adata.layers["lognorm"].toarray(), expected, rtol=1e-5)
     add_normalized(adata, use=X, out=["layers", "norm"], log1p=False)
     np.testing.assert_allclose(adata.layers["norm"].toarray().sum(1), 1e4, rtol=1e-5)
+
+
+@pytest.mark.parametrize("mode", ["lazy", "backed"])
+def test_pca_of_lazy_or_backed_x_matches_in_memory(base, mode):
+    memory = load(PathReference(base), fields=[X])
+    other = load(PathReference(base), fields=[X], **{mode: [X]})
+    for a in (memory, other):
+        add_pca(a, use=X, out=["obsm", "pca"], n_comps=3)
+    np.testing.assert_allclose(np.abs(other.obsm["pca"]), np.abs(memory.obsm["pca"]), rtol=1e-4, atol=1e-4)
+
+
+@pytest.mark.parametrize("method", ["zca", "pca", "cholesky"])
+def test_whitened_columns_have_identity_covariance(adata, method):
+    add_whitening(adata, use=X, out=["layers", "w"], method=method)
+    np.testing.assert_allclose(np.cov(adata.layers["w"], rowvar=False), np.eye(adata.n_vars), atol=1e-4)
