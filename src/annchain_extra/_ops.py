@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import anndata as ad
 from annchain import implementation, same_as, step
-from annchain.anndata._fields import READ_FORMS, get, one, put
+from annchain.anndata._fields import HANDLER, READ_FORMS, get, one
 from annchain.fields import ALL_FIELDS, Field
 from fast_array_utils import types as fau
 
@@ -61,4 +61,4 @@ def _add_materialized(adata, *, use, out, form):
         value = value[...]
     else:  # in memory already, a read-only view of ``use``
         value = value.copy()
-    put(adata, out, value)
+    HANDLER.put(adata, out, value)

@@ -7,7 +7,7 @@ import numpy as np
 from annchain import implementation, step
 from annchain.fields import Field
 
-from annchain.anndata._fields import get, one, put
+from annchain.anndata._fields import HANDLER, get, one
 
 
 @step(
@@ -41,4 +41,4 @@ def _add_normalized(adata, *, use, out, target_sum, log1p):
     if log1p:
         sc.pp.log1p(tmp)
     y: Any = tmp.X
-    put(adata, out, y.astype(np.float32))
+    HANDLER.put(adata, out, y.astype(np.float32))

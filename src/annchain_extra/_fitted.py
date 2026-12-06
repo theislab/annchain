@@ -14,7 +14,7 @@ from annchain.fields import Field
 from annchain._types import matches
 from fast_array_utils import types as fau
 
-from annchain.anndata._fields import get, mask, one, put
+from annchain.anndata._fields import HANDLER, get, mask, one
 
 # ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit
 
@@ -129,9 +129,9 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs):
     loadings[cols] = components.T
     full_mean = np.zeros(cols.size)
     full_mean[cols] = mean
-    put(adata, out, projection.astype(np.float32))
-    put(adata, ("varm", out[1]), loadings)
-    put(adata, ("uns", out[1]), {"mean": full_mean, "variance_ratio": np.asarray(ratio)})
+    HANDLER.put(adata, out, projection.astype(np.float32))
+    HANDLER.put(adata, ("varm", out[1]), loadings)
+    HANDLER.put(adata, ("uns", out[1]), {"mean": full_mean, "variance_ratio": np.asarray(ratio)})
 
 
 @step(
@@ -159,8 +159,8 @@ def _add_zscore(adata, *, use, out, mask_obs):
 
     x, rows = _dense(adata, use), _rows(adata, mask_obs)
     scaler = StandardScaler().fit(x[rows])
-    put(adata, out, scaler.transform(x).astype(np.float32))
-    put(adata, ("uns", out[1]), {"mean": scaler.mean_, "std": scaler.scale_})
+    HANDLER.put(adata, out, scaler.transform(x).astype(np.float32))
+    HANDLER.put(adata, ("uns", out[1]), {"mean": scaler.mean_, "std": scaler.scale_})
 
 
 def _check_whitening(p) -> None:
@@ -207,8 +207,8 @@ def _add_whitening(adata, *, use, out, method, mask_obs, epsilon):
         w = w @ vecs.T if method == "zca" else w
     else:
         w = np.linalg.inv(np.linalg.cholesky(cov)).T
-    put(adata, out, ((x - mean) @ w).astype(np.float32))
-    put(
+    HANDLER.put(adata, out, ((x - mean) @ w).astype(np.float32))
+    HANDLER.put(
         adata,
         ("uns", out[1]),
         {"method": method, "mean": mean, "matrix": w, "inverse": np.linalg.inv(w)},

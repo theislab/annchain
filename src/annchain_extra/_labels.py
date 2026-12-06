@@ -8,7 +8,7 @@ import pandas as pd
 from annchain import implementation, step
 from annchain.fields import Field
 
-from annchain.anndata._fields import get, one, put
+from annchain.anndata._fields import HANDLER, get, one
 
 LABELS = ["train", "val", "test", "all", "none"]
 
@@ -87,7 +87,7 @@ def _add_split_labels(adata, *, out, group_by, shared, test, val, test_frac, val
             np.where(draw < test_frac + val_frac, "val", "train"),
         )
     labels = np.where(is_shared, "all", labels)
-    put(adata, out, pd.Categorical(labels, categories=LABELS))
+    HANDLER.put(adata, out, pd.Categorical(labels, categories=LABELS))
 
 
 def _check_mask(p) -> None:
@@ -114,4 +114,4 @@ def _add_mask(adata, *, use, values, out):
     possible = column.cat.categories if isinstance(column.dtype, pd.CategoricalDtype) else column.unique()
     if missing := sorted({str(v) for v in values} - {str(c) for c in possible}):
         raise ValueError(f"{list(use)} has no value {missing}")
-    put(adata, out, np.isin(np.asarray(column).astype(str), [str(v) for v in values]))
+    HANDLER.put(adata, out, np.isin(np.asarray(column).astype(str), [str(v) for v in values]))
