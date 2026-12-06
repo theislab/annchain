@@ -22,6 +22,26 @@ steps:
 
 A later plan reads `[cells.zarr, pca.zarr]` as one AnnData.
 
+## Load and write
+
+- `anndata:load` reads a **base** (zarr or `.h5ad`) and the **stores** written for it, `[base, *stores]`, as one
+  AnnData. `fields` (default: all) picks what is read. Each field is read into memory, or `lazy` (a dask array from
+  `anndata.experimental.read_elem_lazy`), or `backed` (left on disk: a zarr array or a sparse dataset).
+- The form follows from the field's encoding in the store, so the planner checks it against each reader before
+  anything runs:
+
+  | encoding    | in memory              | `lazy`                     | `backed`               |
+  | ----------- | ---------------------- | -------------------------- | ---------------------- |
+  | array       | `annchain:numpy`       | `annchain:dask-numpy`      | `annchain:zarr-array`  |
+  | csr_matrix  | `annchain:scipy-csr`   | `annchain:dask-scipy-csr`  | `anndata:csr-dataset`  |
+  | csc_matrix  | `annchain:scipy-csc`   | `annchain:dask-scipy-csc`  | `anndata:csc-dataset`  |
+
+- Only arrays of zarr stores can be lazy or backed: not `obs`, `var` or `uns` fields, and nothing of an `.h5ad` file.
+  A field in both `lazy` and `backed`, or in either but not in `fields`, is refused.
+- `anndata:write` writes the fields it reads, with the obs and var names, to a new zarr store. Its attrs record a hash
+  of the obs and var names (`annchain: {base: ...}`), so a load combines it only with the base it was written for.
+  A field may be in only one of a base's stores.
+
 Each implementation is named after the library it calls. Another package can add one under its own prefix, for
 example `implementation(add_pca, name="rapids:gpu", ...)`, and a plan selects it with `impl:`.
 
