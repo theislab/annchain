@@ -37,6 +37,13 @@ def put(adata: ad.AnnData, f: Field, value: Any) -> None:
         getattr(adata, f[0])[f[1]] = value
 
 
+def one(p: dict[str, Any], *names: str) -> None:
+    """Raise unless each parameter of ``names`` that is given is one field, ``[slot, key]``, not a prefix."""
+    for n in names:
+        if p.get(n) is not None and len(p[n]) != 2:
+            raise ValueError(f"{n} is one field, [slot, key]; got {list(p[n])}")
+
+
 def mask(adata: ad.AnnData, f: Field) -> np.ndarray:
     """A boolean field as a numpy array; anything else is refused rather than cast."""
     values = np.asarray(get(adata, f))

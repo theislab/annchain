@@ -88,3 +88,19 @@ def test_a_materialized_copy_in_memory_is_writeable(adata):
     add_materialized(adata, use=X, out=["layers", "m"], form=SCIPY_CSR)
     adata.layers["m"].data *= 2
     np.testing.assert_array_equal(adata.layers["m"].toarray(), adata.X.toarray() * 2)
+
+
+@pytest.mark.parametrize(
+    ("step", "params", "message"),
+    [
+        ("anndata:select", {"mask": ["obs"]}, r"mask is one field"),
+        ("anndata:add_materialized", {"use": X, "out": ["layers"], "form": SCIPY_CSR}, r"out is one field"),
+        ("anndata:add_pca", {"use": X, "out": ["layers", "p"]}, r"out is an obsm field"),
+        ("anndata:add_zscore", {"use": X, "out": X}, r"not X"),
+    ],
+)
+def test_a_parameter_naming_one_field_is_checked(adata, step, params, message):
+    from annchain import declare
+
+    with pytest.raises(ValueError, match=message):
+        declare(step, params)

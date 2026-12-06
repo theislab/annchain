@@ -8,7 +8,7 @@ import pandas as pd
 from annchain import ANY, implementation, step
 from annchain.types import Field
 
-from annchain_anndata._fields import get, put
+from annchain_anndata._fields import get, one, put
 
 LABELS = ["train", "val", "test", "all", "none"]
 
@@ -28,6 +28,7 @@ def assign(groups: Collection[str], *, test=(), val=(), test_frac=0.0, val_frac=
 
 
 def _check_split(p) -> None:
+    one(p, "out")
     if isinstance(p["group_by"], str):
         raise TypeError(f"group_by is a list of obs columns, e.g. [{p['group_by']}]")
     if (p["test"] or p["val"]) and not p["group_by"]:
@@ -88,6 +89,7 @@ def _add_split_labels(adata, *, out, group_by, shared, test, val, test_frac, val
 
 
 def _check_mask(p) -> None:
+    one(p, "use", "out")
     if p["use"][0] not in ("obs", "var") or p["out"][0] != p["use"][0]:
         raise ValueError(
             f"anndata:add_mask reads and writes a column of one axis, obs or var; got {list(p['use'])} -> {list(p['out'])}"

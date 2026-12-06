@@ -21,11 +21,12 @@ from annchain.types import (
 )
 from fast_array_utils import types as fau
 
-from annchain_anndata._fields import CSC_DATASET, CSR_DATASET, get, put
+from annchain_anndata._fields import CSC_DATASET, CSR_DATASET, get, one, put
 from annchain_anndata._fields import mask as as_mask
 
 
 def _check_select(p) -> None:
+    one(p, "mask")
     if p["axis"] not in ("obs", "var"):
         raise ValueError(f"axis is obs or var, not {p['axis']!r}")
     if p["names"] is not None and p["mask"] is not None:
@@ -137,6 +138,7 @@ FORMS = {
 
 
 def _check_materialized(p) -> None:
+    one(p, "use", "out")
     if p["form"] not in FORMS:
         raise ValueError(f"form is one of {tuple(FORMS)}, not {p['form']!r}")
     if p["out"][0] not in ("layers", "obsm", "varm", "obsp", "varp"):

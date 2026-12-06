@@ -17,8 +17,10 @@ from annchain_anndata._fields import (
     CPU_ARRAYS,
     CSC_DATASET,
     CSR_DATASET,
+    X,
     get,
     mask,
+    one,
     put,
 )
 
@@ -30,10 +32,19 @@ def _dense(adata, use: Field) -> np.ndarray:
     return np.asarray(x.toarray() if hasattr(x, "toarray") else x, dtype=np.float64)
 
 
-def _check_masks(p) -> None:
+def _check_fit(p) -> None:
+    one(p, "use", "out", "mask_obs", "mask_var")
+    if p["out"] == X:
+        raise ValueError("out also names what is fitted in uns, so it is not X")
     for name, axis in (("mask_obs", "obs"), ("mask_var", "var")):
         if p.get(name) is not None and p[name][0] != axis:
             raise ValueError(f"{name} is a {axis} field, got {list(p[name])}")
+
+
+def _check_pca(p) -> None:
+    _check_fit(p)
+    if p["out"][0] != "obsm":
+        raise ValueError(f"out is an obsm field, got {list(p['out'])}")
 
 
 def _rows(adata, mask_obs: Field | None) -> np.ndarray:
@@ -47,7 +58,7 @@ def _rows(adata, mask_obs: Field | None) -> np.ndarray:
     "anndata:add_pca",
     reads={"adata": ["use", "mask_var", "mask_obs"]},
     writes={"adata": ["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]]},
-    check=_check_masks,
+    check=_check_pca,
 )
 def add_pca(
     adata: ad.AnnData,
@@ -135,7 +146,7 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs):
     "anndata:add_zscore",
     reads={"adata": ["use", "mask_obs"]},
     writes={"adata": ["out", ["uns", "{out[1]}"]]},
-    check=_check_masks,
+    check=_check_fit,
 )
 def add_zscore(adata: ad.AnnData, *, use: Field, out: Field, mask_obs: Field | None = None):
     """``(x - mean) / std`` per column, fitted on the ``mask_obs`` rows.
@@ -161,7 +172,7 @@ def _add_zscore(adata, *, use, out, mask_obs):
 
 
 def _check_whitening(p) -> None:
-    _check_masks(p)
+    _check_fit(p)
     if p["method"] not in ("zca", "pca", "cholesky"):
         raise ValueError(f"method is zca, pca or cholesky, not {p['method']!r}")
 

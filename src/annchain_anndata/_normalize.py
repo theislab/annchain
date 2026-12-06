@@ -7,10 +7,15 @@ import numpy as np
 from annchain import implementation, step
 from annchain.types import Field
 
-from annchain_anndata._fields import CPU_ARRAYS, get, put
+from annchain_anndata._fields import CPU_ARRAYS, get, one, put
 
 
-@step("anndata:add_normalized", reads={"adata": ["use"]}, writes={"adata": ["out"]})
+@step(
+    "anndata:add_normalized",
+    reads={"adata": ["use"]},
+    writes={"adata": ["out"]},
+    check=lambda p: one(p, "use", "out"),
+)
 def add_normalized(
     adata: ad.AnnData,
     *,
