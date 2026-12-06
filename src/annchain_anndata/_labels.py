@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping
+
+import numpy as np
+import pandas as pd
+
+from annchain._fields import Field, get, put
+from annchain import AnnDataPort, step
+
+LABELS = ["train", "val", "test", "all", "none"]
+
+
+def assign(groups: Collection[str], *, test=(), val=(), test_frac=0.0, val_frac=0.0, seed=0) -> dict[str, str]:
+    """Group -> label. Explicit ``test`` / ``val`` groups win; otherwise whole groups are drawn at random."""
+    groups = sorted(groups)
+    if test or val:
+        if unknown := (set(test) | set(val)) - set(groups):
+            raise ValueError(f"{sorted(unknown)} are not groups; groups are {groups}")
+        return {g: "test" if g in test else "val" if g in val else "train" for g in groups}
+    order = np.random.default_rng(seed).permutation(groups)
+    n_test, n_val = int(test_frac * len(order)), int(val_frac * len(order))
+    if (test_frac and not n_test) or (val_frac and not n_val):
+        raise ValueError(f"{len(order)} groups are too few for test_frac={test_frac}, val_frac={val_frac}")
+    return {g: "test" if i < n_test else "val" if i < n_test + n_val else "train" for i, g in enumerate(order)}
+
+
+def _check_split(p) -> None:
+    if isinstance(p["group_by"], str):
+        raise TypeError(f"group_by is a list of obs columns, e.g. [{p['group_by']}]")
+    if (p["test"] or p["val"]) and not p["group_by"]:
+        raise ValueError("test and val name groups; give group_by")
+
+
+@step(
+    "annchain:add_split_labels",
+    inputs={"adata": AnnDataPort(reads=[lambda p: [["obs", c] for c in (*p["group_by"], *(p["shared"] or {}))]])},
+    outputs={"adata": AnnDataPort(writes=["out"])},
+    check=_check_split,
+    impl="numpy",
+)
+def add_split_labels(
+    adata,
+    *,
+    out: Field,
+    group_by: Collection[str] = (),
+    shared: Mapping[str, str] | None = None,
+    test: Collection[str] = (),
+    val: Collection[str] = (),
+    test_frac: float = 0.2,
+    val_frac: float = 0.1,
+    seed: int = 0,
+) -> None:
+    """``train`` / ``val`` / ``test`` per row into an obs column; nothing is cut.
+
+    With ``group_by``, whole groups (combinations of those columns, written ``"a|b"``) are held out: the named
+    ``test`` / ``val`` groups, or fractions of this store's groups. Without it, random rows. Rows matching every
+    ``shared`` ``{column: value}`` get ``all``: usable by every split, e.g. controls.
+    """
+    is_shared = np.ones(adata.n_obs, bool) if shared else np.zeros(adata.n_obs, bool)
+    for col, value in (shared or {}).items():
+        is_shared &= adata.obs[col].astype(str).to_numpy() == str(value)
+    if group_by:
+        name = adata.obs[list(group_by)].astype(str).agg("|".join, axis=1)
+        table = assign(set(name[~is_shared]), test=test, val=val, test_frac=test_frac, val_frac=val_frac, seed=seed)
+        labels = name.map(table).to_numpy(dtype=object)
+    else:
+        draw = np.random.default_rng(seed).random(adata.n_obs)
+        labels = np.where(draw < test_frac, "test", np.where(draw < test_frac + val_frac, "val", "train"))
+    labels = np.where(is_shared, "all", labels)
+    put(adata, out, pd.Categorical(labels, categories=LABELS))
+
+
+def _check_mask(p) -> None:
+    if p["use"][0] not in ("obs", "var") or p["out"][0] != p["use"][0]:
+        raise ValueError(
+            f"annchain:add_mask reads and writes a column of one axis, obs or var; got {list(p['use'])} -> {list(p['out'])}"
+        )
+
+
+@step(
+    "annchain:add_mask",
+    inputs={"adata": AnnDataPort(reads=["use"])},
+    outputs={"adata": AnnDataPort(writes=["out"])},
+    check=_check_mask,
+    impl="numpy",
+)
+def add_mask(adata, *, use: Field, values: Collection, out: Field) -> None:
+    """A boolean obs or var field: where ``use`` (a column of the same axis) is one of ``values``."""
+    column = get(adata, use)
+    possible = column.cat.categories if isinstance(column.dtype, pd.CategoricalDtype) else column.unique()
+    if missing := sorted({str(v) for v in values} - {str(c) for c in possible}):
+        raise ValueError(f"{list(use)} has no value {missing}")
+    put(adata, out, np.isin(np.asarray(column).astype(str), [str(v) for v in values]))

@@ -1,0 +1,148 @@
+"""Fit transforms on selected rows.
+
+Transforms fitted on the ``mask_obs`` rows and applied to every row. What they fitted is kept in ``uns`` under
+their ``out`` key: what applying them to new rows, or mapping back, needs.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import scipy.sparse as sp
+from fast_array_utils import types as fau
+
+from annchain import AnnDataPort, register_implementation, step
+from annchain._fields import Field, get, mask, put
+from annchain.types import CPU_ARRAYS, CSC_DATASET, CSR_DATASET, DASK_FORMS
+
+# ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit
+
+
+def _dense(adata, use: Field) -> np.ndarray:
+    x = get(adata, use)
+    return np.asarray(x.toarray() if hasattr(x, "toarray") else x, dtype=np.float64)
+
+
+def _rows(adata, mask_obs: Field | None) -> np.ndarray:
+    rows = np.ones(adata.n_obs, bool) if mask_obs is None else mask(adata, mask_obs)
+    if not rows.any():
+        raise ValueError(f"mask_obs {list(mask_obs)} selects no rows to fit on")  # type: ignore[arg-type]
+    return rows
+
+
+@step(
+    "scanpy:add_pca",
+    inputs={"adata": AnnDataPort(reads=["use", "mask_var", "mask_obs"])},
+    outputs={"adata": AnnDataPort(writes=["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]])},
+    impl="scanpy",
+)
+def add_pca(
+    adata,
+    *,
+    use: Field,
+    out: Field,
+    n_comps: int = 50,
+    mask_var: Field | None = None,
+    mask_obs: Field | None = None,
+) -> None:
+    """Fit PCA on selected rows and project all rows.
+
+    scanpy's PCA (``svd_solver="covariance_eigh"``) of ``use`` over the ``mask_var`` columns, fitted on the
+    ``mask_obs`` rows; every row is projected. Writes the projection to ``out`` (an obsm field), the loadings to
+    ``varm`` (zero outside ``mask_var``) and the mean and explained variance ratio to ``uns``. Computes in float64 (a
+    float64 copy of ``use`` in memory). A sparse ``use`` stays sparse. Dask arrays are read in blocks of whole rows
+    of dask's ``array.chunk-size`` (128 MiB by default) per worker. Dask CSC blocks and an AnnData sparse dataset
+    handle are loaded into memory for the selected columns.
+    """
+    import scanpy as sc
+    from fast_array_utils.stats import mean as col_mean
+
+    x, rows = get(adata, use), _rows(adata, mask_obs)
+    cols = np.ones(x.shape[1], bool) if mask_var is None else mask(adata, mask_var)
+    x = x[:, cols]
+    if hasattr(x, "map_blocks"):  # lazy: scanpy's dask PCA takes dense or CSR blocks of whole rows
+        if isinstance(x._meta, fau.csc_matrix | fau.csc_array):  # blocks of columns, each spanning every row: load once
+            x = sp.csr_matrix(x.compute())
+        else:  # blocks of whole rows, of dask's array.chunk-size each, whatever the stored chunks
+            x = x.rechunk({0: "auto", 1: -1})
+    x = x.astype(np.float64)  # scanpy computes in the data's dtype; float32 loses digits in the covariance
+    fit = x if rows.all() else x[rows]
+    _, components, ratio, _ = sc.pp.pca(
+        fit, n_comps=min(n_comps, *fit.shape), svd_solver="covariance_eigh", return_info=True, dtype="float64"
+    )
+    mean = np.asarray(col_mean(fit, axis=0, dtype=np.float64)).ravel()
+    ct = components.T
+
+    def project(block):  # (x - mean) @ C, without densifying a sparse x
+        return np.asarray(block @ ct) - mean @ ct
+
+    if hasattr(x, "map_blocks"):
+        projection = x.map_blocks(
+            project, dtype=np.float64, chunks=(x.chunks[0], (ct.shape[1],)), meta=np.empty((0, 0))
+        ).compute()
+    else:
+        projection = project(x)
+    loadings = np.zeros((cols.size, len(components)))
+    loadings[cols] = components.T
+    full_mean = np.zeros(cols.size)
+    full_mean[cols] = mean
+    put(adata, out, projection.astype(np.float32))
+    put(adata, ("varm", out[1]), loadings)
+    put(adata, ("uns", out[1]), {"mean": full_mean, "variance_ratio": np.asarray(ratio)})
+
+
+register_implementation(add_pca, accepts={"adata": {"use": (*CPU_ARRAYS, *DASK_FORMS, CSR_DATASET, CSC_DATASET)}})
+
+
+@step(
+    "scanpy:add_zscore",
+    inputs={"adata": AnnDataPort(reads=["use", "mask_obs"])},
+    outputs={"adata": AnnDataPort(writes=["out", ["uns", "{out[1]}"]])},
+    impl="sklearn",
+)
+def add_zscore(adata, *, use: Field, out: Field, mask_obs: Field | None = None) -> None:
+    """``(x - mean) / std`` per column, fitted on the ``mask_obs`` rows.
+
+    scikit-learn's ``StandardScaler``; a constant column keeps a scale of 1. ``uns`` keeps the mean and std, what
+    ``StandardScaler.inverse_transform`` needs. Densifies ``use``.
+    """
+    from sklearn.preprocessing import StandardScaler
+
+    x, rows = _dense(adata, use), _rows(adata, mask_obs)
+    scaler = StandardScaler().fit(x[rows])
+    put(adata, out, scaler.transform(x).astype(np.float32))
+    put(adata, ("uns", out[1]), {"mean": scaler.mean_, "std": scaler.scale_})
+
+
+register_implementation(add_zscore, accepts={"adata": {"use": CPU_ARRAYS}})
+
+
+@step(
+    "scanpy:add_whitening",
+    inputs={"adata": AnnDataPort(reads=["use", "mask_obs"])},
+    outputs={"adata": AnnDataPort(writes=["out", ["uns", "{out[1]}"]])},
+    impl="numpy",
+)
+def add_whitening(
+    adata, *, use: Field, out: Field, method: str = "zca", mask_obs: Field | None = None, epsilon: float = 1e-8
+) -> None:
+    """Whiten columns using the fitted covariance.
+
+    Decorrelated columns with unit variance, from the ``mask_obs`` rows' covariance: ``zca``, ``pca`` or
+    ``cholesky``. ``uns`` keeps the method, mean, matrix ``W`` (``(x - mean) @ W``) and its inverse.
+    """
+    x, rows = _dense(adata, use), _rows(adata, mask_obs)
+    mean = x[rows].mean(0)
+    cov = np.cov(x[rows] - mean, rowvar=False) + epsilon * np.eye(x.shape[1])
+    if method in ("zca", "pca"):
+        vals, vecs = np.linalg.eigh(cov)
+        w = vecs / np.sqrt(vals)
+        w = w @ vecs.T if method == "zca" else w
+    elif method == "cholesky":
+        w = np.linalg.inv(np.linalg.cholesky(cov)).T
+    else:
+        raise ValueError(f"method is zca, pca or cholesky, not {method!r}")
+    put(adata, out, ((x - mean) @ w).astype(np.float32))
+    put(adata, ("uns", out[1]), {"method": method, "mean": mean, "matrix": w, "inverse": np.linalg.inv(w)})
+
+
+register_implementation(add_whitening, accepts={"adata": {"use": CPU_ARRAYS}})
