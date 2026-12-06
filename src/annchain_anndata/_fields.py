@@ -13,8 +13,8 @@ from typing import Any
 import anndata as ad
 import numpy as np
 import pandas as pd
-from annchain import Collection, register_form, register_type
-from annchain.types import ALL_FIELDS, Field, show, within
+from annchain import register_form, register_type
+from annchain.fields import ALL_FIELDS, Collection, Field, show, within
 from fast_array_utils import types as fau
 
 SLOTS = ("obs", "var", "obsm", "varm", "obsp", "varp", "layers", "uns")
@@ -67,8 +67,8 @@ def _read_only(value: Any) -> Any:
     return value
 
 
-class AnnDataFields:
-    """The :class:`annchain.Fields` of AnnData."""
+class AnnDataFieldAccess:
+    """The :class:`annchain.fields.FieldAccess` of AnnData."""
 
     def parse(self, f: Any) -> Field:
         if isinstance(f, str):
@@ -108,6 +108,6 @@ class AnnDataFields:
         put(adata, f, element)
 
 
-register_type(ad.AnnData, name="anndata:anndata", fields=AnnDataFields())
+register_type(ad.AnnData, name="anndata:anndata", fields=AnnDataFieldAccess())
 register_type(list[ad.AnnData], name="anndata:list", fields=Collection(list, ad.AnnData))
 register_type(dict[str, ad.AnnData], name="anndata:dict", fields=Collection(dict, ad.AnnData))

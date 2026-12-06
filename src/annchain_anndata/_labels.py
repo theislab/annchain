@@ -6,7 +6,7 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 from annchain import implementation, step
-from annchain.types import Field
+from annchain.fields import Field
 
 from annchain_anndata._fields import get, one, put
 

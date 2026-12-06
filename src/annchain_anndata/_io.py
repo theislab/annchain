@@ -17,8 +17,8 @@ from typing import Any
 import anndata as ad
 import pandas as pd
 import zarr
-from annchain import ALL_FIELDS, PathReference, Target, implementation, step
-from annchain.types import Field, show, within
+from annchain import PathReference, Target, implementation, step
+from annchain.fields import ALL_FIELDS, Field, show, within
 from anndata.experimental import read_elem_lazy
 
 from annchain_anndata._fields import READ_FORMS, RAW_ERROR, put

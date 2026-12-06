@@ -8,8 +8,8 @@ from typing import Any
 import anndata as ad
 import numpy as np
 import pandas as pd
-from annchain import ALL_FIELDS, implementation, same_as, step
-from annchain.types import Field
+from annchain import implementation, same_as, step
+from annchain.fields import ALL_FIELDS, Field
 from fast_array_utils import types as fau
 
 from annchain_anndata._fields import READ_FORMS, get, one, put
