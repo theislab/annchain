@@ -90,7 +90,7 @@ class AnnDataFields:
         if not isinstance(f, list | tuple):
             from anndata.acc import A
 
-            f = A.to_json(f)[:2]
+            f = A.to_json(f)  # a reference into part of an element is refused below, not widened
         f = tuple(f)
         if len(f) > 2 or (f and f[0] not in SLOTS) or (len(f) == 2 and f != X and not (isinstance(f[1], str) and f[1])):
             raise ValueError(

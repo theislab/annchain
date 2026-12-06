@@ -125,3 +125,13 @@ def test_a_wide_obs_is_read_whole_without_fragmenting(adata):
         warnings.simplefilter("always", pd.errors.PerformanceWarning)
         assert materialize(adata).obs.shape[1] == adata.obs.shape[1]
     assert len(record) == 0
+
+
+def test_an_acc_reference_names_a_whole_element():
+    from anndata.acc import A
+
+    from annchain_anndata import AnnDataFields
+
+    assert AnnDataFields().parse(A.obsm["pca"]) == ("obsm", "pca")
+    with pytest.raises(ValueError, match="not an AnnData field"):
+        AnnDataFields().parse(A.X[:, "g"])
