@@ -60,13 +60,20 @@ def test_a_mask_of_the_other_axis_is_refused(adata):
         add_pca(adata, use=X, out=["obsm", "pca"], mask_obs=["var", "shared"])
 
 
-def test_the_step_cannot_change_what_it_read(adata):
-    from annchain_anndata import add_mask
+def test_a_step_cannot_change_what_it_read(adata):
+    @step("tests:scale_in_place", reads={"adata": [X]})
+    def scale_in_place(adata: ad.AnnData): ...
 
+    implementation(scale_in_place, name="x", accepts=ANY, produces=ANY)(lambda adata: adata.X.data.__imul__(2))
     before = adata.X.copy()
-    add_mask(adata, use=["obs", "drug"], values=["d0"], out=["obs", "picked"])
+    with pytest.raises(ValueError, match="read-only"):
+        scale_in_place(adata)
     assert (adata.X != before).nnz == 0
-    assert adata.obs["picked"].sum() == 20
+
+
+def test_split_fractions_leave_rows_to_train_on(adata):
+    with pytest.raises(PlanError, match="nothing to train on"):
+        add_split_labels(adata, out=["obs", "split"], test_frac=0.7, val_frac=0.5)
 
 
 def test_concat_takes_a_dict_of_anndata(make):

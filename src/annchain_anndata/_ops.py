@@ -48,7 +48,7 @@ def select(
 
     The rows (``axis="obs"``) or columns (``"var"``) a boolean ``mask`` field or a ``names`` list picks, in that
     order, so inputs selected with one list line up. ``rename`` then renames some of them. Without ``names`` and
-    ``mask``, everything is kept (a pure rename).
+    ``mask``, everything is kept (a pure rename). The result is in memory: lazy and backed fields are read.
     """
 
 
@@ -102,7 +102,7 @@ def _check_sort(p) -> None:
     check=_check_sort,
 )
 def sort(adata: ad.AnnData, *, by: str | Sequence[str], axis: str = "obs"):
-    """Stably order cells or features by metadata columns, preserving ties in source order."""
+    """Stably order cells or features by metadata columns, preserving ties in source order; the result is in memory."""
 
 
 @implementation(sort, name="pandas", accepts=ANY, produces=ANY)

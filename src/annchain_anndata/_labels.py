@@ -33,6 +33,8 @@ def _check_split(p) -> None:
         raise TypeError(f"group_by is a list of obs columns, e.g. [{p['group_by']}]")
     if (len(p["test"]) > 0 or len(p["val"]) > 0) and len(p["group_by"]) == 0:
         raise ValueError("test and val name groups; give group_by")
+    if len(p["test"]) == 0 and len(p["val"]) == 0 and p["test_frac"] + p["val_frac"] >= 1:
+        raise ValueError(f"test_frac + val_frac is {p['test_frac'] + p['val_frac']}, which leaves nothing to train on")
 
 
 @step(
