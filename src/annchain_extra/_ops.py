@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import anndata as ad
-from annchain import implementation, same_as, step
+from annchain import implementation, step
 from annchain_extra._fields import HANDLER, READ_FORMS, get, one
-from annchain.fields import ALL_FIELDS, Field
+from annchain.fields import ALL_FIELDS, Field, same_fields_as
 from fast_array_utils import types as fau
 
 
 @step(
     "anndata:materialize",
     reads={"adata": [ALL_FIELDS]},
-    outputs={"materialized": same_as("adata")},
+    outputs={"materialized": same_fields_as("adata")},
 )
 def materialize(adata: ad.AnnData):
     """The whole object as a new AnnData in memory: lazy and backed fields are read."""

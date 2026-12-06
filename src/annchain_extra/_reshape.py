@@ -8,8 +8,8 @@ from typing import Any
 import anndata as ad
 import numpy as np
 import pandas as pd
-from annchain import implementation, same_as, step
-from annchain.fields import ALL_FIELDS, Field
+from annchain import implementation, step
+from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 from annchain_extra._fields import mask as as_mask
 from annchain_extra._fields import one
@@ -32,7 +32,7 @@ def _check_select(p) -> None:
 @step(
     "anndata:select",
     reads={"adata": [ALL_FIELDS, "mask"]},
-    outputs={"selected": same_as("adata")},
+    outputs={"selected": same_fields_as("adata")},
     check=_check_select,
 )
 def select(
@@ -101,7 +101,7 @@ def _check_sort(p) -> None:
 @step(
     "anndata:sort",
     reads={"adata": [ALL_FIELDS, lambda p: [(p["axis"], k) for k in _keys(p["by"])]]},
-    outputs={"sorted": same_as("adata")},
+    outputs={"sorted": same_fields_as("adata")},
     check=_check_sort,
 )
 def sort(adata: ad.AnnData, *, by: str | Sequence[str], axis: str = "obs"):
