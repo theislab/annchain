@@ -11,7 +11,6 @@ import numpy as np
 import scipy.sparse as sp
 from annchain import implementation, step
 from annchain.fields import Field
-from annchain._types import matches
 from fast_array_utils import types as fau
 
 from annchain_extra._fields import HANDLER, get, mask, one
@@ -80,7 +79,9 @@ def add_pca(
     accepts={
         "adata": {
             "use": (
-                "annchain:numpy", "annchain:scipy-csr", "annchain:scipy-csc",
+                "annchain:numpy",
+                "annchain:scipy-csr",
+                "annchain:scipy-csc",
                 "annchain:dask-numpy",
                 "annchain:dask-scipy-csr",
                 "annchain:dask-scipy-csc",
@@ -99,7 +100,7 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs):
     cols = np.ones(x.shape[1], bool) if mask_var is None else mask(adata, mask_var)
     x = x[:, cols]
     if isinstance(x, fau.DaskArray):  # lazy: scanpy's dask PCA takes dense or CSR blocks of whole rows
-        if matches(x, ("annchain:dask-scipy-csc",)):  # blocks of columns, each spanning every row: load once
+        if isinstance(x._meta, fau.csc_matrix | fau.csc_array):  # blocks of columns, each spanning every row: load once
             x = sp.csr_matrix(x.compute())
         else:  # blocks of whole rows, of dask's array.chunk-size each, whatever the stored chunks
             x = x.rechunk({0: "auto", 1: -1})

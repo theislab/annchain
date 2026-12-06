@@ -14,8 +14,8 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 from annchain import register_form, register_type
-from annchain._fieldpaths import show, under
 from annchain.fields import ALL_FIELDS, CollectionHandler, Field
+from annchain.fields.utils import field_is_under_any, format_field
 from fast_array_utils import types as fau
 
 SLOTS = ("obs", "var", "obsm", "varm", "obsp", "varp", "layers", "uns")
@@ -46,7 +46,9 @@ def mask(adata: ad.AnnData, f: Field) -> np.ndarray:
     """A boolean field as a numpy array; anything else is refused rather than cast."""
     values = np.asarray(get(adata, f))
     if values.dtype != bool:
-        raise TypeError(f"{show(f)} is a mask, so boolean; it is {values.dtype} (make one with anndata:add_mask)")
+        raise TypeError(
+            f"{format_field(f)} is a mask, so boolean; it is {values.dtype} (make one with anndata:add_mask)"
+        )
     return values
 
 
@@ -97,11 +99,13 @@ class AnnDataFieldHandler:
             raise ValueError(RAW_ERROR)
 
         def frame(df: str) -> pd.DataFrame:  # columns at once: one by one fragments a wide frame
-            return getattr(adata, df)[[c for c in getattr(adata, df).columns if under((df, c), fields)]].copy()
+            return getattr(adata, df)[
+                [c for c in getattr(adata, df).columns if field_is_under_any((df, c), fields)]
+            ].copy()
 
         out = ad.AnnData(obs=frame("obs"), var=frame("var"))
         for f, value in self.fields(adata).items():
-            if f[0] not in ("obs", "var") and under(f, fields):
+            if f[0] not in ("obs", "var") and field_is_under_any(f, fields):
                 self.put(out, f, _read_only(value))
         return out
 

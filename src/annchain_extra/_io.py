@@ -18,8 +18,8 @@ import anndata as ad
 import pandas as pd
 import zarr
 from annchain import InputPaths, OutputPath, implementation, step
-from annchain._fieldpaths import outside, show, under, within
 from annchain.fields import ALL_FIELDS, Field
+from annchain.fields.utils import field_is_under, field_is_under_any, fields_under_none, format_field
 from anndata.experimental import read_elem_lazy
 
 from annchain_extra._fields import HANDLER, RAW_ERROR, READ_FORMS
@@ -92,17 +92,17 @@ class _Stores:
                 raise ValueError(f"{s} was not written for {base} (its obs or var names differ)")
             for f, e in _elements(g).items():
                 if f in self.where:
-                    raise ValueError(f"{show(f)} is in both {self.where[f][0]} and {s}")
+                    raise ValueError(f"{format_field(f)} is in both {self.where[f][0]} and {s}")
                 self.where[f] = (s, e.attrs.get("encoding-type"))
 
     def selected(self, fields: tuple[Field, ...]) -> dict[Field, tuple[Path, str | None]]:
         if ALL_FIELDS in fields and self.has_raw:
             raise ValueError(RAW_ERROR)
-        return {f: w for f, w in self.where.items() if under(f, fields)}
+        return {f: w for f, w in self.where.items() if field_is_under_any(f, fields)}
 
 
 def _mode(f: Field, lazy: tuple[Field, ...], backed: tuple[Field, ...]) -> str | None:
-    return "lazy" if under(f, lazy) else "backed" if under(f, backed) else None
+    return "lazy" if field_is_under_any(f, lazy) else "backed" if field_is_under_any(f, backed) else None
 
 
 def _forms(source: InputPaths, *, fields, lazy, backed) -> dict[Field, tuple[str, ...]]:
@@ -112,7 +112,7 @@ def _forms(source: InputPaths, *, fields, lazy, backed) -> dict[Field, tuple[str
         forms, mode = READ_FORMS.get(encoding or ""), _mode(f, lazy, backed)
         if mode and (forms is None or path.suffix in H5):
             raise ValueError(
-                f"{path}: {show(f)} is encoded as {encoding}; only arrays in zarr stores can be read {mode}"
+                f"{path}: {format_field(f)} is encoded as {encoding}; only arrays in zarr stores can be read {mode}"
             )
         out[f] = (forms[MODES.index(mode)],) if forms else ()
     return out
@@ -120,12 +120,14 @@ def _forms(source: InputPaths, *, fields, lazy, backed) -> dict[Field, tuple[str
 
 def _check_load(p) -> None:
     for name in ("lazy", "backed"):
-        if extra := [show(f) for f in outside(p[name], p["fields"])]:
+        if extra := [format_field(f) for f in fields_under_none(p[name], p["fields"])]:
             raise ValueError(f"{name} names {extra}, which are not among the fields loaded")
-    if both := [show(f) for f in p["lazy"] if any(within(f, b) or within(b, f) for b in p["backed"])]:
+    if both := [
+        format_field(f) for f in p["lazy"] if any(field_is_under(f, b) or field_is_under(b, f) for b in p["backed"])
+    ]:
         raise ValueError(f"{both} are both lazy and backed")
     for name in ("lazy", "backed"):
-        if frames := [show(f) for f in p[name] if f[:1] in ((), ("obs",), ("var",), ("uns",))]:
+        if frames := [format_field(f) for f in p[name] if f[:1] in ((), ("obs",), ("var",), ("uns",))]:
             raise ValueError(
                 f"{name} names {frames}; only arrays (X, layers, obsm, varm, obsp, varp) can be read {name}"
             )
