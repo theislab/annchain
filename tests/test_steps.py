@@ -73,3 +73,15 @@ def test_a_wide_obs_is_read_whole_without_fragmenting(adata):
         warnings.simplefilter("always", pd.errors.PerformanceWarning)
         assert materialize(adata).obs.shape[1] == adata.obs.shape[1]
     assert len(record) == 0
+
+
+@pytest.mark.parametrize("method", ["zca", "pca", "cholesky"])
+def test_whitening_regularizes_a_constant_column(adata, method):
+    from annchain_extra import add_whitening
+
+    adata.X = adata.X.toarray()
+    adata.X[:, 0] = 1
+    add_whitening(adata, use=("layers", None), out=["layers", "w"], method=method)
+    assert np.isfinite(adata.layers["w"]).all()
+    add_whitening(adata, use=("layers", None), out=["layers", "w2"], method=method, epsilon=1.0)
+    assert not np.allclose(adata.layers["w"], adata.layers["w2"])
