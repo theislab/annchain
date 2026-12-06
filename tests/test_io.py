@@ -87,7 +87,7 @@ def test_a_reader_of_another_form_is_found_before_loading(base):
     [
         (
             {"fields": [["obs", "drug"]], "lazy": [["obs", "drug"]]},
-            "only arrays in zarr stores can be read lazy",
+            r"only arrays \(X, layers, obsm, varm, obsp, varp\) can be read lazy",
         ),
         (
             {"fields": [X], "lazy": [["obsm"]]},
@@ -176,3 +176,10 @@ def test_a_lazy_field_is_written_as_it_is_computed(base, adata, tmp_path):
         [load(fields=[X], lazy=[X]), write(out := tmp_path / "out.zarr", [X])],
     ).run()
     np.testing.assert_array_equal(ad.read_zarr(out).X.toarray(), adata.X.toarray())
+
+
+def test_a_column_cannot_be_lazy_even_before_its_store_exists(tmp_path):
+    from annchain import declare
+
+    with pytest.raises(ValueError, match=r"lazy names \['\[obs, picked\]'\]; only arrays"):
+        declare("anndata:load", {"fields": [["obs", "picked"]], "lazy": [["obs", "picked"]]})

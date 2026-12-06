@@ -106,8 +106,8 @@ def _forms(source: PathReference, *, fields, lazy, backed) -> dict[Field, tuple[
     out: dict[Field, tuple[str, ...]] = {}
     for f, (path, encoding) in _Stores(source).selected(fields).items():
         forms, mode = READ_FORMS.get(encoding or ""), _mode(f, lazy, backed)
-        if mode and (forms is None or path.suffix in H5 or f[0] in ("obs", "var", "uns")):
-            raise ValueError(f"{path}: {show(f)} is a {encoding}; only arrays in zarr stores can be read {mode}")
+        if mode and (forms is None or path.suffix in H5):
+            raise ValueError(f"{path}: {show(f)} is encoded as {encoding}; only arrays in zarr stores can be read {mode}")
         out[f] = (forms[MODES.index(mode)],) if forms else ()
     return out
 
@@ -118,6 +118,9 @@ def _check_load(p) -> None:
             raise ValueError(f"{name} names {outside}, which are not among the fields loaded")
     if both := [show(f) for f in p["lazy"] if any(within(f, b) or within(b, f) for b in p["backed"])]:
         raise ValueError(f"{both} are both lazy and backed")
+    for name in ("lazy", "backed"):
+        if frames := [show(f) for f in p[name] if f[:1] in (("obs",), ("var",), ("uns",))]:
+            raise ValueError(f"{name} names {frames}; only arrays (X, layers, obsm, varm, obsp, varp) can be read {name}")
 
 
 @step(
