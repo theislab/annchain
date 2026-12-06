@@ -183,3 +183,15 @@ def test_a_column_cannot_be_lazy_even_before_its_store_exists(tmp_path):
 
     with pytest.raises(ValueError, match=r"lazy names \['\[obs, picked\]'\]; only arrays"):
         declare("anndata:load", {"fields": [["obs", "picked"]], "lazy": [["obs", "picked"]]})
+
+
+@pytest.mark.parametrize(
+    ("name", "write", "read"), [("cells.zarr", "write_zarr", ad.read_zarr), ("cells.h5ad", "write_h5ad", ad.read_h5ad)]
+)
+def test_a_load_names_the_index_as_anndata_does(adata, tmp_path, name, write, read):
+    from annchain_anndata import load as load_step
+
+    adata.obs.index.name = "cell"
+    getattr(adata, write)(path := tmp_path / name)
+    loaded, expected = load_step(path, fields=[X]), read(path)
+    assert [loaded.obs.index.name, loaded.var.index.name] == [expected.obs.index.name, expected.var.index.name]

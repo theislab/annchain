@@ -59,8 +59,11 @@ def _elements(g: Any) -> dict[Field, Any]:
 
 
 def _names(g: Any, df: str) -> pd.Index:
+    key = str(g[df].attrs["_index"])
     with reading():
-        return pd.Index(ad.io.read_elem(g[df][str(g[df].attrs["_index"])])).astype(str)
+        names = pd.Index(ad.io.read_elem(g[df][key])).astype(str)
+    names.name = None if key == "_index" else key  # as anndata's reader names it
+    return names
 
 
 def base_hash(obs_names: pd.Index, var_names: pd.Index) -> str:
