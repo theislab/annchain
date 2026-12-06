@@ -96,6 +96,7 @@ def test_a_materialized_copy_in_memory_is_writeable(adata):
         ("anndata:select", {"mask": ["obs"]}, r"mask is one field"),
         ("anndata:add_materialized", {"use": X, "out": ["layers"], "form": SCIPY_CSR}, r"out is one field"),
         ("anndata:add_pca", {"use": X, "out": ["layers", "p"]}, r"out is an obsm field"),
+        ("anndata:add_pca", {"use": X, "out": []}, r"out is one field"),
         ("anndata:add_zscore", {"use": X, "out": X}, r"not X"),
     ],
 )
