@@ -17,7 +17,7 @@ from typing import Any
 import anndata as ad
 import pandas as pd
 import zarr
-from annchain import PathReference, Target, implementation, step
+from annchain import InputPaths, OutputPath, implementation, step
 from annchain._fieldpaths import outside, show, under, within
 from annchain.fields import ALL_FIELDS, Field
 from anndata.experimental import read_elem_lazy
@@ -78,7 +78,7 @@ def base_hash(obs_names: pd.Index, var_names: pd.Index) -> str:
 class _Stores:
     """A base and its stores: each field's store and encoding, from metadata."""
 
-    def __init__(self, source: PathReference) -> None:
+    def __init__(self, source: InputPaths) -> None:
         base, *stores = source.paths
         with _open(base) as g:
             self.has_raw = "raw" in g and g["raw"].attrs.get("encoding-type") != "null"
@@ -105,7 +105,7 @@ def _mode(f: Field, lazy: tuple[Field, ...], backed: tuple[Field, ...]) -> str |
     return "lazy" if under(f, lazy) else "backed" if under(f, backed) else None
 
 
-def _forms(source: PathReference, *, fields, lazy, backed) -> dict[Field, tuple[str, ...]]:
+def _forms(source: InputPaths, *, fields, lazy, backed) -> dict[Field, tuple[str, ...]]:
     """The loaded fields' forms, from the stores' encodings; a lazy or backed field must be an array in zarr."""
     out: dict[Field, tuple[str, ...]] = {}
     for f, (path, encoding) in _Stores(source).selected(fields).items():
@@ -138,7 +138,7 @@ def _check_load(p) -> None:
     stored=_forms,
 )
 def load(
-    source: PathReference,
+    source: InputPaths,
     *,
     fields: list[Field] = [ALL_FIELDS],  # noqa: B006
     lazy: list[Field] = [],  # noqa: B006
@@ -178,7 +178,7 @@ def _load(source, *, fields, lazy, backed):
 
 
 @step("anndata:write", reads={"adata": ["fields"]})
-def write(adata: ad.AnnData, *, target: Target, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
+def write(adata: ad.AnnData, *, target: OutputPath, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """``fields`` of ``adata``, with its obs and var names, as a zarr store: a later load takes it after its base."""
 
 

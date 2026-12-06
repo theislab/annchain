@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from annchain import PathReference
+from annchain import InputPaths
 
 from annchain_extra import load
 from annchain_extra import add_mask, add_normalized, add_pca, add_split_labels, add_whitening, add_zscore
@@ -78,8 +78,8 @@ def test_normalized_values(adata):
 
 @pytest.mark.parametrize("mode", ["lazy", "backed"])
 def test_pca_of_lazy_or_backed_x_matches_in_memory(base, mode):
-    memory = load(PathReference(base), fields=[("layers", None)])
-    other = load(PathReference(base), fields=[("layers", None)], **{mode: [("layers", None)]})
+    memory = load(InputPaths(base), fields=[("layers", None)])
+    other = load(InputPaths(base), fields=[("layers", None)], **{mode: [("layers", None)]})
     for a in (memory, other):
         add_pca(a, use=("layers", None), out=["obsm", "pca"], n_comps=3)
     np.testing.assert_allclose(np.abs(other.obsm["pca"]), np.abs(memory.obsm["pca"]), rtol=1e-4, atol=1e-4)
