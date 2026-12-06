@@ -156,10 +156,7 @@ def load(
 @implementation(load, name="anndata", accepts={}, produces={})
 def _load(source, *, fields, lazy, backed):
     stores = _Stores(source)
-    adata = ad.AnnData(
-        obs=pd.DataFrame(index=stores.obs_names),
-        var=pd.DataFrame(index=stores.var_names),
-    )
+    values: dict[Field, Any] = {}
     by_path: dict[Path, list[Field]] = {}
     for f, (path, _) in stores.selected(fields).items():
         by_path.setdefault(path, []).append(f)
@@ -175,7 +172,16 @@ def _load(source, *, fields, lazy, backed):
                         value = elem if isinstance(elem, zarr.Array) else ad.io.sparse_dataset(elem)
                     else:
                         value = ad.io.read_elem(elem)
-                    HANDLER.put(adata, f, value)
+                    values[f] = value
+    adata = ad.AnnData(  # columns at once: one by one fragments a wide frame
+        **{
+            df: pd.DataFrame({f[1]: v for f, v in values.items() if f[0] == df}, index=names)
+            for df, names in (("obs", stores.obs_names), ("var", stores.var_names))
+        }
+    )
+    for f, value in values.items():
+        if f[0] not in ("obs", "var"):
+            HANDLER.put(adata, f, value)
     return adata
 
 

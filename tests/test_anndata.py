@@ -1,6 +1,7 @@
 import anndata as ad
 import dask.array as da
 import numpy as np
+import pandas as pd
 import pytest
 import zarr
 from annchain import Chain, InputPaths, Plan, PlanError, implementation, step
@@ -57,6 +58,13 @@ def test_load_reads_only_the_fields_asked_for(base, adata):
     loaded = Plan({"cells": InputPaths(base)}, [load(fields=[("layers", None), ["obs", "drug"]])]).run()["adata"]
     assert list(loaded.obs) == ["drug"] and loaded.obs_names.equals(adata.obs_names)
     np.testing.assert_array_equal(loaded.X.toarray(), adata.X.toarray())
+
+
+def test_a_wide_obs_loads_without_fragmenting(adata, tmp_path):
+    wide = pd.DataFrame({f"c{i}": np.full(adata.n_obs, i) for i in range(120)}, index=adata.obs_names)
+    adata.obs = pd.concat([adata.obs, wide], axis=1)
+    adata.write_zarr(path := tmp_path / "wide.zarr")
+    assert list(Plan({"cells": InputPaths(path)}, [load(fields=[["obs"]])]).run()["adata"].obs) == list(adata.obs)
 
 
 @pytest.mark.parametrize(
