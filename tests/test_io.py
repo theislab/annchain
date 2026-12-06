@@ -4,9 +4,8 @@ import numpy as np
 import pytest
 import zarr
 from annchain import Chain, Plan, PlanError, implementation, step
-from annchain.types import DASK_CSR, NUMPY, SCIPY_CSR, ZARR_ARRAY
 
-from annchain_anndata import CSR_DATASET, X
+from annchain_anndata import X
 
 
 def load(source="cells", **params):
@@ -55,9 +54,9 @@ def test_load_reads_only_the_fields_asked_for(base, adata):
 @pytest.mark.parametrize(
     ("mode", "form", "cls"),
     [
-        ({}, SCIPY_CSR, object),
-        ({"lazy": [X]}, DASK_CSR, da.Array),
-        ({"backed": [X]}, CSR_DATASET, ad.abc.CSRDataset),
+        ({}, "annchain:scipy-csr", object),
+        ({"lazy": [X]}, "annchain:dask-scipy-csr", da.Array),
+        ({"backed": [X]}, "anndata:csr-dataset", ad.abc.CSRDataset),
     ],
 )
 def test_each_field_is_read_eagerly_lazily_or_backed(base, mode, form, cls):
@@ -67,13 +66,13 @@ def test_each_field_is_read_eagerly_lazily_or_backed(base, mode, form, cls):
 
 
 def test_a_reader_of_another_form_is_found_before_loading(base):
-    read, _ = reader((NUMPY,))
+    read, _ = reader(("annchain:numpy",))
     with pytest.raises(
         PlanError,
         match=r"'adata'\[layers, null\] is \('annchain:scipy-csr',\), expected \('annchain:numpy',\)",
     ):
         Plan({"cells": base}, [load(fields=[X]), read]).check()
-    read, seen = reader((ZARR_ARRAY,))
+    read, seen = reader(("annchain:zarr-array",))
     dense = base.parent / "dense.zarr"
     a = ad.read_zarr(base)
     a.X = a.X.toarray()

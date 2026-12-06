@@ -7,7 +7,7 @@ import numpy as np
 from annchain import implementation, step
 from annchain.types import Field
 
-from annchain_anndata._fields import CPU_ARRAYS, get, one, put
+from annchain_anndata._fields import get, one, put
 
 
 @step(
@@ -30,8 +30,8 @@ def add_normalized(
 @implementation(
     add_normalized,
     name="scanpy",
-    accepts={"adata": {"use": CPU_ARRAYS}},
-    produces={"adata": {"out": CPU_ARRAYS}},
+    accepts={"adata": {"use": ("annchain:numpy", "annchain:scipy-csr", "annchain:scipy-csc")}},
+    produces={"adata": {"out": ("annchain:numpy", "annchain:scipy-csr", "annchain:scipy-csc")}},
 )
 def _add_normalized(adata, *, use, out, target_sum, log1p):
     import scanpy as sc

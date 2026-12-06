@@ -5,7 +5,6 @@ import numpy as np
 import pandas as pd
 import pytest
 from annchain import PlanError, implementation, step
-from annchain.types import SCIPY_CSR
 
 from annchain_anndata import X, add_materialized, add_split_labels, concat, materialize, select, sort
 
@@ -95,7 +94,7 @@ def test_a_collection_reads_a_field_of_every_member(make):
 
 
 def test_a_materialized_copy_in_memory_is_writeable(adata):
-    add_materialized(adata, use=X, out=["layers", "m"], form=SCIPY_CSR)
+    add_materialized(adata, use=X, out=["layers", "m"], form="annchain:scipy-csr")
     adata.layers["m"].data *= 2
     np.testing.assert_array_equal(adata.layers["m"].toarray(), adata.X.toarray() * 2)
 
@@ -104,7 +103,7 @@ def test_a_materialized_copy_in_memory_is_writeable(adata):
     ("step", "params", "message"),
     [
         ("anndata:select", {"mask": ["obs"]}, r"mask is one field"),
-        ("anndata:add_materialized", {"use": X, "out": ["layers"], "form": SCIPY_CSR}, r"out is one field"),
+        ("anndata:add_materialized", {"use": X, "out": ["layers"], "form": "annchain:scipy-csr"}, r"out is one field"),
         ("anndata:add_pca", {"use": X, "out": ["layers", "p"]}, r"out is an obsm field"),
         ("anndata:add_pca", {"use": X, "out": []}, r"out is one field"),
         ("anndata:add_zscore", {"use": X, "out": X}, r"not X"),

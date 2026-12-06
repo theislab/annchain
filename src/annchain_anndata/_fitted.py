@@ -10,19 +10,10 @@ import anndata as ad
 import numpy as np
 import scipy.sparse as sp
 from annchain import implementation, step
-from annchain.types import DASK_CSC, DASK_CSR, DASK_NUMPY, NUMPY, Field, matches
+from annchain.types import Field, matches
 from fast_array_utils import types as fau
 
-from annchain_anndata._fields import (
-    CPU_ARRAYS,
-    CSC_DATASET,
-    CSR_DATASET,
-    X,
-    get,
-    mask,
-    one,
-    put,
-)
+from annchain_anndata._fields import X, get, mask, one, put
 
 # ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit
 
@@ -86,16 +77,16 @@ def add_pca(
     accepts={
         "adata": {
             "use": (
-                *CPU_ARRAYS,
-                DASK_NUMPY,
-                DASK_CSR,
-                DASK_CSC,
-                CSR_DATASET,
-                CSC_DATASET,
+                "annchain:numpy", "annchain:scipy-csr", "annchain:scipy-csc",
+                "annchain:dask-numpy",
+                "annchain:dask-scipy-csr",
+                "annchain:dask-scipy-csc",
+                "anndata:csr-dataset",
+                "anndata:csc-dataset",
             )
         }
     },
-    produces={"adata": {"out": NUMPY}},
+    produces={"adata": {"out": "annchain:numpy"}},
 )
 def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs):
     import scanpy as sc
@@ -105,7 +96,7 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs):
     cols = np.ones(x.shape[1], bool) if mask_var is None else mask(adata, mask_var)
     x = x[:, cols]
     if isinstance(x, fau.DaskArray):  # lazy: scanpy's dask PCA takes dense or CSR blocks of whole rows
-        if matches(x, (DASK_CSC,)):  # blocks of columns, each spanning every row: load once
+        if matches(x, ("annchain:dask-scipy-csc",)):  # blocks of columns, each spanning every row: load once
             x = sp.csr_matrix(x.compute())
         else:  # blocks of whole rows, of dask's array.chunk-size each, whatever the stored chunks
             x = x.rechunk({0: "auto", 1: -1})
@@ -159,8 +150,8 @@ def add_zscore(adata: ad.AnnData, *, use: Field, out: Field, mask_obs: Field | N
 @implementation(
     add_zscore,
     name="sklearn",
-    accepts={"adata": {"use": CPU_ARRAYS}},
-    produces={"adata": {"out": NUMPY}},
+    accepts={"adata": {"use": ("annchain:numpy", "annchain:scipy-csr", "annchain:scipy-csc")}},
+    produces={"adata": {"out": "annchain:numpy"}},
 )
 def _add_zscore(adata, *, use, out, mask_obs):
     from sklearn.preprocessing import StandardScaler
@@ -202,8 +193,8 @@ def add_whitening(
 @implementation(
     add_whitening,
     name="numpy",
-    accepts={"adata": {"use": CPU_ARRAYS}},
-    produces={"adata": {"out": NUMPY}},
+    accepts={"adata": {"use": ("annchain:numpy", "annchain:scipy-csr", "annchain:scipy-csc")}},
+    produces={"adata": {"out": "annchain:numpy"}},
 )
 def _add_whitening(adata, *, use, out, method, mask_obs, epsilon):
     x, rows = _dense(adata, use), _rows(adata, mask_obs)
