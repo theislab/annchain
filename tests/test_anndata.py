@@ -77,7 +77,7 @@ def test_a_reader_of_another_form_is_found_before_loading(base):
     read, _ = reader(("annchain:numpy",))
     with pytest.raises(
         PlanError,
-        match=r"'adata'\[layers, null\] is \('annchain:scipy-csr',\), expected \('annchain:numpy',\)",
+        match=r"'adata'\[layers, null\] is annchain:scipy-csr, expected \('annchain:numpy',\)",
     ):
         Plan({"cells": InputPaths(base)}, [load(fields=[("layers", None)]), read]).check()
     read, seen = reader(("annchain:zarr-array",))
