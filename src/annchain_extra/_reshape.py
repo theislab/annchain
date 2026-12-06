@@ -131,10 +131,27 @@ def concat(parts: dict[str, ad.AnnData], *, label: str = "part", join: str = "in
 
     ``join="inner"`` keeps the variables and fields every member has, ``"outer"`` all of them; ``index_unique`` joins
     a row's name and its member's key to make the names unique. Without it, names repeated across members are refused.
+    Arrays are in memory or lazy: backed members are refused.
     """
 
 
-@implementation(concat, name="anndata", accepts={}, produces={})
+IN_MEMORY_OR_LAZY = (
+    "annchain:numpy",
+    "annchain:scipy-csr",
+    "annchain:scipy-csc",
+    "annchain:dask-numpy",
+    "annchain:dask-scipy-csr",
+    "annchain:dask-scipy-csc",
+    "anndata:dataframe",
+)
+
+
+@implementation(
+    concat,
+    name="anndata",
+    accepts={"parts": {(slot,): IN_MEMORY_OR_LAZY for slot in ("layers", "obsm", "varm", "obsp", "varp")}},
+    produces={},
+)
 def _concat(parts, *, label, join, index_unique):
     names = pd.Index(np.concatenate([p.obs_names for p in parts.values()]))
     if index_unique is None and not names.is_unique:

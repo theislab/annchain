@@ -331,3 +331,19 @@ def test_concat_refuses_repeated_obs_names_unless_made_unique(make):
     with pytest.raises(ValueError, match=r"obs names repeat across parts, e.g. \['c0'.*index_unique"):
         concat(parts)
     assert concat(parts, index_unique="-").obs_names.is_unique
+
+
+def test_concat_takes_in_memory_and_lazy_members_not_backed_ones(base):
+    from annchain_extra import load as load_step
+
+    def part(**mode):
+        return load_step(InputPaths(base), fields=[("layers", None)], **mode)
+
+    lazy = {"a": part(lazy=[("layers", None)]), "b": part(lazy=[("layers", None)])}
+    assert isinstance(concat(lazy, index_unique="-").X, da.Array)
+    with pytest.raises(PlanError, match=r"'parts'\[a, layers, null\] is anndata:csr-dataset"):
+        concat({"a": part(backed=[("layers", None)]), "b": part()}, index_unique="-")
+    frames = {"a": part(), "b": part()}
+    for m in frames.values():
+        m.obsm["df"] = pd.DataFrame({"x": range(m.n_obs)}, index=m.obs_names)
+    assert concat(frames, index_unique="-").obsm["df"].shape == (440, 1)
