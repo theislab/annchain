@@ -272,3 +272,17 @@ def test_sort_is_stable_and_checks_its_columns():
 def test_a_selection_mask_names_one_field():
     with pytest.raises(ValueError, match="mask is one field"):
         bind("anndata:select", {"mask": ["obs"]})
+
+
+def test_concat_keeps_what_every_member_has_and_checks_join(make):
+    a, b = make()[:30].copy(), make()[30:50].copy()
+    for m in (a, b):
+        m.varm["loadings"] = np.arange(12.0).reshape(6, 2)
+        m.uns["kept"] = "same"
+    b.uns["dropped"] = "b only"
+    joined = concat({"a": a, "b": b})
+    assert list(joined.var["shared"]) == list(a.var["shared"])
+    np.testing.assert_array_equal(joined.varm["loadings"], a.varm["loadings"])
+    assert dict(joined.uns) == {"kept": "same"}
+    with pytest.raises(PlanError, match="join is inner or outer"):
+        concat({"a": a, "b": b}, join="left")

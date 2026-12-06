@@ -115,7 +115,17 @@ def _sort(adata, *, by, axis):
     return _select_axis(adata, axis, order)
 
 
-@step("anndata:concat", reads={"parts": [ALL_FIELDS]}, outputs={"adata": (ad.AnnData, [ALL_FIELDS])})
+def _check_concat(p) -> None:
+    if p["join"] not in ("inner", "outer"):
+        raise ValueError(f"join is inner or outer, not {p['join']!r}")
+
+
+@step(
+    "anndata:concat",
+    reads={"parts": [ALL_FIELDS]},
+    outputs={"adata": (ad.AnnData, [ALL_FIELDS])},
+    check=_check_concat,
+)
 def concat(parts: dict[str, ad.AnnData], *, label: str = "part", join: str = "inner", index_unique: str | None = None):
     """The members stacked along obs, ``obs[label]`` naming each row's member.
 
@@ -126,4 +136,4 @@ def concat(parts: dict[str, ad.AnnData], *, label: str = "part", join: str = "in
 
 @implementation(concat, name="anndata", accepts={}, produces={})
 def _concat(parts, *, label, join, index_unique):
-    return ad.concat(parts, label=label, join=join, index_unique=index_unique)
+    return ad.concat(parts, label=label, join=join, index_unique=index_unique, merge="same", uns_merge="same")
