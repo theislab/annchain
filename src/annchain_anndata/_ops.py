@@ -9,19 +9,10 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 from annchain import ALL, ANY, implementation, same_as, step
-from annchain.types import (
-    DASK_CSC,
-    DASK_CSR,
-    DASK_NUMPY,
-    NUMPY,
-    SCIPY_CSC,
-    SCIPY_CSR,
-    ZARR_ARRAY,
-    Field,
-)
+from annchain.types import Field
 from fast_array_utils import types as fau
 
-from annchain_anndata._fields import CSC_DATASET, CSR_DATASET, get, one, put
+from annchain_anndata._fields import READ_FORMS, get, one, put
 from annchain_anndata._fields import mask as as_mask
 
 
@@ -129,11 +120,7 @@ def _materialize(adata):
     return adata.to_memory(copy=True)
 
 
-FORMS = {
-    NUMPY: (NUMPY, DASK_NUMPY, ZARR_ARRAY),
-    SCIPY_CSR: (SCIPY_CSR, DASK_CSR, CSR_DATASET),
-    SCIPY_CSC: (SCIPY_CSC, DASK_CSC, CSC_DATASET),
-}
+FORMS = {forms[0]: forms for forms in READ_FORMS.values()}
 """A form in memory -> the forms it is read from: itself, lazy and backed."""
 
 

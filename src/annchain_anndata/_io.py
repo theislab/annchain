@@ -18,38 +18,16 @@ import anndata as ad
 import pandas as pd
 import zarr
 from annchain import ALL, ANY, PathReference, Target, implementation, step
-from annchain.types import (
-    DASK_CSC,
-    DASK_CSR,
-    DASK_NUMPY,
-    NUMPY,
-    SCIPY_CSC,
-    SCIPY_CSR,
-    ZARR_ARRAY,
-    Field,
-    show,
-    within,
-)
+from annchain.types import Field, show, within
 from anndata.experimental import read_elem_lazy
 
-from annchain_anndata._fields import (
-    CSC_DATASET,
-    CSR_DATASET,
-    RAW_ERROR,
-    X,
-    put,
-)
+from annchain_anndata._fields import READ_FORMS, RAW_ERROR, X, put
 
 ATTR = "annchain"
 """Attrs key of a written store: ``{base}``, the hash of the obs and var names it was written for."""
 H5 = (".h5ad", ".h5")
 MODES = (None, "lazy", "backed")
-_FORMS = {
-    "array": (NUMPY, DASK_NUMPY, ZARR_ARRAY),
-    "csr_matrix": (SCIPY_CSR, DASK_CSR, CSR_DATASET),
-    "csc_matrix": (SCIPY_CSC, DASK_CSC, CSC_DATASET),
-}
-"""Encoding -> its form read into memory, lazy and backed, in the order of ``MODES``."""
+"""How a field is read, in the order of the forms in ``READ_FORMS``."""
 
 
 @contextmanager
@@ -127,7 +105,7 @@ def _forms(source: PathReference, *, fields, lazy, backed) -> dict[Field, tuple[
     """The loaded fields' forms, from the stores' encodings; a lazy or backed field must be an array in zarr."""
     out: dict[Field, tuple[str, ...]] = {}
     for f, (path, encoding) in _Stores(source).selected(fields).items():
-        forms, mode = _FORMS.get(encoding or ""), _mode(f, lazy, backed)
+        forms, mode = READ_FORMS.get(encoding or ""), _mode(f, lazy, backed)
         if mode and (forms is None or path.suffix in H5 or f[0] in ("obs", "var", "uns")):
             raise ValueError(f"{path}: {show(f)} is a {encoding}; only arrays in zarr stores can be read {mode}")
         out[f] = (forms[MODES.index(mode)],) if forms else ()

@@ -14,7 +14,19 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 from annchain import Collection, register_form, register_type
-from annchain.types import ALL, NUMPY, SCIPY_CSC, SCIPY_CSR, Field, show, within
+from annchain.types import (
+    ALL,
+    DASK_CSC,
+    DASK_CSR,
+    DASK_NUMPY,
+    NUMPY,
+    SCIPY_CSC,
+    SCIPY_CSR,
+    ZARR_ARRAY,
+    Field,
+    show,
+    within,
+)
 from fast_array_utils import types as fau
 
 SLOTS = ("obs", "var", "obsm", "varm", "obsp", "varp", "layers", "uns")
@@ -24,6 +36,12 @@ RAW_ERROR = "Whole-object reads do not support AnnData.raw. Explicitly remove .r
 CPU_ARRAYS = (NUMPY, SCIPY_CSR, SCIPY_CSC)
 CSR_DATASET = register_form("anndata:csr-dataset", lambda value: isinstance(value, fau.CSRDataset))
 CSC_DATASET = register_form("anndata:csc-dataset", lambda value: isinstance(value, fau.CSCDataset))
+READ_FORMS = {
+    "array": (NUMPY, DASK_NUMPY, ZARR_ARRAY),
+    "csr_matrix": (SCIPY_CSR, DASK_CSR, CSR_DATASET),
+    "csc_matrix": (SCIPY_CSC, DASK_CSC, CSC_DATASET),
+}
+"""Encoding -> its form read into memory, lazy and backed."""
 
 
 def get(adata: ad.AnnData, f: Field) -> Any:
