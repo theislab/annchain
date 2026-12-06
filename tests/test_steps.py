@@ -2,8 +2,9 @@ import anndata as ad
 import numpy as np
 import pytest
 from annchain import ANY, PlanError, implementation, step
+from annchain.types import SCIPY_CSR
 
-from annchain_anndata import X, add_split_labels, concat, materialize, select
+from annchain_anndata import X, add_materialized, add_split_labels, concat, materialize, select
 
 
 def test_split_labels_hold_out_whole_groups(adata):
@@ -81,3 +82,9 @@ def test_a_collection_reads_a_field_of_every_member(make):
         count_each({"a": a, "b": make()[30:50].copy()})
     with pytest.raises(PlanError, match="'adata' is a dict, the step takes a anndata:anndata"):
         select({"a": a}, names=["c0"])
+
+
+def test_a_materialized_copy_in_memory_is_writeable(adata):
+    add_materialized(adata, use=X, out=["layers", "m"], form=SCIPY_CSR)
+    adata.layers["m"].data *= 2
+    np.testing.assert_array_equal(adata.layers["m"].toarray(), adata.X.toarray() * 2)

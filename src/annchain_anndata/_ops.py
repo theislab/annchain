@@ -167,6 +167,8 @@ def _add_materialized(adata, *, use, out, form):
         value = value.to_memory()
     elif isinstance(value, fau.ZarrArray):
         value = value[...]
+    else:  # in memory already, a read-only view of ``use``
+        value = value.copy()
     put(adata, out, value)
 
 
