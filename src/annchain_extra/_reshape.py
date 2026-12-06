@@ -130,10 +130,14 @@ def concat(parts: dict[str, ad.AnnData], *, label: str = "part", join: str = "in
     """The members stacked along obs, ``obs[label]`` naming each row's member.
 
     ``join="inner"`` keeps the variables and fields every member has, ``"outer"`` all of them; ``index_unique`` joins
-    a row's name and its member's key to make the names unique.
+    a row's name and its member's key to make the names unique. Without it, names repeated across members are refused.
     """
 
 
 @implementation(concat, name="anndata", accepts={}, produces={})
 def _concat(parts, *, label, join, index_unique):
+    names = pd.Index(np.concatenate([p.obs_names for p in parts.values()]))
+    if index_unique is None and not names.is_unique:
+        repeated = list(names[names.duplicated()].unique()[:3])
+        raise ValueError(f"obs names repeat across parts, e.g. {repeated}; make them unique with index_unique='-'")
     return ad.concat(parts, label=label, join=join, index_unique=index_unique, merge="same", uns_merge="same")

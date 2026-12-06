@@ -129,7 +129,9 @@ def test_a_written_store_is_read_after_its_base(base, tmp_path):
         [load(fields=[["obs", "drug"]]), mask(), write(store, [["obs", "picked"]])],
     ).run()
     assert set(ad.read_zarr(store).obs) == {"picked"}
-    loaded = Plan({"cells": InputPaths([base, store])}, [load(fields=[["obs", "picked"], ("layers", None)])]).run()["adata"]
+    loaded = Plan({"cells": InputPaths([base, store])}, [load(fields=[["obs", "picked"], ("layers", None)])]).run()[
+        "adata"
+    ]
     assert loaded.obs["picked"].sum() == 20
     with pytest.raises(PlanError, match="is in both"):
         Plan({"cells": InputPaths([base, store, store])}, [load()]).check()
@@ -293,4 +295,13 @@ def test_concat_keeps_what_every_member_has_and_checks_join(make):
 @pytest.mark.parametrize("name", ["out.h5ad", "out.h5"])
 def test_a_write_to_an_h5ad_target_is_refused(base, tmp_path, name):
     with pytest.raises(PlanError, match="writes a zarr store"):
-        Plan({"cells": InputPaths(base)}, [load(fields=[("layers", None)]), write(tmp_path / name, [("layers", None)])]).check()
+        Plan(
+            {"cells": InputPaths(base)}, [load(fields=[("layers", None)]), write(tmp_path / name, [("layers", None)])]
+        ).check()
+
+
+def test_concat_refuses_repeated_obs_names_unless_made_unique(make):
+    parts = {"a": make()[:30].copy(), "b": make()[:30].copy()}
+    with pytest.raises(ValueError, match=r"obs names repeat across parts, e.g. \['c0'.*index_unique"):
+        concat(parts)
+    assert concat(parts, index_unique="-").obs_names.is_unique
