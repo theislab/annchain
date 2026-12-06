@@ -108,6 +108,6 @@ class AnnDataFieldAccess:
         put(adata, f, element)
 
 
-register_type(ad.AnnData, name="anndata:anndata", fields=AnnDataFieldAccess())
-register_type(list[ad.AnnData], name="anndata:list", fields=Collection(list, ad.AnnData))
-register_type(dict[str, ad.AnnData], name="anndata:dict", fields=Collection(dict, ad.AnnData))
+register_type(ad.AnnData, name="anndata:anndata", access=AnnDataFieldAccess())
+register_type(list[ad.AnnData], name="anndata:list", access=Collection(list, ad.AnnData))
+register_type(dict[str, ad.AnnData], name="anndata:dict", access=Collection(dict, ad.AnnData))
