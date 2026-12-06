@@ -81,6 +81,13 @@ def test_pca_refuses_a_mask_var_selecting_no_columns(adata):
         add_pca(adata, use=("layers", None), mask_var=["var", "none"], out=["obsm", "pca"])
 
 
+@pytest.mark.parametrize("fit", [add_pca, add_zscore, add_whitening])
+def test_a_fit_needs_two_rows(adata, fit):
+    adata.obs["one"] = np.arange(adata.n_obs) == 0
+    with pytest.raises(ValueError, match=r"mask_obs \['obs', 'one'\] selects 1 rows; a fit needs at least 2"):
+        fit(adata, use=("layers", None), mask_obs=["obs", "one"], out=["obsm", "f"])
+
+
 @pytest.mark.parametrize("mode", ["lazy", "backed"])
 def test_pca_of_lazy_or_backed_x_matches_in_memory(base, mode):
     memory = load(InputPaths(base), fields=[("layers", None)])

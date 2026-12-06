@@ -46,8 +46,9 @@ def _check_pca(p) -> None:
 
 def _rows(adata, mask_obs: Field | None) -> np.ndarray:
     rows = np.ones(adata.n_obs, bool) if mask_obs is None else mask(adata, mask_obs)
-    if not rows.any():
-        raise ValueError(f"mask_obs {list(mask_obs)} selects no rows to fit on")  # type: ignore[arg-type]
+    if (n := rows.sum()) < 2:
+        what = "the data has" if mask_obs is None else f"mask_obs {list(mask_obs)} selects"
+        raise ValueError(f"{what} {n} rows; a fit needs at least 2")
     return rows
 
 
