@@ -10,13 +10,12 @@ from annchain_extra import concat, select, sort
 
 
 def load(source="cells", **params):
-    return {"step": "anndata:load", "impl": "anndata", "inputs": {"source": source}, **params}
+    return {"step": "anndata:load", "inputs": {"source": source}, **params}
 
 
 def write(target, fields, obj="adata"):
     return {
         "step": "anndata:write",
-        "impl": "anndata",
         "inputs": {"adata": obj},
         "target": str(target),
         "fields": fields,
@@ -193,7 +192,7 @@ def test_a_lazy_field_is_written_as_it_is_computed(base, adata, tmp_path):
 
 def test_a_column_cannot_be_lazy_even_before_its_store_exists(tmp_path):
     with pytest.raises(ValueError, match=r"lazy names \['\[obs, picked\]'\]; only arrays"):
-        declare("anndata:load", {"fields": [["obs", "picked"]], "lazy": [["obs", "picked"]]}, "anndata")
+        declare("anndata:load", {"fields": [["obs", "picked"]], "lazy": [["obs", "picked"]]})
 
 
 @pytest.mark.parametrize(
@@ -204,7 +203,7 @@ def test_a_load_names_the_index_as_anndata_does(adata, tmp_path, name, write, re
 
     adata.obs.index.name = "cell"
     getattr(adata, write)(path := tmp_path / name)
-    loaded, expected = load_step(path, fields=[("layers", None)], impl="anndata"), read(path)
+    loaded, expected = load_step(path, fields=[("layers", None)]), read(path)
     assert [loaded.obs.index.name, loaded.var.index.name] == [expected.obs.index.name, expected.var.index.name]
 
 

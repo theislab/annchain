@@ -5,8 +5,7 @@ AnnData for [annchain](https://github.com/theislab/annchain), registered through
 X) and these steps. Load and write rules: annchain's
 [AnnData page](https://annchain.readthedocs.io/en/latest/anndata.html).
 
-- `anndata:load` and `anndata:write`, each with an `anndata` and a `zarrs` implementation (the
-  [zarrs](https://github.com/zarrs/zarrs-python) codec pipeline); a plan names one (`impl: anndata` or `impl: zarrs`).
+- `anndata:load` and `anndata:write`, with the [zarrs](https://github.com/zarrs/zarrs-python) codec pipeline
 - `anndata:select`, `anndata:sort`, `anndata:concat`
 - `anndata:materialize`, `anndata:add_materialized`
 - `anndata:add_split_labels`, `anndata:add_mask`
@@ -16,9 +15,9 @@ X) and these steps. Load and write rules: annchain's
 ```yaml
 inputs: {cells: cells.zarr}
 steps:
-  - {step: "anndata:load", impl: zarrs, inputs: {source: cells}, fields: [[layers, null], [var, shared]], lazy: [[layers, null]]}
+  - {step: "anndata:load", inputs: {source: cells}, fields: [[layers, null], [var, shared]], lazy: [[layers, null]]}
   - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, null], mask_var: [var, shared], out: [obsm, pca]}
-  - {step: "anndata:write", impl: zarrs, inputs: {adata: adata}, target: pca.zarr, fields: [[obsm, pca], [varm, pca], [uns, pca]]}
+  - {step: "anndata:write", inputs: {adata: adata}, target: pca.zarr, fields: [[obsm, pca], [varm, pca], [uns, pca]]}
 ```
 
 A later plan reads `[cells.zarr, pca.zarr]` as one AnnData.
