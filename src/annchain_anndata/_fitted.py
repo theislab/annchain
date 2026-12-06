@@ -11,7 +11,7 @@ import numpy as np
 import scipy.sparse as sp
 from annchain import implementation, step
 from annchain.fields import Field
-from annchain.types import matches
+from annchain._types import matches
 from fast_array_utils import types as fau
 
 from annchain.anndata._fields import get, mask, one, put
