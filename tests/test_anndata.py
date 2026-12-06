@@ -104,6 +104,8 @@ def test_a_reader_of_another_form_is_found_before_loading(base):
             {"fields": [("layers", None)], "lazy": [("layers", None)], "backed": [("layers", None)]},
             "both lazy and backed",
         ),
+        ({"lazy": [[]]}, r"lazy names .*; only arrays \(X, layers, obsm, varm, obsp, varp\) can be read lazy"),
+        ({"backed": [[]]}, r"backed names .*; only arrays \(X, layers, obsm, varm, obsp, varp\) can be read backed"),
         ({"fields": [["obsm", "pca"]]}, r"\['\[obsm, pca\]'\] are not stored"),
         ({"fields": ["X"]}, "fields are JSON lists"),
     ],

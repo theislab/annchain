@@ -125,7 +125,7 @@ def _check_load(p) -> None:
     if both := [show(f) for f in p["lazy"] if any(within(f, b) or within(b, f) for b in p["backed"])]:
         raise ValueError(f"{both} are both lazy and backed")
     for name in ("lazy", "backed"):
-        if frames := [show(f) for f in p[name] if f[:1] in (("obs",), ("var",), ("uns",))]:
+        if frames := [show(f) for f in p[name] if f[:1] in ((), ("obs",), ("var",), ("uns",))]:
             raise ValueError(
                 f"{name} names {frames}; only arrays (X, layers, obsm, varm, obsp, varp) can be read {name}"
             )
