@@ -5,7 +5,7 @@ requires = [ "hatchling" ]
 [project]
 name = "annchain-anndata"
 version = "0.0.1"
-description = "AnnData for annchain: its fields, loading and writing stores, and steps on AnnData"
+description = "Analysis steps on AnnData for annchain"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"
@@ -13,17 +13,13 @@ dependencies = [
   "anndata>=0.13",
   "annchain",
   "dask[array]>=2026.11",
-  "h5py",
   "fast-array-utils>=1.5.1",
   "numpy",
   "pandas",
   "scanpy>=1.11",
   "scikit-learn>=1.9.1",
   "scipy",
-  "zarr>=3.1.4",
-  "zarrs",
 ]
-entry-points."annchain.types"."anndata:anndata" = "annchain_anndata"
 entry-points."annchain.steps"."anndata:add_mask" = "annchain_anndata"
 entry-points."annchain.steps"."anndata:add_materialized" = "annchain_anndata"
 entry-points."annchain.steps"."anndata:add_normalized" = "annchain_anndata"
@@ -31,12 +27,7 @@ entry-points."annchain.steps"."anndata:add_pca" = "annchain_anndata"
 entry-points."annchain.steps"."anndata:add_split_labels" = "annchain_anndata"
 entry-points."annchain.steps"."anndata:add_whitening" = "annchain_anndata"
 entry-points."annchain.steps"."anndata:add_zscore" = "annchain_anndata"
-entry-points."annchain.steps"."anndata:concat" = "annchain_anndata"
-entry-points."annchain.steps"."anndata:load" = "annchain_anndata"
 entry-points."annchain.steps"."anndata:materialize" = "annchain_anndata"
-entry-points."annchain.steps"."anndata:select" = "annchain_anndata"
-entry-points."annchain.steps"."anndata:sort" = "annchain_anndata"
-entry-points."annchain.steps"."anndata:write" = "annchain_anndata"
 
 [dependency-groups]
 test = [ "pytest" ]

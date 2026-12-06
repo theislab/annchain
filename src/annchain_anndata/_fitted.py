@@ -14,7 +14,7 @@ from annchain.fields import Field
 from annchain.types import matches
 from fast_array_utils import types as fau
 
-from annchain_anndata._fields import get, mask, one, put
+from annchain.anndata._fields import get, mask, one, put
 
 # ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit
 

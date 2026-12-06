@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 from annchain import PlanError, implementation, step
 
-from annchain_anndata import add_materialized, add_split_labels, concat, materialize, select, sort
+from annchain_anndata import add_materialized, add_split_labels, materialize
 
 
 def test_split_labels_hold_out_whole_groups(adata):
@@ -26,30 +26,6 @@ def test_split_labels_hold_out_whole_groups(adata):
     ] + ["train"] * 7 + ["val"]
 
 
-def test_select_by_names_reorders_and_renames(adata):
-    out = select(adata, axis="var", names=["m3", "m0", "m1"], rename={"m0": "CD41"})
-    assert list(out.var_names) == ["m3", "CD41", "m1"]
-    assert adata.n_vars == 6  # the input is untouched
-    np.testing.assert_array_equal(out.X.toarray()[:, 1], adata.X.toarray()[:, 0])
-    assert list(select(adata, axis="var", mask=["var", "shared"]).var_names) == [
-        "m0",
-        "m1",
-        "m3",
-        "m5",
-    ]
-    with pytest.raises(KeyError, match="not selected"):
-        select(adata, axis="var", names=["m0"], rename={"m1": "x"})
-    with pytest.raises(ValueError, match="repeat"):
-        select(adata, axis="var", names=["m0", "m1"], rename={"m0": "m1"})
-    assert materialize(adata).n_obs == adata.n_obs
-
-
-def test_a_mask_selects_by_position_when_names_repeat(adata):
-    adata.obs_names = ["c"] * adata.n_obs
-    adata.obs["first"] = np.arange(adata.n_obs) < 3
-    assert select(adata, mask=["obs", "first"]).n_obs == 3
-
-
 def test_a_mask_of_the_other_axis_is_refused(adata):
     from annchain import PlanError
 
@@ -59,38 +35,9 @@ def test_a_mask_of_the_other_axis_is_refused(adata):
         add_pca(adata, use=("layers", None), out=["obsm", "pca"], mask_obs=["var", "shared"])
 
 
-def test_a_step_cannot_change_what_it_read(adata):
-    @step("tests:scale_in_place", reads={"adata": [("layers", None)]})
-    def scale_in_place(adata: ad.AnnData): ...
-
-    implementation(scale_in_place, name="x", accepts={}, produces={})(lambda adata: adata.X.data.__imul__(2))
-    before = adata.X.copy()
-    with pytest.raises(ValueError, match="read-only"):
-        scale_in_place(adata)
-    assert (adata.X != before).nnz == 0
-
-
 def test_split_fractions_leave_rows_to_train_on(adata):
     with pytest.raises(PlanError, match="nothing to train on"):
         add_split_labels(adata, out=["obs", "split"], test_frac=0.7, val_frac=0.5)
-
-
-def test_concat_takes_a_dict_of_anndata(make):
-    joined = concat({"a": make()[:30].copy(), "b": make()[30:50].copy()}, label="donor", index_unique="-")
-    assert joined.obs["donor"].value_counts().to_dict() == {"a": 30, "b": 20}
-
-
-def test_a_collection_reads_a_field_of_every_member(make):
-    @step("tests:count_each", reads={"parts": [["obs", "x"]]})
-    def count_each(parts: dict[str, ad.AnnData]): ...
-
-    implementation(count_each, name="x", accepts={}, produces={})(lambda parts: None)
-    a = make()[:30].copy()
-    a.obs["x"] = 1
-    with pytest.raises(KeyError, match=r"\[b\] has no \['\[obs, x\]'\]"):
-        count_each({"a": a, "b": make()[30:50].copy()})
-    with pytest.raises(PlanError, match="'adata' is of type dict; the step takes anndata:anndata"):
-        select({"a": a}, names=["c0"])
 
 
 def test_a_materialized_copy_in_memory_is_writeable(adata):
@@ -102,7 +49,6 @@ def test_a_materialized_copy_in_memory_is_writeable(adata):
 @pytest.mark.parametrize(
     ("step", "params", "message"),
     [
-        ("anndata:select", {"mask": ["obs"]}, r"mask is one field"),
         ("anndata:add_materialized", {"use": ("layers", None), "out": ["layers"], "form": "annchain:scipy-csr"}, r"out is one field"),
         ("anndata:add_pca", {"use": ("layers", None), "out": ["layers", "p"]}, r"out is an obsm field"),
         ("anndata:add_pca", {"use": ("layers", None), "out": []}, r"out is one field"),
@@ -114,14 +60,6 @@ def test_a_parameter_naming_one_field_is_checked(adata, step, params, message):
 
     with pytest.raises(ValueError, match=message):
         declare(step, params)
-
-
-def test_sort_is_stable_and_checks_its_columns():
-    adata = ad.AnnData(obs={"g": [2, 1, 2, 1]}, var={"v": [0]}, X=np.arange(4.0)[:, None])
-    adata.obs_names = ["a", "b", "c", "d"]
-    assert list(sort(adata, by="g").obs_names) == ["b", "d", "a", "c"]
-    with pytest.raises(PlanError, match="by must be a column name"):
-        sort(adata, by=[])
 
 
 def test_a_wide_obs_is_read_whole_without_fragmenting(adata):
