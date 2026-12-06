@@ -10,7 +10,7 @@ import anndata as ad
 import numpy as np
 import scipy.sparse as sp
 from annchain import implementation, step
-from annchain.types import DASK_CSC, DASK_CSR, DASK_NUMPY, NUMPY, Field
+from annchain.types import DASK_CSC, DASK_CSR, DASK_NUMPY, NUMPY, Field, matches
 from fast_array_utils import types as fau
 
 from annchain_anndata._fields import (
@@ -104,8 +104,8 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs):
     x, rows = get(adata, use), _rows(adata, mask_obs)
     cols = np.ones(x.shape[1], bool) if mask_var is None else mask(adata, mask_var)
     x = x[:, cols]
-    if hasattr(x, "map_blocks"):  # lazy: scanpy's dask PCA takes dense or CSR blocks of whole rows
-        if isinstance(x._meta, fau.csc_matrix | fau.csc_array):  # blocks of columns, each spanning every row: load once
+    if isinstance(x, fau.DaskArray):  # lazy: scanpy's dask PCA takes dense or CSR blocks of whole rows
+        if matches(x, (DASK_CSC,)):  # blocks of columns, each spanning every row: load once
             x = sp.csr_matrix(x.compute())
         else:  # blocks of whole rows, of dask's array.chunk-size each, whatever the stored chunks
             x = x.rechunk({0: "auto", 1: -1})
@@ -124,7 +124,7 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs):
     def project(block):  # (x - mean) @ C, without densifying a sparse x
         return np.asarray(block @ ct) - mean @ ct
 
-    if hasattr(x, "map_blocks"):
+    if isinstance(x, fau.DaskArray):
         projection = x.map_blocks(
             project,
             dtype=np.float64,
@@ -208,7 +208,7 @@ def add_whitening(
 def _add_whitening(adata, *, use, out, method, mask_obs, epsilon):
     x, rows = _dense(adata, use), _rows(adata, mask_obs)
     mean = x[rows].mean(0)
-    cov = np.cov(x[rows] - mean, rowvar=False) + epsilon * np.eye(x.shape[1])
+    cov = np.cov(x[rows], rowvar=False)  # np.cov centres + epsilon * np.eye(x.shape[1])
     if method in ("zca", "pca"):
         vals, vecs = np.linalg.eigh(cov)
         w = vecs / np.sqrt(vals)
