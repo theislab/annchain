@@ -5,7 +5,7 @@ requires = [ "hatchling" ]
 [project]
 name = "annchain-extra"
 version = "0.0.1"
-description = "AnnData analysis steps, and zarrs load and write, for annchain"
+description = "AnnData for annchain: its type, load, write, reshaping and analysis steps"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"
@@ -14,6 +14,7 @@ dependencies = [
   "annchain",
   "dask[array]>=2026.11",
   "fast-array-utils>=1.5.1",
+  "h5py",
   "numpy",
   "pandas",
   "scanpy>=1.11",
@@ -22,8 +23,6 @@ dependencies = [
   "zarr>=3.1.4",
   "zarrs",
 ]
-entry-points."annchain.steps"."anndata:load" = "annchain_extra"
-entry-points."annchain.steps"."anndata:write" = "annchain_extra"
 entry-points."annchain.steps"."anndata:add_mask" = "annchain_extra"
 entry-points."annchain.steps"."anndata:add_materialized" = "annchain_extra"
 entry-points."annchain.steps"."anndata:add_normalized" = "annchain_extra"
@@ -31,7 +30,13 @@ entry-points."annchain.steps"."anndata:add_pca" = "annchain_extra"
 entry-points."annchain.steps"."anndata:add_split_labels" = "annchain_extra"
 entry-points."annchain.steps"."anndata:add_whitening" = "annchain_extra"
 entry-points."annchain.steps"."anndata:add_zscore" = "annchain_extra"
+entry-points."annchain.steps"."anndata:concat" = "annchain_extra"
+entry-points."annchain.steps"."anndata:load" = "annchain_extra"
 entry-points."annchain.steps"."anndata:materialize" = "annchain_extra"
+entry-points."annchain.steps"."anndata:select" = "annchain_extra"
+entry-points."annchain.steps"."anndata:sort" = "annchain_extra"
+entry-points."annchain.steps"."anndata:write" = "annchain_extra"
+entry-points."annchain.types"."anndata:anndata" = "annchain_extra"
 
 [dependency-groups]
 test = [ "pytest" ]
@@ -43,6 +48,11 @@ envs.hatch-test.extra-dependencies = [ "annchain @ git+https://github.com/theisl
 
 [tool.pytest.ini_options]
 testpaths = [ "tests" ]
+filterwarnings = [
+  "error",
+  "ignore::pandas.errors.Pandas4Warning",                                           # anndata sets a deprecated pandas option
+  "ignore:Consolidated metadata is currently not part:zarr.errors.ZarrUserWarning", # zarr's v3 spec note
+]
 
 [tool.ruff]
 line-length = 120

@@ -8,7 +8,7 @@ import pandas as pd
 from annchain import implementation, step
 from annchain.fields import Field
 
-from annchain.anndata._fields import HANDLER, get, one
+from annchain_extra._fields import HANDLER, get, one
 
 LABELS = ["train", "val", "test", "all", "none"]
 

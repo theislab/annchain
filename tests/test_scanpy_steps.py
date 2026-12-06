@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from annchain import PathReference
 
-from annchain.anndata import load
+from annchain_extra import load
 from annchain_extra import add_mask, add_normalized, add_pca, add_split_labels, add_whitening, add_zscore
 
 
@@ -92,7 +92,7 @@ def test_whitened_columns_have_identity_covariance(adata, method):
 
 
 def test_zarrs_load_and_write_match_anndata(base, tmp_path):
-    from annchain.anndata import write
+    from annchain_extra import write
 
     loaded = {i: load(PathReference(base), impl=i) for i in ("anndata", "zarrs")}
     for i, a in loaded.items():

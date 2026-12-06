@@ -5,7 +5,8 @@ from contextlib import contextmanager
 
 import zarr
 from annchain import implementation
-from annchain.anndata import load, write
+
+from annchain_extra._io import load, write
 
 
 @contextmanager

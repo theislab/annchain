@@ -1,13 +1,13 @@
 # annchain-extra
 
-Analysis steps on AnnData for [annchain](https://github.com/theislab/annchain), and `zarrs` implementations of
-`anndata:load` and `anndata:write`, registered through the `annchain.steps` entry points. The AnnData type and
-`anndata:load`, `anndata:write`, `anndata:select`, `anndata:sort` and `anndata:concat` are in annchain itself
-(`annchain.anndata`).
+AnnData for [annchain](https://github.com/theislab/annchain), registered through the `annchain.types` and
+`annchain.steps` entry points: the `anndata:anndata` type (fields are JSON lists, `[obsm, pca]`, `[layers, null]` for
+X) and these steps. Load and write rules: annchain's
+[AnnData page](https://annchain.readthedocs.io/en/latest/anndata.html).
 
-- `zarrs` implementations of `anndata:load` and `anndata:write`: annchain's own, reading and writing with the
-  [zarrs](https://github.com/zarrs/zarrs-python) codec pipeline. With this package installed, a plan names the one it
-  wants (`impl: zarrs` or `impl: anndata`).
+- `anndata:load` and `anndata:write`, each with an `anndata` and a `zarrs` implementation (the
+  [zarrs](https://github.com/zarrs/zarrs-python) codec pipeline); a plan names one (`impl: anndata` or `impl: zarrs`).
+- `anndata:select`, `anndata:sort`, `anndata:concat`
 - `anndata:materialize`, `anndata:add_materialized`
 - `anndata:add_split_labels`, `anndata:add_mask`
 - `anndata:add_normalized` and `anndata:add_pca` (scanpy), `anndata:add_zscore` (scikit-learn), `anndata:add_whitening`

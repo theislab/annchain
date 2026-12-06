@@ -7,7 +7,7 @@ import numpy as np
 from annchain import implementation, step
 from annchain.fields import Field
 
-from annchain.anndata._fields import HANDLER, get, one
+from annchain_extra._fields import HANDLER, get, one
 
 
 @step(

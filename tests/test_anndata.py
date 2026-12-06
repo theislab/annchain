@@ -1,0 +1,274 @@
+import anndata as ad
+import dask.array as da
+import numpy as np
+import pytest
+import zarr
+from annchain import Chain, Plan, PlanError, declare, implementation, step
+from annchain.fields import Field
+
+from annchain_extra import concat, select, sort
+
+
+def load(source="cells", **params):
+    return {"step": "anndata:load", "impl": "anndata", "inputs": {"source": source}, **params}
+
+
+def write(target, fields, obj="adata"):
+    return {
+        "step": "anndata:write",
+        "impl": "anndata",
+        "inputs": {"adata": obj},
+        "target": str(target),
+        "fields": fields,
+    }
+
+
+@step("tests:add_picked", reads={"adata": [["obs", "drug"]]}, writes={"adata": ["out"]})
+def add_picked(adata: ad.AnnData, *, out: Field):
+    """Whether each cell's drug is d0, as ``out``."""
+
+
+@implementation(add_picked, name="pandas", accepts={}, produces={})
+def _(adata, *, out):
+    adata.obs[out[1]] = (adata.obs["drug"] == "d0").to_numpy()
+
+
+def mask(out="picked", obj="adata"):
+    return {"step": "tests:add_picked", "inputs": {"adata": obj}, "out": ["obs", out]}
+
+
+def reader(accepts):
+    """A step reading X that accepts ``accepts`` and records what it got."""
+    seen = []
+
+    @step(
+        f"tests:reads_x_{len(accepts)}_{accepts[0].replace(':', '_')}",
+        reads={"adata": [("layers", None)]},
+    )
+    def reads_x(adata: ad.AnnData): ...
+
+    implementation(reads_x, name="x", accepts={"adata": {("layers", None): accepts}}, produces={})(
+        lambda adata: seen.append(adata.X)
+    )
+    return {"step": reads_x, "inputs": {"adata": "adata"}}, seen
+
+
+def test_load_reads_only_the_fields_asked_for(base, adata):
+    loaded = Plan({"cells": base}, [load(fields=[("layers", None), ["obs", "drug"]])]).run()["adata"]
+    assert list(loaded.obs) == ["drug"] and loaded.obs_names.equals(adata.obs_names)
+    np.testing.assert_array_equal(loaded.X.toarray(), adata.X.toarray())
+
+
+@pytest.mark.parametrize(
+    ("mode", "form", "cls"),
+    [
+        ({}, "annchain:scipy-csr", object),
+        ({"lazy": [("layers", None)]}, "annchain:dask-scipy-csr", da.Array),
+        ({"backed": [("layers", None)]}, "anndata:csr-dataset", ad.abc.CSRDataset),
+    ],
+)
+def test_each_field_is_read_eagerly_lazily_or_backed(base, mode, form, cls):
+    read, seen = reader((form,))
+    Plan({"cells": base}, [load(fields=[("layers", None)], **mode), read]).run()
+    assert isinstance(seen[0], cls)
+
+
+def test_a_reader_of_another_form_is_found_before_loading(base):
+    read, _ = reader(("annchain:numpy",))
+    with pytest.raises(
+        PlanError,
+        match=r"'adata'\[layers, null\] is \('annchain:scipy-csr',\), expected \('annchain:numpy',\)",
+    ):
+        Plan({"cells": base}, [load(fields=[("layers", None)]), read]).check()
+    read, seen = reader(("annchain:zarr-array",))
+    dense = base.parent / "dense.zarr"
+    a = ad.read_zarr(base)
+    a.X = a.X.toarray()
+    a.write_zarr(dense)
+    Plan({"cells": dense}, [load(fields=[("layers", None)], backed=[("layers", None)]), read]).run()
+    assert isinstance(seen[0], zarr.Array)
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        (
+            {"fields": [["obs", "drug"]], "lazy": [["obs", "drug"]]},
+            r"only arrays \(X, layers, obsm, varm, obsp, varp\) can be read lazy",
+        ),
+        (
+            {"fields": [("layers", None)], "lazy": [["obsm"]]},
+            "lazy names .* not among the fields loaded",
+        ),
+        (
+            {"fields": [("layers", None)], "lazy": [("layers", None)], "backed": [("layers", None)]},
+            "both lazy and backed",
+        ),
+        ({"fields": [["obsm", "pca"]]}, r"\['\[obsm, pca\]'\] are not stored"),
+        ({"fields": ["X"]}, "fields are JSON lists"),
+    ],
+)
+def test_impossible_loads_are_refused(base, params, message):
+    with pytest.raises(PlanError, match=message):
+        Plan({"cells": base}, [load(**params)]).check()
+
+
+def test_an_h5ad_is_read_into_memory_only(adata, tmp_path):
+    adata.write_h5ad(path := tmp_path / "cells.h5ad")
+    assert Plan({"cells": path}, [load(fields=[("layers", None)])]).run()["adata"].shape == adata.shape
+    with pytest.raises(PlanError, match="cells.h5ad: .* only arrays in zarr stores can be read backed"):
+        Plan({"cells": path}, [load(fields=[("layers", None)], backed=[("layers", None)])]).check()
+
+
+def test_a_written_store_is_read_after_its_base(base, tmp_path):
+    store = tmp_path / "picked.zarr"
+    Plan(
+        {"cells": base},
+        [load(fields=[["obs", "drug"]]), mask(), write(store, [["obs", "picked"]])],
+    ).run()
+    assert set(ad.read_zarr(store).obs) == {"picked"}
+    loaded = Plan({"cells": [base, store]}, [load(fields=[["obs", "picked"], ("layers", None)])]).run()["adata"]
+    assert loaded.obs["picked"].sum() == 20
+    with pytest.raises(PlanError, match="is in both"):
+        Plan({"cells": [base, store, store]}, [load()]).check()
+
+
+def test_a_store_combines_only_with_its_base(base, tmp_path, make):
+    store = tmp_path / "picked.zarr"
+    Plan(
+        {"cells": base},
+        [load(fields=[["obs", "drug"]]), mask(), write(store, [["obs", "picked"]])],
+    ).run()
+    other = make()[:10].copy()
+    other.write_zarr(other_base := tmp_path / "other.zarr")
+    with pytest.raises(PlanError, match="was not written for"):
+        Plan({"cells": [other_base, store]}, [load()]).check()
+
+
+def test_a_chain_reads_what_an_earlier_plan_writes(base, tmp_path):
+    store = tmp_path / "picked.zarr"
+    chain = Chain(
+        {
+            "pick": {
+                "inputs": {"cells": str(base)},
+                "steps": [
+                    load(fields=[["obs", "drug"]]),
+                    mask(),
+                    write(store, [["obs", "picked"]]),
+                ],
+            },
+            "use": {
+                "inputs": {"cells": [str(base), str(store)]},
+                "steps": [
+                    load(fields=[["obs", "picked"]]),
+                    mask("again"),
+                    write(tmp_path / "x.zarr", [["obs", "again"]]),
+                ],
+            },
+        }
+    )
+    with pytest.raises(PlanError, match=r"plan 'use': step 2 .*reads \['\[obs, drug\]'\]"):
+        chain.check()
+    chain.plans["use"].steps[0].params["fields"] = [["obs", "picked"], ["obs", "drug"]]
+    assert chain.run() == ["pick", "use"]
+
+
+def test_a_whole_object_with_raw_is_refused(adata, tmp_path):
+    adata.raw = adata
+    adata.write_zarr(path := tmp_path / "raw.zarr")
+    with pytest.raises(PlanError, match="AnnData.raw"):
+        Plan({"cells": path}, [load()]).check()
+
+
+def test_a_lazy_field_is_written_as_it_is_computed(base, adata, tmp_path):
+    Plan(
+        {"cells": base},
+        [
+            load(fields=[("layers", None)], lazy=[("layers", None)]),
+            write(out := tmp_path / "out.zarr", [("layers", None)]),
+        ],
+    ).run()
+    np.testing.assert_array_equal(ad.read_zarr(out).X.toarray(), adata.X.toarray())
+
+
+def test_a_column_cannot_be_lazy_even_before_its_store_exists(tmp_path):
+    with pytest.raises(ValueError, match=r"lazy names \['\[obs, picked\]'\]; only arrays"):
+        declare("anndata:load", {"fields": [["obs", "picked"]], "lazy": [["obs", "picked"]]}, "anndata")
+
+
+@pytest.mark.parametrize(
+    ("name", "write", "read"), [("cells.zarr", "write_zarr", ad.read_zarr), ("cells.h5ad", "write_h5ad", ad.read_h5ad)]
+)
+def test_a_load_names_the_index_as_anndata_does(adata, tmp_path, name, write, read):
+    from annchain_extra import load as load_step
+
+    adata.obs.index.name = "cell"
+    getattr(adata, write)(path := tmp_path / name)
+    loaded, expected = load_step(path, fields=[("layers", None)], impl="anndata"), read(path)
+    assert [loaded.obs.index.name, loaded.var.index.name] == [expected.obs.index.name, expected.var.index.name]
+
+
+def test_select_by_names_reorders_and_renames(adata):
+    out = select(adata, axis="var", names=["m3", "m0", "m1"], rename={"m0": "CD41"})
+    assert list(out.var_names) == ["m3", "CD41", "m1"]
+    assert adata.n_vars == 6  # the input is untouched
+    np.testing.assert_array_equal(out.X.toarray()[:, 1], adata.X.toarray()[:, 0])
+    assert list(select(adata, axis="var", mask=["var", "shared"]).var_names) == [
+        "m0",
+        "m1",
+        "m3",
+        "m5",
+    ]
+    with pytest.raises(KeyError, match="not selected"):
+        select(adata, axis="var", names=["m0"], rename={"m1": "x"})
+    with pytest.raises(ValueError, match="repeat"):
+        select(adata, axis="var", names=["m0", "m1"], rename={"m0": "m1"})
+
+
+@pytest.mark.filterwarnings("ignore:Observation names are not unique")
+def test_a_mask_selects_by_position_when_names_repeat(adata):
+    adata.obs_names = ["c"] * adata.n_obs
+    adata.obs["first"] = np.arange(adata.n_obs) < 3
+    assert select(adata, mask=["obs", "first"]).n_obs == 3
+
+
+def test_a_step_cannot_change_what_it_read(adata):
+    @step("tests:scale_in_place", reads={"adata": [("layers", None)]})
+    def scale_in_place(adata: ad.AnnData): ...
+
+    implementation(scale_in_place, name="x", accepts={}, produces={})(lambda adata: adata.X.data.__imul__(2))
+    before = adata.X.copy()
+    with pytest.raises(ValueError, match="read-only"):
+        scale_in_place(adata)
+    assert (adata.X != before).nnz == 0
+
+
+def test_concat_takes_a_dict_of_anndata(make):
+    joined = concat({"a": make()[:30].copy(), "b": make()[30:50].copy()}, label="donor", index_unique="-")
+    assert joined.obs["donor"].value_counts().to_dict() == {"a": 30, "b": 20}
+
+
+def test_a_collection_reads_a_field_of_every_member(make):
+    @step("tests:count_each", reads={"parts": [["obs", "x"]]})
+    def count_each(parts: dict[str, ad.AnnData]): ...
+
+    implementation(count_each, name="x", accepts={}, produces={})(lambda parts: None)
+    a = make()[:30].copy()
+    a.obs["x"] = 1
+    with pytest.raises(KeyError, match=r"\[b\] has no \['\[obs, x\]'\]"):
+        count_each({"a": a, "b": make()[30:50].copy()})
+    with pytest.raises(PlanError, match="'adata' is of type dict; the step takes anndata:anndata"):
+        select({"a": a}, names=["c0"])
+
+
+def test_sort_is_stable_and_checks_its_columns():
+    adata = ad.AnnData(obs={"g": [2, 1, 2, 1]}, var={"v": [0]}, X=np.arange(4.0)[:, None])
+    adata.obs_names = ["a", "b", "c", "d"]
+    assert list(sort(adata, by="g").obs_names) == ["b", "d", "a", "c"]
+    with pytest.raises(PlanError, match="by must be a column name"):
+        sort(adata, by=[])
+
+
+def test_a_selection_mask_names_one_field():
+    with pytest.raises(ValueError, match="mask is one field"):
+        declare("anndata:select", {"mask": ["obs"]})

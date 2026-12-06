@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import anndata as ad
 from annchain import implementation, same_as, step
-from annchain.anndata._fields import HANDLER, READ_FORMS, get, one
+from annchain_extra._fields import HANDLER, READ_FORMS, get, one
 from annchain.fields import ALL_FIELDS, Field
 from fast_array_utils import types as fau
 
