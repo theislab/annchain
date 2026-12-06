@@ -85,3 +85,9 @@ def test_whitening_regularizes_a_constant_column(adata, method):
     assert np.isfinite(adata.layers["w"]).all()
     add_whitening(adata, use=("layers", None), out=["layers", "w2"], method=method, epsilon=1.0)
     assert not np.allclose(adata.layers["w"], adata.layers["w2"])
+
+
+def test_shared_rows_match_by_value(adata):
+    adata.obs["dose"] = np.repeat(np.arange(11), 20)
+    add_split_labels(adata, group_by=["drug"], shared={"dose": 0.0}, out=["obs", "split"])
+    assert (adata.obs["split"] == "all").to_numpy().nonzero()[0].tolist() == list(range(20))

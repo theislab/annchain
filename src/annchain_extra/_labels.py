@@ -67,7 +67,7 @@ def add_split_labels(
 def _add_split_labels(adata, *, out, group_by, shared, test, val, test_frac, val_frac, seed):
     is_shared = np.full(adata.n_obs, shared is not None and len(shared) > 0)
     for col, value in (shared or {}).items():
-        is_shared &= adata.obs[col].astype(str).to_numpy() == str(value)
+        is_shared &= (adata.obs[col] == value).to_numpy(dtype=bool, na_value=False)
     if len(group_by) > 0:
         name = adata.obs[list(group_by)].astype(str).agg("|".join, axis=1)
         table = assign(
