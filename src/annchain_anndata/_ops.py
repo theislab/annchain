@@ -8,7 +8,7 @@ from typing import Any
 import anndata as ad
 import numpy as np
 import pandas as pd
-from annchain import ALL, ANY, implementation, same_as, step
+from annchain import ALL_FIELDS, implementation, same_as, step
 from annchain.types import Field
 from fast_array_utils import types as fau
 
@@ -32,7 +32,7 @@ def _check_select(p) -> None:
 
 @step(
     "anndata:select",
-    reads={"adata": [ALL, "mask"]},
+    reads={"adata": [ALL_FIELDS, "mask"]},
     outputs={"selected": same_as("adata")},
     check=_check_select,
 )
@@ -56,7 +56,7 @@ def _select_axis(adata: ad.AnnData, axis: str, indexer) -> ad.AnnData:
     return (adata[indexer] if axis == "obs" else adata[:, indexer]).to_memory(copy=True)
 
 
-@implementation(select, name="anndata", accepts=ANY, produces=ANY)
+@implementation(select, name="anndata", accepts={}, produces={})
 def _select(adata, *, axis, names, mask: Field | None, rename):
     index: pd.Index = getattr(adata, f"{axis}_names")
     keep: Any
@@ -97,7 +97,7 @@ def _check_sort(p) -> None:
 
 @step(
     "anndata:sort",
-    reads={"adata": [ALL, lambda p: [(p["axis"], k) for k in _keys(p["by"])]]},
+    reads={"adata": [ALL_FIELDS, lambda p: [(p["axis"], k) for k in _keys(p["by"])]]},
     outputs={"sorted": same_as("adata")},
     check=_check_sort,
 )
@@ -105,7 +105,7 @@ def sort(adata: ad.AnnData, *, by: str | Sequence[str], axis: str = "obs"):
     """Stably order cells or features by metadata columns, preserving ties in source order; the result is in memory."""
 
 
-@implementation(sort, name="pandas", accepts=ANY, produces=ANY)
+@implementation(sort, name="pandas", accepts={}, produces={})
 def _sort(adata, *, by, axis):
     frame = getattr(adata, axis).reset_index(drop=True)
     order = frame.sort_values(_keys(by), kind="stable").index.to_numpy()
@@ -114,14 +114,14 @@ def _sort(adata, *, by, axis):
 
 @step(
     "anndata:materialize",
-    reads={"adata": [ALL]},
+    reads={"adata": [ALL_FIELDS]},
     outputs={"materialized": same_as("adata")},
 )
 def materialize(adata: ad.AnnData):
     """The whole object as a new AnnData in memory: lazy and backed fields are read."""
 
 
-@implementation(materialize, name="anndata", accepts=ANY, produces=ANY)
+@implementation(materialize, name="anndata", accepts={}, produces={})
 def _materialize(adata):
     return adata.to_memory(copy=True)
 
@@ -167,7 +167,7 @@ def _add_materialized(adata, *, use, out, form):
     put(adata, out, value)
 
 
-@step("anndata:concat", reads={"parts": [ALL]}, outputs={"adata": (ad.AnnData, [ALL])})
+@step("anndata:concat", reads={"parts": [ALL_FIELDS]}, outputs={"adata": (ad.AnnData, [ALL_FIELDS])})
 def concat(parts: dict[str, ad.AnnData], *, label: str = "part", join: str = "inner", index_unique: str | None = None):
     """The members stacked along obs, ``obs[label]`` naming each row's member.
 
@@ -176,6 +176,6 @@ def concat(parts: dict[str, ad.AnnData], *, label: str = "part", join: str = "in
     """
 
 
-@implementation(concat, name="anndata", accepts=ANY, produces=ANY)
+@implementation(concat, name="anndata", accepts={}, produces={})
 def _concat(parts, *, label, join, index_unique):
     return ad.concat(parts, label=label, join=join, index_unique=index_unique)

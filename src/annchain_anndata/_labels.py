@@ -5,7 +5,7 @@ from collections.abc import Collection, Mapping
 import anndata as ad
 import numpy as np
 import pandas as pd
-from annchain import ANY, implementation, step
+from annchain import implementation, step
 from annchain.types import Field
 
 from annchain_anndata._fields import get, one, put
@@ -63,7 +63,7 @@ def add_split_labels(
     """
 
 
-@implementation(add_split_labels, name="numpy", accepts=ANY, produces=ANY)
+@implementation(add_split_labels, name="numpy", accepts={}, produces={})
 def _add_split_labels(adata, *, out, group_by, shared, test, val, test_frac, val_frac, seed):
     is_shared = np.full(adata.n_obs, shared is not None and len(shared) > 0)
     for col, value in (shared or {}).items():
@@ -108,7 +108,7 @@ def add_mask(adata: ad.AnnData, *, use: Field, values: Collection, out: Field):
     """A boolean obs or var field: where ``use`` (a column of the same axis) is one of ``values``."""
 
 
-@implementation(add_mask, name="numpy", accepts=ANY, produces=ANY)
+@implementation(add_mask, name="numpy", accepts={}, produces={})
 def _add_mask(adata, *, use, values, out):
     column = get(adata, use)
     possible = column.cat.categories if isinstance(column.dtype, pd.CategoricalDtype) else column.unique()

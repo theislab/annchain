@@ -17,7 +17,7 @@ from typing import Any
 import anndata as ad
 import pandas as pd
 import zarr
-from annchain import ALL, ANY, PathReference, Target, implementation, step
+from annchain import ALL_FIELDS, PathReference, Target, implementation, step
 from annchain.types import Field, show, within
 from anndata.experimental import read_elem_lazy
 
@@ -95,7 +95,7 @@ class _Stores:
                 self.where[f] = (s, e.attrs.get("encoding-type"))
 
     def selected(self, fields: tuple[Field, ...]) -> dict[Field, tuple[Path, str | None]]:
-        if ALL in fields and self.has_raw:
+        if ALL_FIELDS in fields and self.has_raw:
             raise ValueError(RAW_ERROR)
         return {f: w for f, w in self.where.items() if any(within(f, s) for s in fields)}
 
@@ -135,7 +135,7 @@ def _check_load(p) -> None:
 def load(
     source: PathReference,
     *,
-    fields: list[Field] = [ALL],  # noqa: B006
+    fields: list[Field] = [ALL_FIELDS],  # noqa: B006
     lazy: list[Field] = [],  # noqa: B006
     backed: list[Field] = [],  # noqa: B006
 ):
@@ -146,7 +146,7 @@ def load(
     """
 
 
-@implementation(load, name="anndata", accepts=ANY, produces=ANY)
+@implementation(load, name="anndata", accepts={}, produces={})
 def _load(source, *, fields, lazy, backed):
     stores = _Stores(source)
     adata = ad.AnnData(
@@ -173,11 +173,11 @@ def _load(source, *, fields, lazy, backed):
 
 
 @step("anndata:write", reads={"adata": ["fields"]})
-def write(adata: ad.AnnData, *, target: Target, fields: list[Field] = [ALL]):  # noqa: B006
+def write(adata: ad.AnnData, *, target: Target, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """``fields`` of ``adata``, with its obs and var names, as a zarr store: a later load takes it after its base."""
 
 
-@implementation(write, name="anndata", accepts=ANY, produces=ANY)
+@implementation(write, name="anndata", accepts={}, produces={})
 def _write(adata, *, target, fields):
     with zarrs(), ad.settings.override(auto_shard_zarr_v3=True):
         adata.write_zarr(target.path)

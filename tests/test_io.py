@@ -3,7 +3,7 @@ import dask.array as da
 import numpy as np
 import pytest
 import zarr
-from annchain import ANY, Chain, Plan, PlanError, implementation, step
+from annchain import Chain, Plan, PlanError, implementation, step
 from annchain.types import DASK_CSR, NUMPY, SCIPY_CSR, ZARR_ARRAY
 
 from annchain_anndata import CSR_DATASET, X
@@ -42,7 +42,7 @@ def reader(accepts):
     )
     def reads_x(adata: ad.AnnData): ...
 
-    implementation(reads_x, name="x", accepts={"adata": {X: accepts}}, produces=ANY)(lambda adata: seen.append(adata.X))
+    implementation(reads_x, name="x", accepts={"adata": {X: accepts}}, produces={})(lambda adata: seen.append(adata.X))
     return {"step": reads_x, "inputs": {"adata": "adata"}}, seen
 
 

@@ -4,7 +4,7 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 import pytest
-from annchain import ANY, PlanError, implementation, step
+from annchain import PlanError, implementation, step
 from annchain.types import SCIPY_CSR
 
 from annchain_anndata import X, add_materialized, add_split_labels, concat, materialize, select, sort
@@ -64,7 +64,7 @@ def test_a_step_cannot_change_what_it_read(adata):
     @step("tests:scale_in_place", reads={"adata": [X]})
     def scale_in_place(adata: ad.AnnData): ...
 
-    implementation(scale_in_place, name="x", accepts=ANY, produces=ANY)(lambda adata: adata.X.data.__imul__(2))
+    implementation(scale_in_place, name="x", accepts={}, produces={})(lambda adata: adata.X.data.__imul__(2))
     before = adata.X.copy()
     with pytest.raises(ValueError, match="read-only"):
         scale_in_place(adata)
@@ -85,7 +85,7 @@ def test_a_collection_reads_a_field_of_every_member(make):
     @step("tests:count_each", reads={"parts": [["obs", "x"]]})
     def count_each(parts: dict[str, ad.AnnData]): ...
 
-    implementation(count_each, name="x", accepts=ANY, produces=ANY)(lambda parts: None)
+    implementation(count_each, name="x", accepts={}, produces={})(lambda parts: None)
     a = make()[:30].copy()
     a.obs["x"] = 1
     with pytest.raises(KeyError, match=r"\[b\] has no \['\[obs, x\]'\]"):

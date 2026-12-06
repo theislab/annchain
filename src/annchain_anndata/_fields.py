@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 from annchain import Collection, register_form, register_type
 from annchain.types import (
-    ALL,
+    ALL_FIELDS,
     DASK_CSC,
     DASK_CSR,
     DASK_NUMPY,
@@ -106,7 +106,7 @@ class AnnDataFields:
 
     def select(self, adata: ad.AnnData, fields: Iterable[Field]) -> ad.AnnData:
         fields = list(fields)
-        if ALL in fields and adata.raw is not None:
+        if ALL_FIELDS in fields and adata.raw is not None:
             raise ValueError(RAW_ERROR)
         def keep(f: Field) -> bool:
             return any(within(f, s) for s in fields)
