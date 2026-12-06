@@ -3,7 +3,7 @@ import dask.array as da
 import numpy as np
 import pytest
 import zarr
-from annchain import Chain, Plan, PlanError, implementation, step
+from annchain import Chain, InputPaths, Plan, PlanError, implementation, step
 from annchain._step import bind
 from annchain.fields import Field
 
@@ -54,7 +54,7 @@ def reader(accepts):
 
 
 def test_load_reads_only_the_fields_asked_for(base, adata):
-    loaded = Plan({"cells": base}, [load(fields=[("layers", None), ["obs", "drug"]])]).run()["adata"]
+    loaded = Plan({"cells": InputPaths(base)}, [load(fields=[("layers", None), ["obs", "drug"]])]).run()["adata"]
     assert list(loaded.obs) == ["drug"] and loaded.obs_names.equals(adata.obs_names)
     np.testing.assert_array_equal(loaded.X.toarray(), adata.X.toarray())
 
@@ -69,7 +69,7 @@ def test_load_reads_only_the_fields_asked_for(base, adata):
 )
 def test_each_field_is_read_eagerly_lazily_or_backed(base, mode, form, cls):
     read, seen = reader((form,))
-    Plan({"cells": base}, [load(fields=[("layers", None)], **mode), read]).run()
+    Plan({"cells": InputPaths(base)}, [load(fields=[("layers", None)], **mode), read]).run()
     assert isinstance(seen[0], cls)
 
 
@@ -79,13 +79,13 @@ def test_a_reader_of_another_form_is_found_before_loading(base):
         PlanError,
         match=r"'adata'\[layers, null\] is \('annchain:scipy-csr',\), expected \('annchain:numpy',\)",
     ):
-        Plan({"cells": base}, [load(fields=[("layers", None)]), read]).check()
+        Plan({"cells": InputPaths(base)}, [load(fields=[("layers", None)]), read]).check()
     read, seen = reader(("annchain:zarr-array",))
     dense = base.parent / "dense.zarr"
     a = ad.read_zarr(base)
     a.X = a.X.toarray()
     a.write_zarr(dense)
-    Plan({"cells": dense}, [load(fields=[("layers", None)], backed=[("layers", None)]), read]).run()
+    Plan({"cells": InputPaths(dense)}, [load(fields=[("layers", None)], backed=[("layers", None)]), read]).run()
     assert isinstance(seen[0], zarr.Array)
 
 
@@ -112,39 +112,39 @@ def test_a_reader_of_another_form_is_found_before_loading(base):
 )
 def test_impossible_loads_are_refused(base, params, message):
     with pytest.raises(PlanError, match=message):
-        Plan({"cells": base}, [load(**params)]).check()
+        Plan({"cells": InputPaths(base)}, [load(**params)]).check()
 
 
 def test_an_h5ad_is_read_into_memory_only(adata, tmp_path):
     adata.write_h5ad(path := tmp_path / "cells.h5ad")
-    assert Plan({"cells": path}, [load(fields=[("layers", None)])]).run()["adata"].shape == adata.shape
+    assert Plan({"cells": InputPaths(path)}, [load(fields=[("layers", None)])]).run()["adata"].shape == adata.shape
     with pytest.raises(PlanError, match="cells.h5ad: .* only arrays in zarr stores can be read backed"):
-        Plan({"cells": path}, [load(fields=[("layers", None)], backed=[("layers", None)])]).check()
+        Plan({"cells": InputPaths(path)}, [load(fields=[("layers", None)], backed=[("layers", None)])]).check()
 
 
 def test_a_written_store_is_read_after_its_base(base, tmp_path):
     store = tmp_path / "picked.zarr"
     Plan(
-        {"cells": base},
+        {"cells": InputPaths(base)},
         [load(fields=[["obs", "drug"]]), mask(), write(store, [["obs", "picked"]])],
     ).run()
     assert set(ad.read_zarr(store).obs) == {"picked"}
-    loaded = Plan({"cells": [base, store]}, [load(fields=[["obs", "picked"], ("layers", None)])]).run()["adata"]
+    loaded = Plan({"cells": InputPaths([base, store])}, [load(fields=[["obs", "picked"], ("layers", None)])]).run()["adata"]
     assert loaded.obs["picked"].sum() == 20
     with pytest.raises(PlanError, match="is in both"):
-        Plan({"cells": [base, store, store]}, [load()]).check()
+        Plan({"cells": InputPaths([base, store, store])}, [load()]).check()
 
 
 def test_a_store_combines_only_with_its_base(base, tmp_path, make):
     store = tmp_path / "picked.zarr"
     Plan(
-        {"cells": base},
+        {"cells": InputPaths(base)},
         [load(fields=[["obs", "drug"]]), mask(), write(store, [["obs", "picked"]])],
     ).run()
     other = make()[:10].copy()
     other.write_zarr(other_base := tmp_path / "other.zarr")
     with pytest.raises(PlanError, match="was not written for"):
-        Plan({"cells": [other_base, store]}, [load()]).check()
+        Plan({"cells": InputPaths([other_base, store])}, [load()]).check()
 
 
 def test_a_chain_reads_what_an_earlier_plan_writes(base, tmp_path):
@@ -179,12 +179,12 @@ def test_a_whole_object_with_raw_is_refused(adata, tmp_path):
     adata.raw = adata
     adata.write_zarr(path := tmp_path / "raw.zarr")
     with pytest.raises(PlanError, match="AnnData.raw"):
-        Plan({"cells": path}, [load()]).check()
+        Plan({"cells": InputPaths(path)}, [load()]).check()
 
 
 def test_a_lazy_field_is_written_as_it_is_computed(base, adata, tmp_path):
     Plan(
-        {"cells": base},
+        {"cells": InputPaths(base)},
         [
             load(fields=[("layers", None)], lazy=[("layers", None)]),
             write(out := tmp_path / "out.zarr", [("layers", None)]),
@@ -206,7 +206,7 @@ def test_a_load_names_the_index_as_anndata_does(adata, tmp_path, name, write, re
 
     adata.obs.index.name = "cell"
     getattr(adata, write)(path := tmp_path / name)
-    loaded, expected = load_step(path, fields=[("layers", None)]), read(path)
+    loaded, expected = load_step(InputPaths(path), fields=[("layers", None)]), read(path)
     assert [loaded.obs.index.name, loaded.var.index.name] == [expected.obs.index.name, expected.var.index.name]
 
 
@@ -293,4 +293,4 @@ def test_concat_keeps_what_every_member_has_and_checks_join(make):
 @pytest.mark.parametrize("name", ["out.h5ad", "out.h5"])
 def test_a_write_to_an_h5ad_target_is_refused(base, tmp_path, name):
     with pytest.raises(PlanError, match="writes a zarr store"):
-        Plan({"cells": base}, [load(fields=[("layers", None)]), write(tmp_path / name, [("layers", None)])]).check()
+        Plan({"cells": InputPaths(base)}, [load(fields=[("layers", None)]), write(tmp_path / name, [("layers", None)])]).check()
