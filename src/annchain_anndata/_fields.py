@@ -108,12 +108,15 @@ class AnnDataFields:
         fields = list(fields)
         if ALL in fields and adata.raw is not None:
             raise ValueError(RAW_ERROR)
-        out = ad.AnnData(
-            obs=pd.DataFrame(index=adata.obs_names.copy()),
-            var=pd.DataFrame(index=adata.var_names.copy()),
-        )
+        def keep(f: Field) -> bool:
+            return any(within(f, s) for s in fields)
+
+        def frame(df: str) -> pd.DataFrame:  # columns at once: one by one fragments a wide frame
+            return getattr(adata, df)[[c for c in getattr(adata, df).columns if keep((df, c))]].copy()
+
+        out = ad.AnnData(obs=frame("obs"), var=frame("var"))
         for f, value in self.fields(adata).items():
-            if any(within(f, s) for s in fields):
+            if f[0] not in ("obs", "var") and keep(f):
                 put(out, f, _read_only(value))
         return out
 

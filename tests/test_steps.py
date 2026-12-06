@@ -1,5 +1,8 @@
+import warnings
+
 import anndata as ad
 import numpy as np
+import pandas as pd
 import pytest
 from annchain import ANY, PlanError, implementation, step
 from annchain.types import SCIPY_CSR
@@ -113,3 +116,12 @@ def test_sort_is_stable_and_checks_its_columns():
     assert list(sort(adata, by="g").obs_names) == ["b", "d", "a", "c"]
     with pytest.raises(PlanError, match="by must be a column name"):
         sort(adata, by=[])
+
+
+def test_a_wide_obs_is_read_whole_without_fragmenting(adata):
+    wide = pd.DataFrame({f"c{i}": np.full(adata.n_obs, i) for i in range(120)}, index=adata.obs_names)
+    adata.obs = pd.concat([adata.obs, wide], axis=1)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always", pd.errors.PerformanceWarning)
+        assert materialize(adata).obs.shape[1] == adata.obs.shape[1]
+    assert len(record) == 0
