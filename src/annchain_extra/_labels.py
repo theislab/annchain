@@ -22,8 +22,8 @@ def assign(groups: Collection[str], *, test=(), val=(), test_frac=0.0, val_frac=
             raise ValueError(f"{sorted(unknown, key=str)} are not groups; groups are {groups}")
         return {g: "test" if g in test else "val" if g in val else "train" for g in groups}
     order = np.random.default_rng(seed).permutation(groups)
-    n_test, n_val = int(test_frac * len(order)), int(val_frac * len(order))
-    if (test_frac and not n_test) or (val_frac and not n_val):
+    n_test, n_val = round(test_frac * len(order)), round(val_frac * len(order))
+    if (test_frac > 0 and n_test == 0) or (val_frac > 0 and n_val == 0) or 0 < len(order) <= n_test + n_val:
         raise ValueError(f"{len(order)} groups are too few for test_frac={test_frac}, val_frac={val_frac}")
     return {g: "test" if i < n_test else "val" if i < n_test + n_val else "train" for i, g in enumerate(order)}
 

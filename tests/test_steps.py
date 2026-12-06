@@ -52,6 +52,15 @@ def test_mask_values_match_by_value(adata):
         add_mask(adata, use=["obs", "dose"], values=["0"], out=["obs", "m2"])
 
 
+def test_split_fractions_round_to_the_nearest_group():
+    from annchain_extra._labels import assign
+
+    labels = list(assign([f"g{i}" for i in range(100)], test_frac=0.29, val_frac=0.1).values())
+    assert (labels.count("test"), labels.count("val")) == (29, 10)
+    with pytest.raises(ValueError, match="too few"):
+        assign(["a", "b", "c"], test_frac=0.5, val_frac=0.49)
+
+
 @pytest.mark.parametrize(
     ("params", "message"),
     [
