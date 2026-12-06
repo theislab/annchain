@@ -16,10 +16,10 @@ LABELS = ["train", "val", "test", "all", "none"]
 
 def assign(groups: Collection[str], *, test=(), val=(), test_frac=0.0, val_frac=0.0, seed=0) -> dict[str, str]:
     """Group -> label. Explicit ``test`` / ``val`` groups win; otherwise whole groups are drawn at random."""
-    groups = sorted(groups)
+    groups = sorted(groups, key=str)
     if len(test) > 0 or len(val) > 0:
         if unknown := (set(test) | set(val)) - set(groups):
-            raise ValueError(f"{sorted(unknown)} are not groups; groups are {groups}")
+            raise ValueError(f"{sorted(unknown, key=str)} are not groups; groups are {groups}")
         return {g: "test" if g in test else "val" if g in val else "train" for g in groups}
     order = np.random.default_rng(seed).permutation(groups)
     n_test, n_val = int(test_frac * len(order)), int(val_frac * len(order))
@@ -60,9 +60,9 @@ def add_split_labels(
 ) -> None:
     """``train`` / ``val`` / ``test`` per row into an obs column; nothing is cut.
 
-    With ``group_by``, whole groups (combinations of those columns, written ``"a|b"``) are held out: the named
-    ``test`` / ``val`` groups, or fractions of this store's groups. Without it, random rows. Rows matching every
-    ``shared`` ``{column: value}`` get ``all``: usable by every split, e.g. controls.
+    With ``group_by``, whole groups (values of one column, or combinations of several, written ``"a|b"``) are held
+    out: the named ``test`` / ``val`` groups, or fractions of this store's groups. Without it, random rows. Rows
+    matching every ``shared`` ``{column: value}`` get ``all``: usable by every split, e.g. controls.
     """
 
 
@@ -72,7 +72,8 @@ def _add_split_labels(adata, *, out, group_by, shared, test, val, test_frac, val
     for col, value in (shared or {}).items():
         is_shared &= (adata.obs[col] == value).to_numpy(dtype=bool, na_value=False)
     if len(group_by) > 0:
-        name = adata.obs[list(group_by)].astype(str).agg("|".join, axis=1)
+        cols = adata.obs[list(group_by)]
+        name = cols.iloc[:, 0].astype(object) if len(group_by) == 1 else cols.astype(str).agg("|".join, axis=1)
         table = assign(
             set(name[~is_shared]),
             test=test,

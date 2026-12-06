@@ -107,6 +107,16 @@ def test_whitening_regularizes_a_constant_column(adata, method):
     assert not np.allclose(adata.layers["w"], adata.layers["w2"])
 
 
+def test_named_groups_of_one_column_match_by_value(adata):
+    adata.obs["donor"] = np.repeat(np.arange(11), 20)
+    add_split_labels(adata, group_by=["donor"], test=[1], val=[2.0], out=["obs", "split"])
+    assert adata.obs.groupby("split", observed=True)["donor"].unique().map(list).to_dict() == {
+        "train": [0, *range(3, 11)],
+        "val": [2],
+        "test": [1],
+    }
+
+
 def test_shared_rows_match_by_value(adata):
     adata.obs["dose"] = np.repeat(np.arange(11), 20)
     add_split_labels(adata, group_by=["drug"], shared={"dose": 0.0}, out=["obs", "split"])
