@@ -16,10 +16,14 @@ from annchain_anndata._fields import READ_FORMS, get, one, put
 from annchain_anndata._fields import mask as as_mask
 
 
+def _check_axis(axis: str) -> None:
+    if axis not in ("obs", "var"):
+        raise ValueError(f"axis is obs or var, not {axis!r}")
+
+
 def _check_select(p) -> None:
     one(p, "mask")
-    if p["axis"] not in ("obs", "var"):
-        raise ValueError(f"axis is obs or var, not {p['axis']!r}")
+    _check_axis(p["axis"])
     if p["names"] is not None and p["mask"] is not None:
         raise TypeError("give names or mask, not both")
     if p["mask"] is not None and p["mask"][0] != p["axis"]:
@@ -82,8 +86,7 @@ def _select(adata, *, axis, names, mask: Field | None, rename):
 
 def _sort_fields(params):
     axis, by = params["axis"], params["by"]
-    if axis not in ("obs", "var"):
-        raise ValueError(f"axis must be obs or var, got {axis!r}")
+    _check_axis(axis)  # here, not in check=: this callable runs first
     keys = [by] if isinstance(by, str) else by
     if not isinstance(keys, list | tuple) or not keys or not all(isinstance(k, str) and k for k in keys):
         raise ValueError("by must be a column name or a nonempty list of column names")
