@@ -14,7 +14,7 @@ from annchain_extra._fields import HANDLER, get, one
 LABELS = ["train", "val", "test", "all", "none"]
 
 
-def assign(groups: Collection[str], *, test=(), val=(), test_frac=0.0, val_frac=0.0, seed=0) -> dict[str, str]:
+def assign(groups: Collection[Any], *, test=(), val=(), test_frac=0.0, val_frac=0.0, seed=0) -> dict[Any, str]:
     """Group -> label. Explicit ``test`` / ``val`` groups win; otherwise whole groups are drawn at random."""
     groups = sorted(groups, key=str)
     if len(test) > 0 or len(val) > 0:
