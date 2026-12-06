@@ -13,7 +13,7 @@ from annchain import implementation, step
 from annchain.types import Field, matches
 from fast_array_utils import types as fau
 
-from annchain_anndata._fields import X, get, mask, one, put
+from annchain_anndata._fields import get, mask, one, put
 
 # ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit
 
@@ -25,7 +25,7 @@ def _dense(adata, use: Field) -> np.ndarray:
 
 def _check_fit(p) -> None:
     one(p, "use", "out", "mask_obs", "mask_var")
-    if p["out"] == X:
+    if p["out"] == ("layers", None):
         raise ValueError("out also names what is fitted in uns, so it is not X")
     for name, axis in (("mask_obs", "obs"), ("mask_var", "var")):
         if p.get(name) is not None and p[name][0] != axis:

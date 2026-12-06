@@ -10,7 +10,7 @@ registered through the `annchain.steps` entry points.
 - `anndata:add_normalized` and `anndata:add_pca` (scanpy), `anndata:add_zscore` (scikit-learn), `anndata:add_whitening`
   (numpy)
 
-A field is `anndata.acc`'s JSON list: `[obsm, pca]`, `[layers, null]` for X, `[obsm]` for every obsm field.
+A field is a JSON list: `[obsm, pca]`, `[layers, null]` for X, `[obsm]` for every obsm field.
 
 ```yaml
 inputs: {cells: cells.zarr}

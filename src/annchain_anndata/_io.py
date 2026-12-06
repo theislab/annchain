@@ -21,7 +21,7 @@ from annchain import ALL_FIELDS, PathReference, Target, implementation, step
 from annchain.types import Field, show, within
 from anndata.experimental import read_elem_lazy
 
-from annchain_anndata._fields import READ_FORMS, RAW_ERROR, X, put
+from annchain_anndata._fields import READ_FORMS, RAW_ERROR, put
 
 ATTR = "annchain"
 """Attrs key of a written store: ``{base}``, the hash of the obs and var names it was written for."""
@@ -50,7 +50,7 @@ def _open(path: Path) -> Iterator[Any]:
 
 
 def _elements(g: Any) -> dict[Field, Any]:
-    out: dict[Field, Any] = {X: g["X"]} if "X" in g else {}
+    out: dict[Field, Any] = {("layers", None): g["X"]} if "X" in g else {}
     for df in ("obs", "var"):
         out |= {(df, c): g[df][c] for c in (g[df].attrs.get("column-order", []) if df in g else [])}
     for slot in ("obsm", "varm", "obsp", "varp", "layers", "uns"):
@@ -160,7 +160,7 @@ def _load(source, *, fields, lazy, backed):
         for path, fs in by_path.items():
             with _open(path) as g:
                 for f in fs:
-                    elem = g["X"] if f == X else g[f[0]][f[1]]
+                    elem = g["X"] if f == ("layers", None) else g[f[0]][f[1]]
                     mode = _mode(f, lazy, backed)
                     if mode == "lazy":
                         value = read_elem_lazy(elem)

@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 from annchain import PlanError, implementation, step
 
-from annchain_anndata import X, add_materialized, add_split_labels, concat, materialize, select, sort
+from annchain_anndata import add_materialized, add_split_labels, concat, materialize, select, sort
 
 
 def test_split_labels_hold_out_whole_groups(adata):
@@ -56,11 +56,11 @@ def test_a_mask_of_the_other_axis_is_refused(adata):
     from annchain_anndata import add_pca
 
     with pytest.raises(PlanError, match="mask_obs is a obs field"):
-        add_pca(adata, use=X, out=["obsm", "pca"], mask_obs=["var", "shared"])
+        add_pca(adata, use=("layers", None), out=["obsm", "pca"], mask_obs=["var", "shared"])
 
 
 def test_a_step_cannot_change_what_it_read(adata):
-    @step("tests:scale_in_place", reads={"adata": [X]})
+    @step("tests:scale_in_place", reads={"adata": [("layers", None)]})
     def scale_in_place(adata: ad.AnnData): ...
 
     implementation(scale_in_place, name="x", accepts={}, produces={})(lambda adata: adata.X.data.__imul__(2))
@@ -94,7 +94,7 @@ def test_a_collection_reads_a_field_of_every_member(make):
 
 
 def test_a_materialized_copy_in_memory_is_writeable(adata):
-    add_materialized(adata, use=X, out=["layers", "m"], form="annchain:scipy-csr")
+    add_materialized(adata, use=("layers", None), out=["layers", "m"], form="annchain:scipy-csr")
     adata.layers["m"].data *= 2
     np.testing.assert_array_equal(adata.layers["m"].toarray(), adata.X.toarray() * 2)
 
@@ -103,10 +103,10 @@ def test_a_materialized_copy_in_memory_is_writeable(adata):
     ("step", "params", "message"),
     [
         ("anndata:select", {"mask": ["obs"]}, r"mask is one field"),
-        ("anndata:add_materialized", {"use": X, "out": ["layers"], "form": "annchain:scipy-csr"}, r"out is one field"),
-        ("anndata:add_pca", {"use": X, "out": ["layers", "p"]}, r"out is an obsm field"),
-        ("anndata:add_pca", {"use": X, "out": []}, r"out is one field"),
-        ("anndata:add_zscore", {"use": X, "out": X}, r"not X"),
+        ("anndata:add_materialized", {"use": ("layers", None), "out": ["layers"], "form": "annchain:scipy-csr"}, r"out is one field"),
+        ("anndata:add_pca", {"use": ("layers", None), "out": ["layers", "p"]}, r"out is an obsm field"),
+        ("anndata:add_pca", {"use": ("layers", None), "out": []}, r"out is one field"),
+        ("anndata:add_zscore", {"use": ("layers", None), "out": ("layers", None)}, r"not X"),
     ],
 )
 def test_a_parameter_naming_one_field_is_checked(adata, step, params, message):
@@ -133,11 +133,3 @@ def test_a_wide_obs_is_read_whole_without_fragmenting(adata):
     assert len(record) == 0
 
 
-def test_an_acc_reference_names_a_whole_element():
-    from anndata.acc import A
-
-    from annchain_anndata import AnnDataFields
-
-    assert AnnDataFields().parse(A.obsm["pca"]) == ("obsm", "pca")
-    with pytest.raises(ValueError, match="not an AnnData field"):
-        AnnDataFields().parse(A.X[:, "g"])

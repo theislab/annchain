@@ -1,7 +1,7 @@
 """AnnData as an annchain type: its fields, selected without copying arrays.
 
 A field is :mod:`anndata.acc`'s JSON list: ``["obsm", "pca"]``, ``["layers", null]`` for X, ``["obs", "drug"]`` for a
-column. ``["obsm"]`` is every obsm field and ``[]`` the whole object. An acc reference is accepted in Python.
+column. ``["obsm"]`` is every obsm field and ``[]`` the whole object. In Python, a list or a tuple.
 """
 
 from __future__ import annotations
@@ -18,11 +18,10 @@ from annchain.types import ALL_FIELDS, Field, show, within
 from fast_array_utils import types as fau
 
 SLOTS = ("obs", "var", "obsm", "varm", "obsp", "varp", "layers", "uns")
-X: Field = ("layers", None)
 RAW_ERROR = "Whole-object reads do not support AnnData.raw. Explicitly remove .raw from a copy to continue."
 
-register_form("anndata:csr-dataset", lambda value: isinstance(value, fau.CSRDataset))
-register_form("anndata:csc-dataset", lambda value: isinstance(value, fau.CSCDataset))
+register_form("anndata:csr-dataset", lambda value: isinstance(value, ad.abc.CSRDataset))
+register_form("anndata:csc-dataset", lambda value: isinstance(value, ad.abc.CSCDataset))
 READ_FORMS = {
     "array": ("annchain:numpy", "annchain:dask-numpy", "annchain:zarr-array"),
     "csr_matrix": ("annchain:scipy-csr", "annchain:dask-scipy-csr", "anndata:csr-dataset"),
@@ -75,11 +74,9 @@ class AnnDataFields:
         if isinstance(f, str):
             raise TypeError(f"fields are JSON lists, e.g. [obsm, pca] or [layers, null] for X; got the string {f!r}")
         if not isinstance(f, list | tuple):
-            from anndata.acc import A
-
-            f = A.to_json(f)  # a reference into part of an element is refused below, not widened
+            raise TypeError(f"fields are JSON lists, e.g. [obsm, pca] or [layers, null] for X; got {f!r}")
         f = tuple(f)
-        if len(f) > 2 or (f and f[0] not in SLOTS) or (len(f) == 2 and f != X and not (isinstance(f[1], str) and f[1])):
+        if len(f) > 2 or (f and f[0] not in SLOTS) or (len(f) == 2 and f != ("layers", None) and not (isinstance(f[1], str) and f[1])):
             raise ValueError(
                 f"not an AnnData field: {list(f)}; [slot, key], slot one of {SLOTS}, key a name or null for X"
             )
