@@ -106,7 +106,7 @@ def _mode(f: Field, lazy: tuple[Field, ...], backed: tuple[Field, ...]) -> str |
 
 
 def _forms(source: InputPaths, *, fields, lazy, backed) -> dict[Field, tuple[str, ...]]:
-    """The loaded fields' forms, from the stores' encodings; a lazy or backed field must be an array in zarr."""
+    """The loaded fields' forms, from the stores' encodings (a column is a Series); lazy or backed is an array in zarr."""
     out: dict[Field, tuple[str, ...]] = {}
     for f, (path, encoding) in _Stores(source).selected(fields).items():
         forms, mode = READ_FORMS.get(encoding or ""), _mode(f, lazy, backed)
@@ -114,7 +114,7 @@ def _forms(source: InputPaths, *, fields, lazy, backed) -> dict[Field, tuple[str
             raise ValueError(
                 f"{path}: {format_field(f)} is encoded as {encoding}; only arrays in zarr stores can be read {mode}"
             )
-        out[f] = (forms[MODES.index(mode)],) if forms else ()
+        out[f] = ("anndata:series",) if f[0] in ("obs", "var") else (forms[MODES.index(mode)],) if forms else ()
     return out
 
 

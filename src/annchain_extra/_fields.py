@@ -23,6 +23,7 @@ RAW_ERROR = "Whole-object reads do not support AnnData.raw. Explicitly remove .r
 
 register_form("anndata:csr-dataset", lambda value: isinstance(value, ad.abc.CSRDataset))
 register_form("anndata:csc-dataset", lambda value: isinstance(value, ad.abc.CSCDataset))
+register_form("anndata:series", lambda value: isinstance(value, pd.Series))
 READ_FORMS = {
     "array": ("annchain:numpy", "annchain:dask-numpy", "annchain:zarr-array"),
     "csr_matrix": ("annchain:scipy-csr", "annchain:dask-scipy-csr", "anndata:csr-dataset"),

@@ -89,6 +89,24 @@ def test_a_reader_of_another_form_is_found_before_loading(base):
     assert isinstance(seen[0], zarr.Array)
 
 
+def test_a_column_is_loaded_as_a_series(base):
+    @step("tests:reads_shared", reads={"adata": [["var", "shared"]]})
+    def reads_shared(adata: ad.AnnData): ...
+
+    for form in ("annchain:numpy", "anndata:series"):
+        implementation(reads_shared, name=form, accepts={"adata": {("var", "shared"): form}}, produces={})(
+            lambda adata: None
+        )
+
+    def plan(impl):
+        steps = [load(fields=[["var", "shared"]]), {"step": reads_shared, "inputs": {"adata": "adata"}, "impl": impl}]
+        return Plan({"cells": InputPaths(base)}, steps)
+
+    with pytest.raises(PlanError, match=r"\[var, shared\] is anndata:series, expected \('annchain:numpy',\)"):
+        plan("annchain:numpy").check()
+    plan("anndata:series").run()
+
+
 @pytest.mark.parametrize(
     ("params", "message"),
     [
