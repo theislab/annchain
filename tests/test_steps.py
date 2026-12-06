@@ -49,17 +49,21 @@ def test_a_materialized_copy_in_memory_is_writeable(adata):
 @pytest.mark.parametrize(
     ("step", "params", "message"),
     [
-        ("anndata:add_materialized", {"use": ("layers", None), "out": ["layers"], "form": "annchain:scipy-csr"}, r"out is one field"),
+        (
+            "anndata:add_materialized",
+            {"use": ("layers", None), "out": ["layers"], "form": "annchain:scipy-csr"},
+            r"out is one field",
+        ),
         ("anndata:add_pca", {"use": ("layers", None), "out": ["layers", "p"]}, r"out is an obsm field"),
         ("anndata:add_pca", {"use": ("layers", None), "out": []}, r"out is one field"),
         ("anndata:add_zscore", {"use": ("layers", None), "out": ("layers", None)}, r"not X"),
     ],
 )
 def test_a_parameter_naming_one_field_is_checked(adata, step, params, message):
-    from annchain import declare
+    from annchain._step import bind
 
     with pytest.raises(ValueError, match=message):
-        declare(step, params)
+        bind(step, params)
 
 
 def test_a_wide_obs_is_read_whole_without_fragmenting(adata):
@@ -69,5 +73,3 @@ def test_a_wide_obs_is_read_whole_without_fragmenting(adata):
         warnings.simplefilter("always", pd.errors.PerformanceWarning)
         assert materialize(adata).obs.shape[1] == adata.obs.shape[1]
     assert len(record) == 0
-
-

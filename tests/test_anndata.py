@@ -3,7 +3,8 @@ import dask.array as da
 import numpy as np
 import pytest
 import zarr
-from annchain import Chain, Plan, PlanError, declare, implementation, step
+from annchain import Chain, Plan, PlanError, implementation, step
+from annchain._step import bind
 from annchain.fields import Field
 
 from annchain_extra import concat, select, sort
@@ -192,7 +193,7 @@ def test_a_lazy_field_is_written_as_it_is_computed(base, adata, tmp_path):
 
 def test_a_column_cannot_be_lazy_even_before_its_store_exists(tmp_path):
     with pytest.raises(ValueError, match=r"lazy names \['\[obs, picked\]'\]; only arrays"):
-        declare("anndata:load", {"fields": [["obs", "picked"]], "lazy": [["obs", "picked"]]})
+        bind("anndata:load", {"fields": [["obs", "picked"]], "lazy": [["obs", "picked"]]})
 
 
 @pytest.mark.parametrize(
@@ -270,4 +271,4 @@ def test_sort_is_stable_and_checks_its_columns():
 
 def test_a_selection_mask_names_one_field():
     with pytest.raises(ValueError, match="mask is one field"):
-        declare("anndata:select", {"mask": ["obs"]})
+        bind("anndata:select", {"mask": ["obs"]})
