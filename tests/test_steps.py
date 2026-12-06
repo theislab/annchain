@@ -1,7 +1,9 @@
+import anndata as ad
 import numpy as np
 import pytest
+from annchain import ANY, PlanError, implementation, step
 
-from annchain_anndata import X, add_split_labels, materialize, select
+from annchain_anndata import X, add_split_labels, concat, materialize, select
 
 
 def test_split_labels_hold_out_whole_groups(adata):
@@ -55,3 +57,21 @@ def test_the_step_cannot_change_what_it_read(adata):
     add_mask(adata, use=["obs", "drug"], values=["d0"], out=["obs", "picked"])
     assert (adata.X != before).nnz == 0
     assert adata.obs["picked"].sum() == 20
+
+
+def test_concat_takes_a_dict_of_anndata(make):
+    joined = concat({"a": make()[:30].copy(), "b": make()[30:50].copy()}, label="donor", index_unique="-")
+    assert joined.obs["donor"].value_counts().to_dict() == {"a": 30, "b": 20}
+
+
+def test_a_collection_reads_a_field_of_every_member(make):
+    @step("tests:count_each", reads={"parts": [["obs", "x"]]})
+    def count_each(parts: dict[str, ad.AnnData]): ...
+
+    implementation(count_each, name="x", accepts=ANY, produces=ANY)(lambda parts: None)
+    a = make()[:30].copy()
+    a.obs["x"] = 1
+    with pytest.raises(KeyError, match=r"\[b\] has no \['\[obs, x\]'\]"):
+        count_each({"a": a, "b": make()[30:50].copy()})
+    with pytest.raises(PlanError, match="'adata' is a dict, the step takes a anndata:anndata"):
+        select({"a": a}, names=["c0"])

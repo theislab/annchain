@@ -165,3 +165,17 @@ def _add_materialized(adata, *, use, out, form):
     elif isinstance(value, fau.ZarrArray):
         value = value[...]
     put(adata, out, value)
+
+
+@step("anndata:concat", reads={"parts": [ALL]}, outputs={"adata": (ad.AnnData, [ALL])})
+def concat(parts: dict[str, ad.AnnData], *, label: str = "part", join: str = "inner", index_unique: str | None = None):
+    """The members stacked along obs, ``obs[label]`` naming each row's member.
+
+    ``join="inner"`` keeps the variables and fields every member has, ``"outer"`` all of them; ``index_unique`` joins
+    a row's name and its member's key to make the names unique.
+    """
+
+
+@implementation(concat, name="anndata", accepts=ANY, produces=ANY)
+def _concat(parts, *, label, join, index_unique):
+    return ad.concat(parts, label=label, join=join, index_unique=index_unique)

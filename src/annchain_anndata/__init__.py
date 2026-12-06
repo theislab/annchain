@@ -9,7 +9,7 @@ from annchain_anndata._fitted import add_pca, add_whitening, add_zscore
 from annchain_anndata._io import load, write
 from annchain_anndata._labels import add_mask, add_split_labels
 from annchain_anndata._normalize import add_normalized
-from annchain_anndata._ops import add_materialized, materialize, select, sort
+from annchain_anndata._ops import add_materialized, concat, materialize, select, sort
 
 __all__ = [
     "CSC_DATASET",
@@ -23,6 +23,7 @@ __all__ = [
     "add_split_labels",
     "add_whitening",
     "add_zscore",
+    "concat",
     "load",
     "materialize",
     "select",

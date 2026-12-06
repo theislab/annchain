@@ -13,7 +13,7 @@ from typing import Any
 import anndata as ad
 import numpy as np
 import pandas as pd
-from annchain import register_form, register_type
+from annchain import Collection, register_form, register_type
 from annchain.types import ALL, NUMPY, SCIPY_CSC, SCIPY_CSR, Field, show, within
 from fast_array_utils import types as fau
 
@@ -101,3 +101,5 @@ class AnnDataFields:
 
 
 register_type(ad.AnnData, name="anndata:anndata", fields=AnnDataFields())
+register_type(list[ad.AnnData], name="anndata:list", fields=Collection(list, ad.AnnData))
+register_type(dict[str, ad.AnnData], name="anndata:dict", fields=Collection(dict, ad.AnnData))
