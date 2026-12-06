@@ -2,8 +2,7 @@ import numpy as np
 import pytest
 from annchain import InputPaths
 
-from annchain_extra import load
-from annchain_extra import add_mask, add_normalized, add_pca, add_split_labels, add_whitening, add_zscore
+from annchain_extra import add_mask, add_normalized, add_pca, add_split_labels, add_whitening, add_zscore, load
 
 
 def fitted(adata):
@@ -74,6 +73,12 @@ def test_normalized_values(adata):
     np.testing.assert_allclose(adata.layers["lognorm"].toarray(), expected, rtol=1e-5)
     add_normalized(adata, use=("layers", None), out=["layers", "norm"], log1p=False)
     np.testing.assert_allclose(adata.layers["norm"].toarray().sum(1), 1e4, rtol=1e-5)
+
+
+def test_pca_refuses_a_mask_var_selecting_no_columns(adata):
+    adata.var["none"] = False
+    with pytest.raises(ValueError, match=r"mask_var \['var', 'none'\] selects no columns"):
+        add_pca(adata, use=("layers", None), mask_var=["var", "none"], out=["obsm", "pca"])
 
 
 @pytest.mark.parametrize("mode", ["lazy", "backed"])

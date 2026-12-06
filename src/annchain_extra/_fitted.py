@@ -38,6 +38,10 @@ def _check_pca(p) -> None:
     _check_fit(p)
     if p["out"][0] != "obsm":
         raise ValueError(f"out is an obsm field, got {list(p['out'])}")
+    if p["use"][0] != "layers":
+        raise ValueError(f"use is X or a layer (its loadings go to varm), got {list(p['use'])}")
+    if p["n_comps"] <= 0:
+        raise ValueError(f"n_comps is positive, got {p['n_comps']}")
 
 
 def _rows(adata, mask_obs: Field | None) -> np.ndarray:
@@ -98,6 +102,8 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs):
 
     x, rows = get(adata, use), _rows(adata, mask_obs)
     cols = np.ones(x.shape[1], bool) if mask_var is None else mask(adata, mask_var)
+    if not cols.any():
+        raise ValueError(f"mask_var {list(mask_var)} selects no columns to fit on")  # type: ignore[arg-type]
     x = x[:, cols]
     if isinstance(x, fau.DaskArray):  # lazy: scanpy's dask PCA takes dense or CSR blocks of whole rows
         if isinstance(x._meta, fau.csc_matrix | fau.csc_array):  # blocks of columns, each spanning every row: load once
