@@ -1,15 +1,24 @@
 import numpy as np
 import pytest
 
-from annchain_anndata import add_split_labels, materialize, select
+from annchain_anndata import X, add_split_labels, materialize, select
 
 
 def test_split_labels_hold_out_whole_groups(adata):
-    add_split_labels(adata, group_by=["drug"], shared={"drug": "control"}, out=["obs", "split"], seed=1)
+    add_split_labels(
+        adata,
+        group_by=["drug"],
+        shared={"drug": "control"},
+        out=["obs", "split"],
+        seed=1,
+    )
     per_drug = adata.obs.groupby("drug", observed=True)["split"].agg(lambda s: set(s.astype(str)))
     assert all(len(labels) == 1 for labels in per_drug)
     assert per_drug["control"] == {"all"}
-    assert sorted(label for (label,) in per_drug.drop("control")) == ["test", "test"] + ["train"] * 7 + ["val"]
+    assert sorted(label for (label,) in per_drug.drop("control")) == [
+        "test",
+        "test",
+    ] + ["train"] * 7 + ["val"]
 
 
 def test_select_by_names_reorders_and_renames(adata):
@@ -17,9 +26,32 @@ def test_select_by_names_reorders_and_renames(adata):
     assert list(out.var_names) == ["m3", "CD41", "m1"]
     assert adata.n_vars == 6  # the input is untouched
     np.testing.assert_array_equal(out.X.toarray()[:, 1], adata.X.toarray()[:, 0])
-    assert list(select(adata, axis="var", mask=["var", "shared"]).var_names) == ["m0", "m1", "m3", "m5"]
+    assert list(select(adata, axis="var", mask=["var", "shared"]).var_names) == [
+        "m0",
+        "m1",
+        "m3",
+        "m5",
+    ]
     with pytest.raises(KeyError, match="not selected"):
         select(adata, axis="var", names=["m0"], rename={"m1": "x"})
     with pytest.raises(ValueError, match="repeat"):
         select(adata, axis="var", names=["m0", "m1"], rename={"m0": "m1"})
     assert materialize(adata).n_obs == adata.n_obs
+
+
+def test_a_mask_of_the_other_axis_is_refused(adata):
+    from annchain import PlanError
+
+    from annchain_anndata import add_pca
+
+    with pytest.raises(PlanError, match="mask_obs is a obs field"):
+        add_pca(adata, use=X, out=["obsm", "pca"], mask_obs=["var", "shared"])
+
+
+def test_the_step_cannot_change_what_it_read(adata):
+    from annchain_anndata import add_mask
+
+    before = adata.X.copy()
+    add_mask(adata, use=["obs", "drug"], values=["d0"], out=["obs", "picked"])
+    assert (adata.X != before).nnz == 0
+    assert adata.obs["picked"].sum() == 20

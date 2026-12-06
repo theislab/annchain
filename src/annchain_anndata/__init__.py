@@ -1,15 +1,21 @@
-"""AnnData steps for annchain: selecting, sorting, loading and materializing AnnData, labels and masks, and the
-scanpy-like transforms. Each step's own implementation is named after the library it calls, so other packages can add
-backends as named alternatives (``implementation(add_pca, name="rapids:gpu", ...)``).
+"""AnnData for annchain: the AnnData type and its fields, loading and writing stores, and steps on AnnData.
+
+Each step's implementation is named after the library it calls; other packages add theirs under their own prefix
+(``implementation(add_pca, name="rapids:gpu", ...)``).
 """
 
+from annchain_anndata._fields import CSC_DATASET, CSR_DATASET, AnnDataFields, X
 from annchain_anndata._fitted import add_pca, add_whitening, add_zscore
+from annchain_anndata._io import load, write
 from annchain_anndata._labels import add_mask, add_split_labels
-from annchain_anndata._load import load_anndata
 from annchain_anndata._normalize import add_normalized
 from annchain_anndata._ops import add_materialized, materialize, select, sort
 
 __all__ = [
+    "CSC_DATASET",
+    "CSR_DATASET",
+    "AnnDataFields",
+    "X",
     "add_mask",
     "add_materialized",
     "add_normalized",
@@ -17,8 +23,9 @@ __all__ = [
     "add_split_labels",
     "add_whitening",
     "add_zscore",
-    "load_anndata",
+    "load",
     "materialize",
     "select",
     "sort",
+    "write",
 ]

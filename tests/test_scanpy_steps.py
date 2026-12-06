@@ -1,14 +1,33 @@
 import numpy as np
-from annchain_anndata import add_normalized, add_pca, add_whitening, add_zscore
 
-from annchain import X
-from annchain_anndata import add_mask, add_split_labels
+from annchain_anndata import (
+    X,
+    add_mask,
+    add_normalized,
+    add_pca,
+    add_split_labels,
+    add_whitening,
+    add_zscore,
+)
 
 
 def fitted(adata):
-    add_split_labels(adata, group_by=["drug"], shared={"drug": "control"}, out=["obs", "split"], seed=1)
+    add_split_labels(
+        adata,
+        group_by=["drug"],
+        shared={"drug": "control"},
+        out=["obs", "split"],
+        seed=1,
+    )
     add_mask(adata, use=["obs", "split"], values=["train", "all"], out=["obs", "is_fit"])
-    add_pca(adata, use=X, mask_var=["var", "shared"], mask_obs=["obs", "is_fit"], out=["obsm", "pca"], n_comps=3)
+    add_pca(
+        adata,
+        use=X,
+        mask_var=["var", "shared"],
+        mask_obs=["obs", "is_fit"],
+        out=["obsm", "pca"],
+        n_comps=3,
+    )
     add_zscore(adata, use=["obsm", "pca"], mask_obs=["obs", "is_fit"], out=["obsm", "pca_z"])
     add_whitening(adata, use=["obsm", "pca_z"], mask_obs=["obs", "is_fit"], out=["obsm", "state"])
     return adata
@@ -30,7 +49,12 @@ def test_fitted_steps_fit_on_mask_rows_only(adata, make):
     np.testing.assert_allclose(b.uns["pca"]["mean"], a.uns["pca"]["mean"], rtol=1e-5)
     np.testing.assert_allclose(np.abs(b.varm["pca"]), np.abs(a.varm["pca"]), atol=1e-8)
     np.testing.assert_allclose(b.uns["pca_z"]["std"], a.uns["pca_z"]["std"], rtol=1e-4)
-    np.testing.assert_allclose(np.abs(b.uns["state"]["matrix"]), np.abs(a.uns["state"]["matrix"]), rtol=1e-3, atol=1e-5)
+    np.testing.assert_allclose(
+        np.abs(b.uns["state"]["matrix"]),
+        np.abs(a.uns["state"]["matrix"]),
+        rtol=1e-3,
+        atol=1e-5,
+    )
 
 
 def test_fitted_values(adata):

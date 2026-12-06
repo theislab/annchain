@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 
+import anndata as ad
 import numpy as np
 import pandas as pd
+from annchain import ANY, implementation, step
+from annchain.types import Field
 
-from annchain._fields import Field, get, put
-from annchain import AnnDataPort, step
+from annchain_anndata._fields import get, put
 
 LABELS = ["train", "val", "test", "all", "none"]
 
@@ -33,14 +35,13 @@ def _check_split(p) -> None:
 
 
 @step(
-    "annchain:add_split_labels",
-    inputs={"adata": AnnDataPort(reads=[lambda p: [["obs", c] for c in (*p["group_by"], *(p["shared"] or {}))]])},
-    outputs={"adata": AnnDataPort(writes=["out"])},
+    "anndata:add_split_labels",
+    reads={"adata": [lambda p: [["obs", c] for c in (*p["group_by"], *(p["shared"] or {}))]]},
+    writes={"adata": ["out"]},
     check=_check_split,
-    impl="numpy",
 )
 def add_split_labels(
-    adata,
+    adata: ad.AnnData,
     *,
     out: Field,
     group_by: Collection[str] = (),
@@ -57,16 +58,31 @@ def add_split_labels(
     ``test`` / ``val`` groups, or fractions of this store's groups. Without it, random rows. Rows matching every
     ``shared`` ``{column: value}`` get ``all``: usable by every split, e.g. controls.
     """
+
+
+@implementation(add_split_labels, name="numpy", accepts=ANY, produces=ANY)
+def _add_split_labels(adata, *, out, group_by, shared, test, val, test_frac, val_frac, seed):
     is_shared = np.ones(adata.n_obs, bool) if shared else np.zeros(adata.n_obs, bool)
     for col, value in (shared or {}).items():
         is_shared &= adata.obs[col].astype(str).to_numpy() == str(value)
     if group_by:
         name = adata.obs[list(group_by)].astype(str).agg("|".join, axis=1)
-        table = assign(set(name[~is_shared]), test=test, val=val, test_frac=test_frac, val_frac=val_frac, seed=seed)
+        table = assign(
+            set(name[~is_shared]),
+            test=test,
+            val=val,
+            test_frac=test_frac,
+            val_frac=val_frac,
+            seed=seed,
+        )
         labels = name.map(table).to_numpy(dtype=object)
     else:
         draw = np.random.default_rng(seed).random(adata.n_obs)
-        labels = np.where(draw < test_frac, "test", np.where(draw < test_frac + val_frac, "val", "train"))
+        labels = np.where(
+            draw < test_frac,
+            "test",
+            np.where(draw < test_frac + val_frac, "val", "train"),
+        )
     labels = np.where(is_shared, "all", labels)
     put(adata, out, pd.Categorical(labels, categories=LABELS))
 
@@ -74,19 +90,22 @@ def add_split_labels(
 def _check_mask(p) -> None:
     if p["use"][0] not in ("obs", "var") or p["out"][0] != p["use"][0]:
         raise ValueError(
-            f"annchain:add_mask reads and writes a column of one axis, obs or var; got {list(p['use'])} -> {list(p['out'])}"
+            f"anndata:add_mask reads and writes a column of one axis, obs or var; got {list(p['use'])} -> {list(p['out'])}"
         )
 
 
 @step(
-    "annchain:add_mask",
-    inputs={"adata": AnnDataPort(reads=["use"])},
-    outputs={"adata": AnnDataPort(writes=["out"])},
+    "anndata:add_mask",
+    reads={"adata": ["use"]},
+    writes={"adata": ["out"]},
     check=_check_mask,
-    impl="numpy",
 )
-def add_mask(adata, *, use: Field, values: Collection, out: Field) -> None:
+def add_mask(adata: ad.AnnData, *, use: Field, values: Collection, out: Field):
     """A boolean obs or var field: where ``use`` (a column of the same axis) is one of ``values``."""
+
+
+@implementation(add_mask, name="numpy", accepts=ANY, produces=ANY)
+def _add_mask(adata, *, use, values, out):
     column = get(adata, use)
     possible = column.cat.categories if isinstance(column.dtype, pd.CategoricalDtype) else column.unique()
     if missing := sorted({str(v) for v in values} - {str(c) for c in possible}):

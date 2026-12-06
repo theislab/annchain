@@ -1,0 +1,178 @@
+import anndata as ad
+import dask.array as da
+import numpy as np
+import pytest
+import zarr
+from annchain import ANY, Chain, Plan, PlanError, implementation, step
+from annchain.types import DASK_CSR, NUMPY, SCIPY_CSR, ZARR_ARRAY
+
+from annchain_anndata import CSR_DATASET, X
+
+
+def load(source="cells", **params):
+    return {"step": "anndata:load", "inputs": {"source": source}, **params}
+
+
+def write(target, fields, obj="adata"):
+    return {
+        "step": "anndata:write",
+        "inputs": {"adata": obj},
+        "target": str(target),
+        "fields": fields,
+    }
+
+
+def mask(out="picked", obj="adata"):
+    return {
+        "step": "anndata:add_mask",
+        "inputs": {"adata": obj},
+        "use": ["obs", "drug"],
+        "values": ["d0"],
+        "out": ["obs", out],
+    }
+
+
+def reader(accepts):
+    """A step reading X that accepts ``accepts`` and records what it got."""
+    seen = []
+
+    @step(
+        f"tests:reads_x_{len(accepts)}_{accepts[0].replace(':', '_')}",
+        reads={"adata": [X]},
+    )
+    def reads_x(adata: ad.AnnData): ...
+
+    implementation(reads_x, name="x", accepts={"adata": {X: accepts}}, produces=ANY)(lambda adata: seen.append(adata.X))
+    return {"step": reads_x, "inputs": {"adata": "adata"}}, seen
+
+
+def test_load_reads_only_the_fields_asked_for(base, adata):
+    loaded = Plan({"cells": base}, [load(fields=[X, ["obs", "drug"]])]).run()["adata"]
+    assert list(loaded.obs) == ["drug"] and loaded.obs_names.equals(adata.obs_names)
+    np.testing.assert_array_equal(loaded.X.toarray(), adata.X.toarray())
+
+
+@pytest.mark.parametrize(
+    ("mode", "form", "cls"),
+    [
+        ({}, SCIPY_CSR, object),
+        ({"lazy": [X]}, DASK_CSR, da.Array),
+        ({"backed": [X]}, CSR_DATASET, ad.abc.CSRDataset),
+    ],
+)
+def test_each_field_is_read_eagerly_lazily_or_backed(base, mode, form, cls):
+    read, seen = reader((form,))
+    Plan({"cells": base}, [load(fields=[X], **mode), read]).run()
+    assert isinstance(seen[0], cls)
+
+
+def test_a_reader_of_another_form_is_found_before_loading(base):
+    read, _ = reader((NUMPY,))
+    with pytest.raises(
+        PlanError,
+        match=r"'adata'\[layers, null\] is \('annchain:scipy-csr',\), expected \('annchain:numpy',\)",
+    ):
+        Plan({"cells": base}, [load(fields=[X]), read]).check()
+    read, seen = reader((ZARR_ARRAY,))
+    dense = base.parent / "dense.zarr"
+    a = ad.read_zarr(base)
+    a.X = a.X.toarray()
+    a.write_zarr(dense)
+    Plan({"cells": dense}, [load(fields=[X], backed=[X]), read]).run()
+    assert isinstance(seen[0], zarr.Array)
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        (
+            {"fields": [["obs", "drug"]], "lazy": [["obs", "drug"]]},
+            "only arrays in zarr stores can be read lazy",
+        ),
+        (
+            {"fields": [X], "lazy": [["obsm"]]},
+            "lazy names .* not among the fields loaded",
+        ),
+        ({"fields": [X], "lazy": [X], "backed": [X]}, "both lazy and backed"),
+        ({"fields": [["obsm", "pca"]]}, r"\['\[obsm, pca\]'\] are not stored"),
+        ({"fields": ["X"]}, "fields are JSON lists"),
+    ],
+)
+def test_impossible_loads_are_refused(base, params, message):
+    with pytest.raises(PlanError, match=message):
+        Plan({"cells": base}, [load(**params)]).check()
+
+
+def test_an_h5ad_is_read_into_memory_only(adata, tmp_path):
+    adata.write_h5ad(path := tmp_path / "cells.h5ad")
+    assert Plan({"cells": path}, [load(fields=[X])]).run()["adata"].shape == adata.shape
+    with pytest.raises(PlanError, match="cells.h5ad: .* only arrays in zarr stores can be read backed"):
+        Plan({"cells": path}, [load(fields=[X], backed=[X])]).check()
+
+
+def test_a_written_store_is_read_after_its_base(base, tmp_path):
+    store = tmp_path / "picked.zarr"
+    Plan(
+        {"cells": base},
+        [load(fields=[["obs", "drug"]]), mask(), write(store, [["obs", "picked"]])],
+    ).run()
+    assert set(ad.read_zarr(store).obs) == {"picked"}
+    loaded = Plan({"cells": [base, store]}, [load(fields=[["obs", "picked"], X])]).run()["adata"]
+    assert loaded.obs["picked"].sum() == 20
+    with pytest.raises(PlanError, match="is in both"):
+        Plan({"cells": [base, store, store]}, [load()]).check()
+
+
+def test_a_store_combines_only_with_its_base(base, tmp_path, make):
+    store = tmp_path / "picked.zarr"
+    Plan(
+        {"cells": base},
+        [load(fields=[["obs", "drug"]]), mask(), write(store, [["obs", "picked"]])],
+    ).run()
+    other = make()[:10].copy()
+    other.write_zarr(other_base := tmp_path / "other.zarr")
+    with pytest.raises(PlanError, match="was not written for"):
+        Plan({"cells": [other_base, store]}, [load()]).check()
+
+
+def test_a_chain_reads_what_an_earlier_plan_writes(base, tmp_path):
+    store = tmp_path / "picked.zarr"
+    chain = Chain(
+        {
+            "pick": {
+                "inputs": {"cells": str(base)},
+                "steps": [
+                    load(fields=[["obs", "drug"]]),
+                    mask(),
+                    write(store, [["obs", "picked"]]),
+                ],
+            },
+            "use": {
+                "inputs": {"cells": [str(base), str(store)]},
+                "steps": [
+                    load(fields=[["obs", "picked"]]),
+                    mask("again"),
+                    write(tmp_path / "x.zarr", [["obs", "again"]]),
+                ],
+            },
+        }
+    )
+    with pytest.raises(PlanError, match=r"plan 'use': step 2 .*reads \['\[obs, drug\]'\]"):
+        chain.check()
+    chain.plans["use"].steps[0].params["fields"] = [["obs", "picked"], ["obs", "drug"]]
+    assert chain.run() == ["pick", "use"]
+
+
+def test_a_whole_object_with_raw_is_refused(adata, tmp_path):
+    adata.raw = adata
+    adata.write_zarr(path := tmp_path / "raw.zarr")
+    with pytest.raises(PlanError, match="AnnData.raw"):
+        Plan({"cells": path}, [load()]).check()
+
+
+def test_a_lazy_field_is_written_as_it_is_computed(base, adata, tmp_path):
+    Plan(
+        {"cells": base},
+        [load(fields=[X], lazy=[X]), write(out := tmp_path / "out.zarr", [X])],
+    ).run()
+    np.testing.assert_array_equal(ad.read_zarr(out).X.toarray(), adata.X.toarray())

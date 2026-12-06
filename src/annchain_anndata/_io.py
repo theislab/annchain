@@ -1,0 +1,200 @@
+"""Where AnnData enters and leaves a plan: ``anndata:load`` and ``anndata:write``.
+
+A load reads a base (zarr or ``.h5ad``) and the stores written for it as one AnnData. Each field is read into memory,
+``lazy`` (a dask array) or ``backed`` (left on disk: a zarr array or a sparse dataset), and the planner checks that
+form against each reader before anything runs. A write writes the fields it reads, with the obs and var names, to a new
+zarr store: a later load takes it after its base.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+import anndata as ad
+import pandas as pd
+import zarr
+from annchain import ALL, ANY, PathReference, Target, implementation, step
+from annchain.types import (
+    DASK_CSC,
+    DASK_CSR,
+    DASK_NUMPY,
+    NUMPY,
+    SCIPY_CSC,
+    SCIPY_CSR,
+    ZARR_ARRAY,
+    Field,
+    show,
+    within,
+)
+from anndata.experimental import read_elem_lazy
+
+from annchain_anndata._fields import (
+    CSC_DATASET,
+    CSR_DATASET,
+    RAW_ERROR,
+    X,
+    put,
+)
+
+ATTR = "annchain"
+"""Attrs key of a written store: ``{base}``, the hash of the obs and var names it was written for."""
+H5 = (".h5ad", ".h5")
+MODES = (None, "lazy", "backed")
+_FORMS = {
+    "array": (NUMPY, DASK_NUMPY, ZARR_ARRAY),
+    "csr_matrix": (SCIPY_CSR, DASK_CSR, CSR_DATASET),
+    "csc_matrix": (SCIPY_CSC, DASK_CSC, CSC_DATASET),
+}
+"""Encoding -> its form read into memory, lazy and backed, in the order of ``MODES``."""
+
+
+@contextmanager
+def reading() -> Iterator[None]:
+    """Zarrs' codec pipeline: a slice of a sharded array reads only the chunks it needs (zarr's own reads the shard)."""
+    with zarr.config.set({"codec_pipeline.path": "zarrs.ZarrsCodecPipeline"}):
+        yield
+
+
+@contextmanager
+def _open(path: Path) -> Iterator[Any]:
+    """The root group of a store: zarr, or an h5py file for ``.h5ad``."""
+    if path.suffix not in H5:
+        yield zarr.open_group(path, mode="r")
+        return
+    import h5py
+
+    with h5py.File(path, "r") as g:
+        yield g
+
+
+def _elements(g: Any) -> dict[Field, Any]:
+    out: dict[Field, Any] = {X: g["X"]} if "X" in g else {}
+    for df in ("obs", "var"):
+        out |= {(df, c): g[df][c] for c in (g[df].attrs.get("column-order", []) if df in g else [])}
+    for slot in ("obsm", "varm", "obsp", "varp", "layers", "uns"):
+        out |= {(slot, k): g[slot][k] for k in (g[slot].keys() if slot in g else [])}
+    return out
+
+
+def _names(g: Any, df: str) -> pd.Index:
+    with reading():
+        return pd.Index(ad.io.read_elem(g[df][str(g[df].attrs["_index"])])).astype(str)
+
+
+def base_hash(obs_names: pd.Index, var_names: pd.Index) -> str:
+    """Stores only combine with the base whose obs and var names they were written for."""
+    h = hashlib.sha256()
+    for n in (obs_names, var_names):
+        h.update("\0".join(n).encode() + b"\1")
+    return h.hexdigest()[:16]
+
+
+class _Stores:
+    """A base and its stores: each field's store and encoding, from metadata."""
+
+    def __init__(self, source: PathReference) -> None:
+        base, *stores = source.paths
+        with _open(base) as g:
+            self.has_raw = "raw" in g and g["raw"].attrs.get("encoding-type") != "null"
+            self.obs_names, self.var_names = _names(g, "obs"), _names(g, "var")
+            self.where = {f: (base, e.attrs.get("encoding-type")) for f, e in _elements(g).items()}
+        hash_ = base_hash(self.obs_names, self.var_names)
+        for s in stores:
+            g = zarr.open_group(s, mode="r")
+            meta: Any = g.attrs.get(ATTR, {})
+            if meta.get("base") != hash_:
+                raise ValueError(f"{s} was not written for {base} (its obs or var names differ)")
+            for f, e in _elements(g).items():
+                if f in self.where:
+                    raise ValueError(f"{show(f)} is in both {self.where[f][0]} and {s}")
+                self.where[f] = (s, e.attrs.get("encoding-type"))
+
+    def selected(self, fields: tuple[Field, ...]) -> dict[Field, tuple[Path, str | None]]:
+        if ALL in fields and self.has_raw:
+            raise ValueError(RAW_ERROR)
+        return {f: w for f, w in self.where.items() if any(within(f, s) for s in fields)}
+
+
+def _mode(f: Field, lazy: tuple[Field, ...], backed: tuple[Field, ...]) -> str | None:
+    return "lazy" if any(within(f, m) for m in lazy) else "backed" if any(within(f, m) for m in backed) else None
+
+
+def _forms(source: PathReference, *, fields, lazy, backed) -> dict[Field, tuple[str, ...]]:
+    """The loaded fields' forms, from the stores' encodings; a lazy or backed field must be an array in zarr."""
+    out: dict[Field, tuple[str, ...]] = {}
+    for f, (path, encoding) in _Stores(source).selected(fields).items():
+        forms, mode = _FORMS.get(encoding or ""), _mode(f, lazy, backed)
+        if mode and (forms is None or path.suffix in H5 or f[0] in ("obs", "var", "uns")):
+            raise ValueError(f"{path}: {show(f)} is a {encoding}; only arrays in zarr stores can be read {mode}")
+        out[f] = (forms[MODES.index(mode)],) if forms else ()
+    return out
+
+
+def _check_load(p) -> None:
+    for name in ("lazy", "backed"):
+        if outside := [show(f) for f in p[name] if not any(within(f, s) for s in p["fields"])]:
+            raise ValueError(f"{name} names {outside}, which are not among the fields loaded")
+    if both := [show(f) for f in p["lazy"] if any(within(f, b) or within(b, f) for b in p["backed"])]:
+        raise ValueError(f"{both} are both lazy and backed")
+
+
+@step(
+    "anndata:load",
+    outputs={"adata": (ad.AnnData, ["fields", "lazy", "backed"])},
+    check=_check_load,
+    stored=_forms,
+)
+def load(
+    source: PathReference,
+    *,
+    fields: list[Field] = [ALL],  # noqa: B006
+    lazy: list[Field] = [],  # noqa: B006
+    backed: list[Field] = [],  # noqa: B006
+):
+    """``fields`` of a base and its stores (``source``: ``[base, *stores]``) as one AnnData.
+
+    Each field is read into memory, or ``lazy`` as a dask array, or ``backed``: left on disk as a zarr array or a
+    sparse dataset. Lazy and backed fields are arrays of zarr stores (not of an ``.h5ad`` file).
+    """
+
+
+@implementation(load, name="anndata", accepts=ANY, produces=ANY)
+def _load(source, *, fields, lazy, backed):
+    stores = _Stores(source)
+    adata = ad.AnnData(
+        obs=pd.DataFrame(index=stores.obs_names),
+        var=pd.DataFrame(index=stores.var_names),
+    )
+    by_path: dict[Path, list[Field]] = {}
+    for f, (path, _) in stores.selected(fields).items():
+        by_path.setdefault(path, []).append(f)
+    with reading():
+        for path, fs in by_path.items():
+            with _open(path) as g:
+                for f in fs:
+                    elem = g["X"] if f == X else g[f[0]][f[1]]
+                    mode = _mode(f, lazy, backed)
+                    if mode == "lazy":
+                        value = read_elem_lazy(elem)
+                    elif mode == "backed":
+                        value = elem if isinstance(elem, zarr.Array) else ad.io.sparse_dataset(elem)
+                    else:
+                        value = ad.io.read_elem(elem)
+                    put(adata, f, value)
+    return adata
+
+
+@step("anndata:write", reads={"adata": ["fields"]})
+def write(adata: ad.AnnData, *, target: Target, fields: list[Field] = [ALL]):  # noqa: B006
+    """``fields`` of ``adata``, with its obs and var names, as a zarr store: a later load takes it after its base."""
+
+
+@implementation(write, name="anndata", accepts=ANY, produces=ANY)
+def _write(adata, *, target, fields):
+    with reading(), ad.settings.override(auto_shard_zarr_v3=True):
+        adata.write_zarr(target.path)
+    zarr.open_group(target.path, mode="r+").attrs[ATTR] = {"base": base_hash(adata.obs_names, adata.var_names)}

@@ -2,22 +2,33 @@ from __future__ import annotations
 
 from typing import Any
 
+import anndata as ad
 import numpy as np
+from annchain import implementation, step
+from annchain.types import Field
 
-from annchain import AnnDataPort, register_implementation, step
-from annchain._fields import Field, get, put
-from annchain.types import CPU_ARRAYS
+from annchain_anndata._fields import CPU_ARRAYS, get, put
 
 
-@step(
-    "scanpy:add_normalized",
-    inputs={"adata": AnnDataPort(reads=["use"])},
-    outputs={"adata": AnnDataPort(writes=["out"])},
-    impl="scanpy",
+@step("anndata:add_normalized", reads={"adata": ["use"]}, writes={"adata": ["out"]})
+def add_normalized(
+    adata: ad.AnnData,
+    *,
+    use: Field,
+    out: Field,
+    target_sum: float = 1e4,
+    log1p: bool = True,
+):
+    """Each row scaled to ``target_sum`` total counts, then ``log1p``; sparse stays sparse."""
+
+
+@implementation(
+    add_normalized,
+    name="scanpy",
+    accepts={"adata": {"use": CPU_ARRAYS}},
+    produces={"adata": {"out": CPU_ARRAYS}},
 )
-def add_normalized(adata, *, use: Field, out: Field, target_sum: float = 1e4, log1p: bool = True) -> None:
-    """Each row scaled to ``target_sum`` total counts, then ``log1p`` (scanpy's); sparse stays sparse."""
-    import anndata as ad
+def _add_normalized(adata, *, use, out, target_sum, log1p):
     import scanpy as sc
 
     tmp = ad.AnnData(get(adata, use).copy())  # scanpy works in place, on this copy
@@ -26,6 +37,3 @@ def add_normalized(adata, *, use: Field, out: Field, target_sum: float = 1e4, lo
         sc.pp.log1p(tmp)
     y: Any = tmp.X
     put(adata, out, y.astype(np.float32))
-
-
-register_implementation(add_normalized, accepts={"adata": {"use": CPU_ARRAYS}})

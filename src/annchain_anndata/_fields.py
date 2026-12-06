@@ -1,0 +1,103 @@
+"""AnnData as an annchain type: its fields, selected without copying arrays.
+
+A field is :mod:`anndata.acc`'s JSON list: ``["obsm", "pca"]``, ``["layers", null]`` for X, ``["obs", "drug"]`` for a
+column. ``["obsm"]`` is every obsm field and ``[]`` the whole object. An acc reference is accepted in Python.
+"""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Iterable
+from typing import Any
+
+import anndata as ad
+import numpy as np
+import pandas as pd
+from annchain import register_form, register_type
+from annchain.types import ALL, NUMPY, SCIPY_CSC, SCIPY_CSR, Field, show, within
+from fast_array_utils import types as fau
+
+SLOTS = ("obs", "var", "obsm", "varm", "obsp", "varp", "layers", "uns")
+X: Field = ("layers", None)
+RAW_ERROR = "Whole-object reads do not support AnnData.raw. Explicitly remove .raw from a copy to continue."
+
+CPU_ARRAYS = (NUMPY, SCIPY_CSR, SCIPY_CSC)
+CSR_DATASET = register_form("anndata:csr-dataset", lambda value: isinstance(value, fau.CSRDataset))
+CSC_DATASET = register_form("anndata:csc-dataset", lambda value: isinstance(value, fau.CSCDataset))
+
+
+def get(adata: ad.AnnData, f: Field) -> Any:
+    return adata.X if f == X else getattr(adata, f[0])[f[1]]
+
+
+def put(adata: ad.AnnData, f: Field, value: Any) -> None:
+    if f == X:
+        adata.X = value
+    else:
+        getattr(adata, f[0])[f[1]] = value
+
+
+def mask(adata: ad.AnnData, f: Field) -> np.ndarray:
+    """A boolean field as a numpy array; anything else is refused rather than cast."""
+    values = np.asarray(get(adata, f))
+    if values.dtype != bool:
+        raise TypeError(f"{show(f)} is a mask, so boolean; it is {values.dtype} (make one with anndata:add_mask)")
+    return values
+
+
+def _read_only(value: Any) -> Any:
+    """``value`` shared, not copied, but read-only where it is an array; anything else is a copy."""
+    if isinstance(value, np.ndarray):
+        value = value.view()
+        value.flags.writeable = False
+    elif isinstance(value, fau.CSBase):
+        shared = copy.copy(value)  # the same arrays, index dtypes included, and the same cached flags
+        shared.data, shared.indices, shared.indptr = (_read_only(a) for a in (value.data, value.indices, value.indptr))
+        value = shared
+    elif isinstance(value, pd.DataFrame | pd.Series | dict | list):  # a change in place is lost rather than refused
+        value = copy.deepcopy(value)
+    return value
+
+
+class AnnDataFields:
+    """The :class:`annchain.Fields` of AnnData."""
+
+    def parse(self, f: Any) -> Field:
+        if isinstance(f, str):
+            raise TypeError(f"fields are JSON lists, e.g. [obsm, pca] or [layers, null] for X; got the string {f!r}")
+        if not isinstance(f, list | tuple):
+            from anndata.acc import A
+
+            f = A.to_json(f)[:2]
+        f = tuple(f)
+        if len(f) > 2 or (f and f[0] not in SLOTS) or (len(f) == 2 and f != X and not (isinstance(f[1], str) and f[1])):
+            raise ValueError(
+                f"not an AnnData field: {list(f)}; [slot, key], slot one of {SLOTS}, key a name or null for X"
+            )
+        return f
+
+    def fields(self, adata: ad.AnnData) -> dict[Field, Any]:
+        out: dict[Field, Any] = {X: adata.X} if adata.X is not None else {}
+        out |= {(df, c): getattr(adata, df)[c] for df in ("obs", "var") for c in getattr(adata, df).columns}
+        for slot in ("obsm", "varm", "obsp", "varp", "layers", "uns"):
+            out |= {(slot, k): v for k, v in getattr(adata, slot).items()}
+        return out
+
+    def select(self, adata: ad.AnnData, fields: Iterable[Field]) -> ad.AnnData:
+        fields = list(fields)
+        if ALL in fields and adata.raw is not None:
+            raise ValueError(RAW_ERROR)
+        out = ad.AnnData(
+            obs=pd.DataFrame(index=adata.obs_names.copy()),
+            var=pd.DataFrame(index=adata.var_names.copy()),
+        )
+        for f, value in self.fields(adata).items():
+            if any(within(f, s) for s in fields):
+                put(out, f, _read_only(value))
+        return out
+
+    def put(self, adata: ad.AnnData, f: Field, element: Any) -> None:
+        put(adata, f, element)
+
+
+register_type(ad.AnnData, name="anndata:anndata", fields=AnnDataFields())

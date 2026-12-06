@@ -4,13 +4,23 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+import anndata as ad
 import pandas as pd
+from annchain import ALL, ANY, implementation, same_as, step
+from annchain.types import (
+    DASK_CSC,
+    DASK_CSR,
+    DASK_NUMPY,
+    NUMPY,
+    SCIPY_CSC,
+    SCIPY_CSR,
+    ZARR_ARRAY,
+    Field,
+)
 from fast_array_utils import types as fau
 
-from annchain._fields import Field, get, put
-from annchain._fields import mask as as_mask
-from annchain import ALL, AnnDataPort, register_implementation, same_as, step
-from annchain.types import BACKED_ARRAYS, CPU_ARRAYS, DASK_FORMS
+from annchain_anndata._fields import CSC_DATASET, CSR_DATASET, get, put
+from annchain_anndata._fields import mask as as_mask
 
 
 def _check_select(p) -> None:
@@ -23,14 +33,13 @@ def _check_select(p) -> None:
 
 
 @step(
-    "annchain:select",
-    inputs={"adata": AnnDataPort(reads=[ALL, "mask"])},
-    outputs={"selected": AnnDataPort(fields=same_as("adata"))},
+    "anndata:select",
+    reads={"adata": [ALL, "mask"]},
+    outputs={"selected": same_as("adata")},
     check=_check_select,
-    impl="anndata",
 )
 def select(
-    adata,
+    adata: ad.AnnData,
     *,
     axis: str = "obs",
     names: Sequence[str] | None = None,
@@ -43,6 +52,14 @@ def select(
     order, so inputs selected with one list line up. ``rename`` then renames some of them. Without ``names`` and
     ``mask``, everything is kept (a pure rename).
     """
+
+
+def _select_axis(adata: ad.AnnData, axis: str, indexer) -> ad.AnnData:
+    return (adata[indexer] if axis == "obs" else adata[:, indexer]).to_memory(copy=True)
+
+
+@implementation(select, name="anndata", accepts=ANY, produces=ANY)
+def _select(adata, *, axis, names, mask: Field | None, rename):
     index: pd.Index = getattr(adata, f"{axis}_names")
     if mask is not None:
         keep: pd.Index = index[as_mask(adata, mask)]
@@ -68,63 +85,78 @@ def select(
     return out
 
 
-def _select_axis(adata, axis, indexer):
-    return (adata[indexer] if axis == "obs" else adata[:, indexer]).to_memory(copy=True)
-
-
 def _sort_fields(params):
     axis, by = params["axis"], params["by"]
     if axis not in ("obs", "var"):
         raise ValueError(f"axis must be obs or var, got {axis!r}")
     keys = [by] if isinstance(by, str) else by
-    if not isinstance(keys, (list, tuple)) or not keys or not all(isinstance(k, str) and k for k in keys):
+    if not isinstance(keys, list | tuple) or not keys or not all(isinstance(k, str) and k for k in keys):
         raise ValueError("by must be a column name or a nonempty list of column names")
     return [(axis, key) for key in keys]
 
 
 @step(
-    "annchain:sort",
-    inputs={"adata": AnnDataPort(reads=[ALL, _sort_fields])},
-    outputs={"sorted": AnnDataPort(fields=same_as("adata"))},
-    impl="anndata",
+    "anndata:sort",
+    reads={"adata": [ALL, _sort_fields]},
+    outputs={"sorted": same_as("adata")},
 )
-def sort(adata, *, by: str | Sequence[str], axis: str = "obs"):
+def sort(adata: ad.AnnData, *, by: str | Sequence[str], axis: str = "obs"):
     """Stably order cells or features by metadata columns, preserving ties in source order."""
+
+
+@implementation(sort, name="pandas", accepts=ANY, produces=ANY)
+def _sort(adata, *, by, axis):
     frame = getattr(adata, axis).reset_index(drop=True)
     order = frame.sort_values(list(by) if not isinstance(by, str) else by, kind="stable").index.to_numpy()
     return _select_axis(adata, axis, order)
 
 
 @step(
-    "annchain:materialize",
-    inputs={"adata": AnnDataPort(reads=ALL)},
-    outputs={"materialized": AnnDataPort(fields=same_as("adata"))},
-    impl="anndata",
+    "anndata:materialize",
+    reads={"adata": [ALL]},
+    outputs={"materialized": same_as("adata")},
 )
-def materialize(adata):
-    """The whole object as a new AnnData: written whole, not as an output store."""
-    return adata.to_memory()  # computes Dask fields; the whole-object read already copied the rest
+def materialize(adata: ad.AnnData):
+    """The whole object as a new AnnData in memory: lazy and backed fields are read."""
 
 
-_MATERIALIZE_FROM = {forms[0]: forms for forms in zip(CPU_ARRAYS, DASK_FORMS, BACKED_ARRAYS, strict=True)}
+@implementation(materialize, name="anndata", accepts=ANY, produces=ANY)
+def _materialize(adata):
+    return adata.to_memory(copy=True)
+
+
+FORMS = {
+    NUMPY: (NUMPY, DASK_NUMPY, ZARR_ARRAY),
+    SCIPY_CSR: (SCIPY_CSR, DASK_CSR, CSR_DATASET),
+    SCIPY_CSC: (SCIPY_CSC, DASK_CSC, CSC_DATASET),
+}
+"""A form in memory -> the forms it is read from: itself, lazy and backed."""
 
 
 def _check_materialized(p) -> None:
-    if p["form"] not in _MATERIALIZE_FROM:
-        raise ValueError(f"add_materialized: form must be one of {tuple(_MATERIALIZE_FROM)}")
+    if p["form"] not in FORMS:
+        raise ValueError(f"form is one of {tuple(FORMS)}, not {p['form']!r}")
     if p["out"][0] not in ("layers", "obsm", "varm", "obsp", "varp"):
-        raise ValueError("add_materialized: out must be an array field")
+        raise ValueError("out is an array field")
 
 
 @step(
-    "annchain:add_materialized",
-    inputs={"adata": AnnDataPort(reads=["use"])},
-    outputs={"adata": AnnDataPort(writes=["out"])},
+    "anndata:add_materialized",
+    reads={"adata": ["use"]},
+    writes={"adata": ["out"]},
     check=_check_materialized,
-    impl="anndata",
 )
-def add_materialized(adata, *, use: Field, out: Field, form: str) -> None:
-    """Load one array into memory as a new field, preserving its layout and dtype."""
+def add_materialized(adata: ad.AnnData, *, use: Field, out: Field, form: str):
+    """``use`` read into memory as ``out``, in ``form``: the same layout and dtype."""
+
+
+@implementation(
+    add_materialized,
+    name="anndata",
+    accepts=lambda p: {"adata": {"use": FORMS[p["form"]]}},
+    produces=lambda p: {"adata": {"out": p["form"]}},
+)
+def _add_materialized(adata, *, use, out, form):
     value = get(adata, use)
     if isinstance(value, fau.DaskArray):
         value = value.compute()
@@ -133,10 +165,3 @@ def add_materialized(adata, *, use: Field, out: Field, form: str) -> None:
     elif isinstance(value, fau.ZarrArray):
         value = value[...]
     put(adata, out, value)
-
-
-register_implementation(
-    add_materialized,
-    accepts={"adata": lambda p: {p["use"]: _MATERIALIZE_FROM[p["form"]]}},
-    produces={"adata": lambda p: {p["out"]: p["form"]}},
-)
