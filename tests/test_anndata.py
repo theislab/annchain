@@ -257,7 +257,7 @@ def test_a_collection_reads_a_field_of_every_member(make):
     implementation(count_each, name="x", accepts={}, produces={})(lambda parts: None)
     a = make()[:30].copy()
     a.obs["x"] = 1
-    with pytest.raises(KeyError, match=r"\[b\] has no \['\[obs, x\]'\]"):
+    with pytest.raises(PlanError, match=r"reads \['\[b, obs, x\]'\] of 'parts'"):
         count_each({"a": a, "b": make()[30:50].copy()})
     with pytest.raises(PlanError, match="'adata' is of type dict; the step takes anndata:anndata"):
         select({"a": a}, names=["c0"])
