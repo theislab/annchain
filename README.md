@@ -1,4 +1,4 @@
-# annchain-anndata
+# annchain-extra
 
 Analysis steps on AnnData for [annchain](https://github.com/theislab/annchain), registered through the
 `annchain.steps` entry points. The AnnData type and `anndata:load`, `anndata:write`, `anndata:select`, `anndata:sort`
@@ -23,5 +23,5 @@ Each implementation is named after the library it calls. Another package can add
 example `implementation(add_pca, name="rapids:gpu", ...)`, and a plan selects it with `impl:`.
 
 ```bash
-pip install "annchain-anndata @ git+https://github.com/theislab/annchain-anndata.git"
+pip install "annchain-extra @ git+https://github.com/theislab/annchain-extra.git"
 ```

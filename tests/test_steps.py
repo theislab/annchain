@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 from annchain import PlanError, implementation, step
 
-from annchain_anndata import add_materialized, add_split_labels, materialize
+from annchain_extra import add_materialized, add_split_labels, materialize
 
 
 def test_split_labels_hold_out_whole_groups(adata):
@@ -29,7 +29,7 @@ def test_split_labels_hold_out_whole_groups(adata):
 def test_a_mask_of_the_other_axis_is_refused(adata):
     from annchain import PlanError
 
-    from annchain_anndata import add_pca
+    from annchain_extra import add_pca
 
     with pytest.raises(PlanError, match="mask_obs is a obs field"):
         add_pca(adata, use=("layers", None), out=["obsm", "pca"], mask_obs=["var", "shared"])

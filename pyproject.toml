@@ -3,9 +3,9 @@ build-backend = "hatchling.build"
 requires = [ "hatchling" ]
 
 [project]
-name = "annchain-anndata"
+name = "annchain-extra"
 version = "0.0.1"
-description = "Analysis steps on AnnData for annchain"
+description = "AnnData analysis steps, and zarrs load and write, for annchain"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"
@@ -20,14 +20,14 @@ dependencies = [
   "scikit-learn>=1.9.1",
   "scipy",
 ]
-entry-points."annchain.steps"."anndata:add_mask" = "annchain_anndata"
-entry-points."annchain.steps"."anndata:add_materialized" = "annchain_anndata"
-entry-points."annchain.steps"."anndata:add_normalized" = "annchain_anndata"
-entry-points."annchain.steps"."anndata:add_pca" = "annchain_anndata"
-entry-points."annchain.steps"."anndata:add_split_labels" = "annchain_anndata"
-entry-points."annchain.steps"."anndata:add_whitening" = "annchain_anndata"
-entry-points."annchain.steps"."anndata:add_zscore" = "annchain_anndata"
-entry-points."annchain.steps"."anndata:materialize" = "annchain_anndata"
+entry-points."annchain.steps"."anndata:add_mask" = "annchain_extra"
+entry-points."annchain.steps"."anndata:add_materialized" = "annchain_extra"
+entry-points."annchain.steps"."anndata:add_normalized" = "annchain_extra"
+entry-points."annchain.steps"."anndata:add_pca" = "annchain_extra"
+entry-points."annchain.steps"."anndata:add_split_labels" = "annchain_extra"
+entry-points."annchain.steps"."anndata:add_whitening" = "annchain_extra"
+entry-points."annchain.steps"."anndata:add_zscore" = "annchain_extra"
+entry-points."annchain.steps"."anndata:materialize" = "annchain_extra"
 
 [dependency-groups]
 test = [ "pytest" ]
