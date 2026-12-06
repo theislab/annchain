@@ -16,7 +16,7 @@ LABELS = ["train", "val", "test", "all", "none"]
 def assign(groups: Collection[str], *, test=(), val=(), test_frac=0.0, val_frac=0.0, seed=0) -> dict[str, str]:
     """Group -> label. Explicit ``test`` / ``val`` groups win; otherwise whole groups are drawn at random."""
     groups = sorted(groups)
-    if test or val:
+    if len(test) > 0 or len(val) > 0:
         if unknown := (set(test) | set(val)) - set(groups):
             raise ValueError(f"{sorted(unknown)} are not groups; groups are {groups}")
         return {g: "test" if g in test else "val" if g in val else "train" for g in groups}
@@ -31,7 +31,7 @@ def _check_split(p) -> None:
     one(p, "out")
     if isinstance(p["group_by"], str):
         raise TypeError(f"group_by is a list of obs columns, e.g. [{p['group_by']}]")
-    if (p["test"] or p["val"]) and not p["group_by"]:
+    if (len(p["test"]) > 0 or len(p["val"]) > 0) and len(p["group_by"]) == 0:
         raise ValueError("test and val name groups; give group_by")
 
 
@@ -63,10 +63,10 @@ def add_split_labels(
 
 @implementation(add_split_labels, name="numpy", accepts=ANY, produces=ANY)
 def _add_split_labels(adata, *, out, group_by, shared, test, val, test_frac, val_frac, seed):
-    is_shared = np.ones(adata.n_obs, bool) if shared else np.zeros(adata.n_obs, bool)
+    is_shared = np.full(adata.n_obs, shared is not None and len(shared) > 0)
     for col, value in (shared or {}).items():
         is_shared &= adata.obs[col].astype(str).to_numpy() == str(value)
-    if group_by:
+    if len(group_by) > 0:
         name = adata.obs[list(group_by)].astype(str).agg("|".join, axis=1)
         table = assign(
             set(name[~is_shared]),

@@ -73,7 +73,7 @@ def _select(adata, *, axis, names, mask: Field | None, rename):
     if len(keep) == 0:
         raise ValueError(f"nothing selected along {axis}")
     out = _select_axis(adata, axis, keep)
-    if rename:
+    if rename is not None and len(rename) > 0:
         current = getattr(out, f"{axis}_names")
         if unknown := sorted(set(rename) - set(current)):
             raise KeyError(f"rename names {unknown}, which are not selected")
