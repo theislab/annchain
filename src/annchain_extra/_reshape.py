@@ -15,14 +15,10 @@ from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, ARRA
 from annchain_extra._fields import mask as as_mask
 
 
-def _check_axis(axis: str) -> None:
-    if axis not in ("obs", "var"):
-        raise ValueError(f"axis is obs or var, not {axis!r}")
-
-
 def _check_select(p) -> None:
     one(p, "mask")
-    _check_axis(p["axis"])
+    if p["axis"] not in ("obs", "var"):
+        raise ValueError(f"axis is obs or var, not {p['axis']!r}")
     if isinstance(p["names"], str):
         raise TypeError(f"names is a list of names, e.g. [{p['names']!r}]")
     if p["names"] is not None and p["mask"] is not None:
