@@ -4,8 +4,10 @@ import numpy as np
 import pandas as pd
 import pytest
 from annchain import PlanError
+from annchain._step import bind
 
-from annchain_extra import add_mask, add_materialized, add_split_labels, materialize
+from annchain_extra import add_mask, add_materialized, add_pca, add_split_labels, add_whitening, materialize
+from annchain_extra._labels import assign
 
 
 def test_split_labels_hold_out_whole_groups(adata):
@@ -21,24 +23,17 @@ def test_split_labels_hold_out_whole_groups(adata):
 
 
 def test_a_mask_of_the_other_axis_is_refused(adata):
-    from annchain import PlanError
-
-    from annchain_extra import add_pca
 
     with pytest.raises(PlanError, match="mask_obs is a obs field"):
         add_pca(adata, use=("layers", None), out=["obsm", "pca"], mask_obs=["var", "shared"])
 
 
 def test_mask_values_are_a_list_not_a_string():
-    from annchain._step import bind
-
     with pytest.raises(TypeError, match=r"values is a list of values, e.g. \['d0'\]"):
         bind("anndata:add_mask", {"use": ["obs", "drug"], "values": "d0", "out": ["obs", "m"]})
 
 
 def test_mask_values_match_by_value(adata):
-    from annchain_extra import add_mask
-
     adata.obs["dose"] = pd.array(np.repeat(np.arange(11), 20), dtype="Int64")
     adata.obs.loc["c0", "dose"] = pd.NA
     add_mask(adata, use=["obs", "dose"], values=[0.0], out=["obs", "m"])
@@ -48,8 +43,6 @@ def test_mask_values_match_by_value(adata):
 
 
 def test_split_fractions_round_to_the_nearest_group():
-    from annchain_extra._labels import assign
-
     labels = list(assign([f"g{i}" for i in range(100)], test_frac=0.29, val_frac=0.1).values())
     assert (labels.count("test"), labels.count("val")) == (29, 10)
     with pytest.raises(ValueError, match="too few"):
@@ -100,8 +93,6 @@ def test_a_materialized_copy_in_memory_is_writeable(adata):
     ],
 )
 def test_a_parameter_naming_one_field_is_checked(adata, step, params, message):
-    from annchain._step import bind
-
     with pytest.raises(ValueError, match=message):
         bind(step, params)
 
@@ -117,8 +108,6 @@ def test_a_wide_obs_is_read_whole_without_fragmenting(adata):
 
 @pytest.mark.parametrize("method", ["zca", "pca", "cholesky"])
 def test_whitening_regularizes_a_constant_column(adata, method):
-    from annchain_extra import add_whitening
-
     adata.X = adata.X.toarray()
     adata.X[:, 0] = 1
     add_whitening(adata, use=("layers", None), out=["layers", "w"], method=method)

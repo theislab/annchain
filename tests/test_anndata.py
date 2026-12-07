@@ -11,7 +11,9 @@ from annchain import Chain, InputPaths, Plan, PlanError, implementation, step
 from annchain._step import bind
 from annchain.fields import Field
 
-from annchain_extra import concat, select, sort
+from annchain_extra import _io, concat, select, sort
+from annchain_extra import load as load_step
+from annchain_extra import write as write_step
 
 
 def load(source="cells", **params):
@@ -165,12 +167,15 @@ def test_an_h5ad_is_read_into_memory_only(adata, tmp_path):
         Plan({"cells": InputPaths(path)}, [load(fields=[("layers", None)], backed=[("layers", None)])]).check()
 
 
-def test_a_written_store_is_read_after_its_base(base, tmp_path):
-    store = tmp_path / "picked.zarr"
-    Plan(
-        {"cells": InputPaths(base)},
-        [load(fields=[["obs", "drug"]]), mask(), write(store, [["obs", "picked"]])],
-    ).run()
+@pytest.fixture
+def store(base, tmp_path):
+    """A store of the obs column ``picked``, beside ``base``."""
+    steps = [load(fields=[["obs", "drug"]]), mask(), write(out := tmp_path / "picked.zarr", [["obs", "picked"]])]
+    Plan({"cells": InputPaths(base)}, steps).run()
+    return out
+
+
+def test_a_written_store_is_read_after_its_base(base, store):
     assert set(ad.read_zarr(store).obs) == {"picked"}
     loaded = Plan({"cells": InputPaths([base, store])}, [load(fields=[["obs", "picked"], ("layers", None)])]).run()[
         "adata"
@@ -180,26 +185,14 @@ def test_a_written_store_is_read_after_its_base(base, tmp_path):
         Plan({"cells": InputPaths([base, store, store])}, [load()]).check()
 
 
-def test_a_store_combines_only_with_its_base(base, tmp_path, make):
-    store = tmp_path / "picked.zarr"
-    Plan(
-        {"cells": InputPaths(base)},
-        [load(fields=[["obs", "drug"]]), mask(), write(store, [["obs", "picked"]])],
-    ).run()
+def test_a_store_combines_only_with_its_base(store, tmp_path, make):
     other = make()[:10].copy()
     other.write_zarr(other_base := tmp_path / "other.zarr")
     with pytest.raises(PlanError, match=r"picked.zarr has 220 obs and 6 var; its base .*other.zarr has 10 and 6"):
         Plan({"cells": InputPaths([other_base, store])}, [load()]).check()
 
 
-def test_stores_are_checked_by_shape_only(base, tmp_path, make, monkeypatch):
-    from annchain_extra import _io
-
-    store = tmp_path / "picked.zarr"
-    Plan(
-        {"cells": InputPaths(base)},
-        [load(fields=[["obs", "drug"]]), mask(), write(store, [["obs", "picked"]])],
-    ).run()
+def test_stores_are_checked_by_shape_only(store, tmp_path, make, monkeypatch):
     make()[::-1].copy().write_zarr(reversed_base := tmp_path / "reversed.zarr")
     both = {"cells": InputPaths([reversed_base, store])}
     with monkeypatch.context() as m:
@@ -265,8 +258,6 @@ def test_a_column_cannot_be_lazy_even_before_its_store_exists(tmp_path):
     ("name", "write", "read"), [("cells.zarr", "write_zarr", ad.read_zarr), ("cells.h5ad", "write_h5ad", ad.read_h5ad)]
 )
 def test_a_load_names_the_index_as_anndata_does(adata, tmp_path, name, write, read):
-    from annchain_extra import load as load_step
-
     adata.obs.index.name = "cell"
     getattr(adata, write)(path := tmp_path / name)
     loaded, expected = load_step(InputPaths(path), fields=[("layers", None)]), read(path)
@@ -377,8 +368,6 @@ def test_concat_refuses_repeated_obs_names_unless_made_unique(make):
 
 
 def test_concat_takes_in_memory_and_lazy_members_not_backed_ones(base):
-    from annchain_extra import load as load_step
-
     def part(**mode):
         return load_step(InputPaths(base), fields=[("layers", None)], **mode)
 
@@ -403,15 +392,11 @@ annchain_extra.write(ad.AnnData(np.ones((2, 2))), target={str(tmp_path / "a.zarr
 
 
 def test_a_written_store_holds_only_what_anndata_writes(adata, tmp_path):
-    from annchain_extra import write as write_step
-
     write_step(adata, target=(store := tmp_path / "s.zarr"), fields=[("layers", None)])
     adata.write_zarr(plain := tmp_path / "plain.zarr")
     assert dict(zarr.open_group(store, mode="r").attrs) == dict(zarr.open_group(plain, mode="r").attrs)
 
 
 def test_a_string_column_is_written_as_it_is(adata, tmp_path):
-    from annchain_extra import write as write_step
-
     write_step(adata, target=(store := tmp_path / "s.zarr"), fields=[["obs", "drug"]])
     assert ad.read_zarr(store).obs["drug"].tolist() == adata.obs["drug"].tolist()
