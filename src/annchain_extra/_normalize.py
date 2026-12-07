@@ -37,7 +37,7 @@ def add_normalized(
     add_normalized,
     name="scanpy",
     accepts={"adata": {"use": ARRAY_FORMS_IN_MEMORY}},
-    produces={"adata": {"out": ARRAY_FORMS_IN_MEMORY}},
+    produces=lambda p, inputs: {"adata": {"out": inputs["adata"].get(p["use"]) or ARRAY_FORMS_IN_MEMORY}},
 )
 def _add_normalized(adata, *, use, out, target_sum, log1p):
     import scanpy as sc

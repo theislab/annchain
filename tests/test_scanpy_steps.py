@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from annchain import InputPaths
+from annchain import InputPaths, Plan, PlanError
 
 from annchain_extra import add_mask, add_normalized, add_pca, add_split_labels, add_whitening, add_zscore, load
 
@@ -81,6 +81,22 @@ def test_normalized_keeps_the_sparse_format_as_float32(adata, fmt):
     adata.X = adata.X.asformat(fmt).astype(np.float64)
     add_normalized(adata, use=("layers", None), out=["layers", "n"])
     assert adata.layers["n"].format == fmt and adata.layers["n"].dtype == np.float32
+
+
+def test_normalized_is_declared_in_the_form_of_its_input(adata):
+    adata.X = adata.X.toarray()
+    steps = [
+        {"step": "anndata:add_normalized", "inputs": {"adata": "a"}, "use": ["layers", None], "out": ["layers", "n"]},
+        {
+            "step": "anndata:add_materialized",
+            "inputs": {"adata": "a"},
+            "use": ["layers", "n"],
+            "out": ["layers", "m"],
+            "form": "annchain:scipy-csr",
+        },
+    ]
+    with pytest.raises(PlanError, match=r"\[layers, n\] is annchain:numpy"):
+        Plan({"a": adata}, steps).check()
 
 
 @pytest.mark.parametrize("fit", [add_pca, add_zscore, add_whitening])
