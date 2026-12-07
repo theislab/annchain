@@ -6,8 +6,11 @@ through the `annchain.types` and `annchain.steps` entry points. A field of an An
 fields): annchain's [AnnData page](https://annchain.readthedocs.io/en/latest/anndata.html).
 
 ```bash
-pip install "annchain-extra @ git+https://github.com/theislab/annchain-extra.git"
+pip install git+https://github.com/theislab/annchain.git "annchain-extra[scanpy] @ git+https://github.com/theislab/annchain-extra.git"
 ```
+
+Install annchain from GitHub in the same command: alone, annchain-extra takes the older `annchain` 0.1.0 from PyPI.
+The `scanpy` extra adds scanpy and scikit-learn, for `add_normalized`, `add_pca` and `add_zscore`.
 
 ```yaml
 inputs: {cells: cells.zarr}
