@@ -31,6 +31,24 @@ READ_FORMS = {
     "csc_matrix": ("annchain:scipy-csc", "annchain:dask-scipy-csc", "anndata:csc-dataset"),
 }
 """Encoding -> its form read into memory, lazy and backed."""
+IN_MEMORY = {form: forms[0] for forms in READ_FORMS.values() for form in forms} | {
+    "anndata:series": "anndata:series",
+    "anndata:dataframe": "anndata:dataframe",
+}
+"""A form -> that read into memory, as ``AnnData.to_memory`` reads it."""
+
+
+def in_memory(input_: str, output: str) -> Any:
+    """``produces`` of an implementation whose new ``output`` has the fields of ``input_`` read into memory."""
+
+    def produces(p, inputs) -> dict[str, dict[Field, str]]:
+        out = {}
+        for f, forms in inputs[input_].items():
+            if known := [IN_MEMORY[i] for i in forms or () if i in IN_MEMORY]:
+                out[f] = known[0]
+        return {output: out}
+
+    return produces
 
 
 def get(adata: ad.AnnData, f: Field) -> Any:

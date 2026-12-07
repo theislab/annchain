@@ -102,6 +102,17 @@ def test_a_reader_of_another_form_is_found_before_loading(base):
     assert isinstance(seen[0], zarr.Array)
 
 
+def test_a_selection_is_in_memory_before_anything_runs(base):
+    read, _ = reader(("anndata:csr-dataset", "anndata:csc-dataset"))
+    pick = {"step": "anndata:select", "inputs": {"adata": "adata"}, "outputs": {"selected": "picked"}, "names": ["c0"]}
+    steps = [load(fields=[("layers", None)], backed=[("layers", None)]), pick, read | {"inputs": {"adata": "picked"}}]
+    with pytest.raises(
+        PlanError,
+        match=r"'picked'\[layers, null\] is annchain:scipy-csr, expected \('anndata:csr-dataset', 'anndata:csc-dataset'\)",
+    ):
+        Plan({"cells": InputPaths(base)}, steps).check()
+
+
 def test_a_column_is_loaded_as_a_series(base):
     @step("tests:reads_shared", default="anndata:series", reads={"adata": [["var", "shared"]]})
     def reads_shared(adata: ad.AnnData): ...
@@ -137,7 +148,7 @@ def test_a_column_is_loaded_as_a_series(base):
         ),
         ({"lazy": [[]]}, r"lazy names .*; only arrays \(X, layers, obsm, varm, obsp, varp\) can be read lazy"),
         ({"backed": [[]]}, r"backed names .*; only arrays \(X, layers, obsm, varm, obsp, varp\) can be read backed"),
-        ({"fields": [["obsm", "pca"]]}, r"\['\[obsm, pca\]'\] are not stored"),
+        ({"fields": [["obsm", "pca"]]}, r"reads \['\[obsm, pca\]'\] of 'cells', which no input"),
         ({"fields": ["X"]}, "fields are JSON lists"),
     ],
 )
@@ -149,7 +160,9 @@ def test_impossible_loads_are_refused(base, params, message):
 def test_an_h5ad_is_read_into_memory_only(adata, tmp_path):
     adata.write_h5ad(path := tmp_path / "cells.h5ad")
     assert Plan({"cells": InputPaths(path)}, [load(fields=[("layers", None)])]).run()["adata"].shape == adata.shape
-    with pytest.raises(PlanError, match="cells.h5ad: .* only arrays in zarr stores can be read backed"):
+    with pytest.raises(
+        PlanError, match=r"\[layers, null\] is anndata:h5ad-csr-matrix; only arrays in zarr stores can be read backed"
+    ):
         Plan({"cells": InputPaths(path)}, [load(fields=[("layers", None)], backed=[("layers", None)])]).check()
 
 

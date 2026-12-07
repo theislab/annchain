@@ -10,16 +10,16 @@ from __future__ import annotations
 
 import functools
 import hashlib
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import anndata as ad
 import pandas as pd
 import zarr
-from annchain import InputPaths, OutputPath, implementation, step
-from annchain.fields import ALL_FIELDS, Field
+from annchain import InputPaths, OutputPath, implementation, register_form, register_type, step
+from annchain.fields import ALL_FIELDS, Field, same_fields_as
 from annchain.fields.utils import field_is_under, field_is_under_any, fields_under_none, format_field
 from anndata.experimental import read_elem_lazy
 
@@ -91,6 +91,29 @@ def _shape(g: Any) -> tuple[int, int]:
     return _length(g["obs"][str(g["obs"].attrs["_index"])]), _length(g["var"][str(g["var"].attrs["_index"])])
 
 
+class Stored(NamedTuple):
+    """A field of an AnnData on disk: its store and its encoding."""
+
+    path: Path
+    encoding: str | None
+
+
+def _is_stored(container: str, encoding: str, value: Any) -> bool:
+    return (
+        isinstance(value, Stored) and value.encoding == encoding and (value.path.suffix in H5) == (container == "h5ad")
+    )
+
+
+STORED_FORMS = {
+    (container, encoding): register_form(
+        f"anndata:{container}-{encoding.replace('_', '-')}", functools.partial(_is_stored, container, encoding)
+    )
+    for container in ("zarr", "h5ad")
+    for encoding in READ_FORMS
+}
+"""(container, encoding) -> the form of a field stored so."""
+
+
 class _Stores:
     """A base and its stores: each field's store and encoding, from metadata."""
 
@@ -98,7 +121,7 @@ class _Stores:
         self.base, *self.stores = source.paths
         with _open(self.base) as g:
             self.has_raw = "raw" in g and g["raw"].attrs.get("encoding-type") != "null"
-            self.where = {f: (self.base, e.attrs.get("encoding-type")) for f, e in _elements(g).items()}
+            self.where = {f: Stored(self.base, e.attrs.get("encoding-type")) for f, e in _elements(g).items()}
             shape = _shape(g)
         for s in self.stores:
             g = zarr.open_group(s, mode="r")
@@ -110,7 +133,7 @@ class _Stores:
             for f, e in _elements(g).items():
                 if f in self.where:
                     raise ValueError(f"{format_field(f)} is in both {self.where[f][0]} and {s}")
-                self.where[f] = (s, e.attrs.get("encoding-type"))
+                self.where[f] = Stored(s, e.attrs.get("encoding-type"))
 
     @functools.cached_property
     def names(self) -> dict[str, pd.Index]:
@@ -128,7 +151,8 @@ class _Stores:
             if meta.get("base") != hash_:
                 raise ValueError(f"{s} was not written for {self.base} (its obs or var names differ)")
 
-    def selected(self, fields: tuple[Field, ...]) -> dict[Field, tuple[Path, str | None]]:
+    def selected(self, fields: Iterable[Field]) -> dict[Field, Stored]:
+        fields = tuple(fields)
         if ALL_FIELDS in fields and self.has_raw:
             raise ValueError(RAW_ERROR)
         return {f: w for f, w in self.where.items() if field_is_under_any(f, fields)}
@@ -138,17 +162,49 @@ def _mode(f: Field, lazy: tuple[Field, ...], backed: tuple[Field, ...]) -> str |
     return "lazy" if field_is_under_any(f, lazy) else "backed" if field_is_under_any(f, backed) else None
 
 
-def _forms(source: InputPaths, *, fields, lazy, backed, check_names) -> dict[Field, tuple[str, ...]]:
-    """The loaded fields' forms, from the stores' encodings (a column is a Series); lazy or backed is an array in zarr."""
-    out: dict[Field, tuple[str, ...]] = {}
-    for f, (path, encoding) in _Stores(source).selected(fields).items():
-        forms, mode = READ_FORMS.get(encoding or ""), _mode(f, lazy, backed)
-        if mode and (forms is None or path.suffix in H5):
-            raise ValueError(
-                f"{path}: {format_field(f)} is encoded as {encoding}; only arrays in zarr stores can be read {mode}"
-            )
-        out[f] = ("anndata:series",) if f[0] in ("obs", "var") else (forms[MODES.index(mode)],) if forms else ()
-    return out
+class AnnDataPaths(InputPaths):
+    """A base (zarr or ``.h5ad``) and the zarr stores written for it, read as one AnnData."""
+
+
+class AnnDataPathsFieldHandler:
+    """The fields of a base and its stores, each a :class:`Stored`, from metadata: no obs or var names are read.
+
+    Listing them refuses stores of another shape than the base's and a field in two of them; selecting refuses a whole
+    read of a base with ``.raw``.
+    """
+
+    parse = HANDLER.parse
+
+    def fields(self, paths: AnnDataPaths) -> dict[Field, Stored]:
+        return _Stores(paths).where
+
+    def select(self, paths: AnnDataPaths, fields: Iterable[Field]) -> AnnDataPaths:
+        _Stores(paths).selected(fields)
+        return paths
+
+    def put(self, paths: AnnDataPaths, f: Field, element: Any) -> None:
+        raise TypeError("stores are not changed in place; write a new one")
+
+
+register_type(AnnDataPaths, name="anndata:paths", handler=AnnDataPathsFieldHandler())
+
+
+def _read_forms(p, inputs) -> dict[str, dict[Field, str]]:
+    """The loaded fields' forms, from their encodings (a column is a Series); lazy or backed is an array in zarr."""
+    out = {}
+    for f, forms in inputs["source"].items():
+        mode = _mode(f, p["lazy"], p["backed"])
+        if f[0] in ("obs", "var"):
+            out[f] = "anndata:series"
+        elif forms is not None:
+            stored = next((k for k, form in STORED_FORMS.items() if form in forms), None)
+            if mode and (stored is None or stored[0] != "zarr"):
+                raise ValueError(
+                    f"{format_field(f)} is {', '.join(forms)}; only arrays in zarr stores can be read {mode}"
+                )
+            if stored is not None:
+                out[f] = READ_FORMS[stored[1]][MODES.index(mode)]
+    return {"adata": out}
 
 
 def _check_load(p) -> None:
@@ -169,12 +225,12 @@ def _check_load(p) -> None:
 @step(
     "anndata:load",
     default="anndata",
-    outputs={"adata": (ad.AnnData, ["fields", "lazy", "backed"])},  # listed, lazy and backed are parsed as fields
+    reads={"source": ["fields", "lazy", "backed"]},  # lazy and backed are parsed as fields too
+    outputs={"adata": (ad.AnnData, same_fields_as("source"))},
     check=_check_load,
-    stored=_forms,
 )
 def load(
-    source: InputPaths,
+    source: AnnDataPaths,
     *,
     fields: list[Field] = [ALL_FIELDS],  # noqa: B006
     lazy: list[Field] = [],  # noqa: B006
@@ -185,12 +241,12 @@ def load(
 
     Each field is read into memory, or ``lazy`` as a dask array, or ``backed``: left on disk as a zarr array or a
     sparse dataset. Lazy and backed fields are arrays of zarr stores (not of an ``.h5ad`` file). Checking a plan
-    compares each store's shape with the base's; with ``check_names`` the load also checks that each store was
-    written for the base's obs and var names, which it reads anyway, so reordered cells are refused too.
+    compares each store's shape with the base's, from metadata; with ``check_names`` the load also checks that each
+    store was written for the base's obs and var names, which it reads anyway, so reordered cells are refused too.
     """
 
 
-@implementation(load, name="anndata", accepts={}, produces={})
+@implementation(load, name="anndata", accepts={}, produces=_read_forms)
 def _load(source, *, fields, lazy, backed, check_names):
     stores = _Stores(source)
     if check_names:

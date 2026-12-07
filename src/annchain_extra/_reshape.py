@@ -11,8 +11,8 @@ import pandas as pd
 from annchain import implementation, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
+from annchain_extra._fields import in_memory, one
 from annchain_extra._fields import mask as as_mask
-from annchain_extra._fields import one
 
 
 def _check_axis(axis: str) -> None:
@@ -58,7 +58,7 @@ def _select_axis(adata: ad.AnnData, axis: str, indexer) -> ad.AnnData:
     return (adata[indexer] if axis == "obs" else adata[:, indexer]).to_memory(copy=True)
 
 
-@implementation(select, name="anndata", accepts={}, produces={})
+@implementation(select, name="anndata", accepts={}, produces=in_memory("adata", "selected"))
 def _select(adata, *, axis, names, mask: Field | None, rename):
     index: pd.Index = getattr(adata, f"{axis}_names")
     keep: Any
@@ -105,7 +105,7 @@ def sort(adata: ad.AnnData, *, by: list[Field]):
     """Stably order cells by obs columns, or features by var columns, keeping ties in input order; in memory."""
 
 
-@implementation(sort, name="pandas", accepts={}, produces={})
+@implementation(sort, name="pandas", accepts={}, produces=in_memory("adata", "sorted"))
 def _sort(adata, *, by):
     axis = by[0][0]
     frame = getattr(adata, axis).reset_index(drop=True)

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import anndata as ad
 from annchain import implementation, step
-from annchain_extra._fields import HANDLER, READ_FORMS, get, one
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 from fast_array_utils import types as fau
+
+from annchain_extra._fields import HANDLER, READ_FORMS, get, one
 
 
 @step(
@@ -51,7 +52,7 @@ def add_materialized(adata: ad.AnnData, *, use: Field, out: Field, form: str):
     add_materialized,
     name="anndata",
     accepts=lambda p: {"adata": {"use": FORMS[p["form"]]}},
-    produces=lambda p: {"adata": {"out": p["form"]}},
+    produces=lambda p, inputs: {"adata": {"out": p["form"]}},
 )
 def _add_materialized(adata, *, use, out, form):
     value = get(adata, use)
