@@ -7,6 +7,7 @@ from annchain import PlanError
 from annchain._step import bind
 
 from annchain_extra import add_mask, add_materialized, add_pca, add_split_labels, add_whitening, materialize
+from annchain_extra._fields import in_memory
 from annchain_extra._labels import assign
 
 
@@ -141,3 +142,10 @@ def test_shared_rows_are_a_boolean_mask(adata):
     adata.obs["first"] = adata.obs["dose"] == 0
     add_split_labels(adata, group_by=[["obs", "drug"]], shared=["obs", "first"], out=["obs", "split"])
     assert (adata.obs["split"] == "all").to_numpy().nonzero()[0].tolist() == list(range(20))
+
+
+def test_a_copy_in_memory_keeps_every_form_its_input_may_have():
+    produces, f = in_memory("adata", "copy"), ("layers", "n")
+    both = {"adata": {f: ("annchain:scipy-csr", "annchain:dask-numpy")}}
+    assert produces({}, both) == {"copy": {f: ("annchain:scipy-csr", "annchain:numpy")}}
+    assert produces({}, {"adata": {f: ("annchain:scipy-csr", "other:form")}}) == {"copy": {}}  # unknown at check

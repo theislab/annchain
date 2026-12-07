@@ -43,11 +43,11 @@ IN_MEMORY = {form: forms[0] for forms in READ_FORMS.values() for form in forms} 
 def in_memory(input_: str, output: str) -> Any:
     """``produces`` of an implementation whose new ``output`` has the fields of ``input_`` read into memory."""
 
-    def produces(p, inputs) -> dict[str, dict[Field, str]]:
+    def produces(p, inputs) -> dict[str, dict[Field, tuple[str, ...]]]:
         out = {}
         for f, forms in inputs[input_].items():
-            if known := [IN_MEMORY[i] for i in forms or () if i in IN_MEMORY]:
-                out[f] = known[0]
+            if forms and all(i in IN_MEMORY for i in forms):  # else unknown until it runs
+                out[f] = tuple(dict.fromkeys(IN_MEMORY[i] for i in forms))
         return {output: out}
 
     return produces
