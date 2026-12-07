@@ -13,7 +13,7 @@ from annchain import implementation, step
 from annchain.fields import Field
 from fast_array_utils import types as fau
 
-from annchain_extra._fields import HANDLER, get, mask, one
+from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, HANDLER, get, mask, one
 
 # ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit
 
@@ -83,18 +83,7 @@ def add_pca(
     add_pca,
     name="scanpy",
     accepts={
-        "adata": {
-            "use": (
-                "annchain:numpy",
-                "annchain:scipy-csr",
-                "annchain:scipy-csc",
-                "annchain:dask-numpy",
-                "annchain:dask-scipy-csr",
-                "annchain:dask-scipy-csc",
-                "anndata:csr-dataset",
-                "anndata:csc-dataset",
-            )
-        }
+        "adata": {"use": (*ARRAY_FORMS_IN_MEMORY, *ARRAY_FORMS_LAZY, "anndata:csr-dataset", "anndata:csc-dataset")}
     },
     produces={"adata": {"out": "annchain:numpy"}},
 )
@@ -163,7 +152,7 @@ def add_zscore(adata: ad.AnnData, *, use: Field, out: Field, mask_obs: Field | N
 @implementation(
     add_zscore,
     name="sklearn",
-    accepts={"adata": {"use": ("annchain:numpy", "annchain:scipy-csr", "annchain:scipy-csc")}},
+    accepts={"adata": {"use": ARRAY_FORMS_IN_MEMORY}},
     produces={"adata": {"out": "annchain:numpy"}},
 )
 def _add_zscore(adata, *, use, out, mask_obs):
@@ -207,7 +196,7 @@ def add_whitening(
 @implementation(
     add_whitening,
     name="numpy",
-    accepts={"adata": {"use": ("annchain:numpy", "annchain:scipy-csr", "annchain:scipy-csc")}},
+    accepts={"adata": {"use": ARRAY_FORMS_IN_MEMORY}},
     produces={"adata": {"out": "annchain:numpy"}},
 )
 def _add_whitening(adata, *, use, out, method, mask_obs, epsilon):

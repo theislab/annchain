@@ -7,7 +7,7 @@ import numpy as np
 from annchain import implementation, step
 from annchain.fields import Field
 
-from annchain_extra._fields import HANDLER, get, one
+from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, HANDLER, get, one
 
 
 @step(
@@ -31,8 +31,8 @@ def add_normalized(
 @implementation(
     add_normalized,
     name="scanpy",
-    accepts={"adata": {"use": ("annchain:numpy", "annchain:scipy-csr", "annchain:scipy-csc")}},
-    produces={"adata": {"out": ("annchain:numpy", "annchain:scipy-csr", "annchain:scipy-csc")}},
+    accepts={"adata": {"use": ARRAY_FORMS_IN_MEMORY}},
+    produces={"adata": {"out": ARRAY_FORMS_IN_MEMORY}},
 )
 def _add_normalized(adata, *, use, out, target_sum, log1p):
     import scanpy as sc

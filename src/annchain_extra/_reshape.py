@@ -11,7 +11,7 @@ import pandas as pd
 from annchain import implementation, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
-from annchain_extra._fields import in_memory, one
+from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, in_memory, one
 from annchain_extra._fields import mask as as_mask
 
 
@@ -134,15 +134,7 @@ def concat(parts: dict[str, ad.AnnData], *, label: str = "part", join: str = "in
     """
 
 
-IN_MEMORY_OR_LAZY = (
-    "annchain:numpy",
-    "annchain:scipy-csr",
-    "annchain:scipy-csc",
-    "annchain:dask-numpy",
-    "annchain:dask-scipy-csr",
-    "annchain:dask-scipy-csc",
-    "anndata:dataframe",
-)
+IN_MEMORY_OR_LAZY = (*ARRAY_FORMS_IN_MEMORY, *ARRAY_FORMS_LAZY, "anndata:dataframe")
 
 
 @implementation(

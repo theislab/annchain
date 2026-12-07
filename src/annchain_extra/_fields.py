@@ -31,6 +31,7 @@ READ_FORMS = {
     "csc_matrix": ("annchain:scipy-csc", "annchain:dask-scipy-csc", "anndata:csc-dataset"),
 }
 """Encoding -> its form read into memory, lazy and backed."""
+ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, _ = zip(*READ_FORMS.values(), strict=True)
 IN_MEMORY = {form: forms[0] for forms in READ_FORMS.values() for form in forms} | {
     "anndata:series": "anndata:series",
     "anndata:dataframe": "anndata:dataframe",
