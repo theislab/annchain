@@ -83,9 +83,11 @@ Implementation `anndata`.
 an obs column (whose categories also include `none`).
 
 - `out`: the obs column to write.
-- `group_by` (default `[]`): obs columns whose values (or combinations of values, `"a|b"`) are held out whole.
+- `group_by` (default `[]`): obs columns, such as `[[obs, drug]]`, whose values (or combinations of values, `"a|b"`)
+  are held out whole.
   Without it, rows are drawn at random.
-- `shared` (default none): `{column: value}`; rows matching every pair get `all`, usable by every split.
+- `shared` (default none): an obs mask, such as `[obs, is_control]`; rows where it is true get `all`, usable by every
+  split. Make it with `anndata:add_mask`.
 - `test`, `val` (default `[]`): the groups to hold out. When either is given, the fractions are not used.
 - `test_frac` (default `0.2`), `val_frac` (default `0.1`): fractions of groups (or rows) drawn at random.
 - `seed` (default `0`): the random seed.

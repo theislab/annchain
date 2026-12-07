@@ -6,13 +6,8 @@ from annchain_extra import add_mask, add_normalized, add_pca, add_split_labels, 
 
 
 def fitted(adata):
-    add_split_labels(
-        adata,
-        group_by=["drug"],
-        shared={"drug": "control"},
-        out=["obs", "split"],
-        seed=1,
-    )
+    add_mask(adata, use=["obs", "drug"], values=["control"], out=["obs", "is_control"])
+    add_split_labels(adata, group_by=[["obs", "drug"]], shared=["obs", "is_control"], out=["obs", "split"], seed=1)
     add_mask(adata, use=["obs", "split"], values=["train", "all"], out=["obs", "is_fit"])
     add_pca(
         adata,

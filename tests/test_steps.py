@@ -5,17 +5,12 @@ import pandas as pd
 import pytest
 from annchain import PlanError
 
-from annchain_extra import add_materialized, add_split_labels, materialize
+from annchain_extra import add_mask, add_materialized, add_split_labels, materialize
 
 
 def test_split_labels_hold_out_whole_groups(adata):
-    add_split_labels(
-        adata,
-        group_by=["drug"],
-        shared={"drug": "control"},
-        out=["obs", "split"],
-        seed=1,
-    )
+    add_mask(adata, use=["obs", "drug"], values=["control"], out=["obs", "is_control"])
+    add_split_labels(adata, group_by=[["obs", "drug"]], shared=["obs", "is_control"], out=["obs", "split"], seed=1)
     per_drug = adata.obs.groupby("drug", observed=True)["split"].agg(lambda s: set(s.astype(str)))
     assert all(len(labels) == 1 for labels in per_drug)
     assert per_drug["control"] == {"all"}
@@ -66,7 +61,12 @@ def test_split_fractions_round_to_the_nearest_group():
     [
         ({"test_frac": 0.7, "val_frac": 0.5}, "nothing to train on"),
         ({"test_frac": -0.1}, r"fractions are not negative: test_frac=-0.1, val_frac=0.1"),
-        ({"group_by": ["drug"], "test": ["d0", "d1"], "val": ["d1"]}, r"\['d1'\] are both test and val groups"),
+        (
+            {"group_by": [["obs", "drug"]], "test": ["d0", "d1"], "val": ["d1"]},
+            r"\['d1'\] are both test and val groups",
+        ),
+        ({"group_by": [["var", "shared"]]}, r"group_by names obs columns, got \[var, shared\]"),
+        ({"shared": ["obsm", "x"]}, r"shared is an obs mask, got \[obsm, x\]"),
     ],
 )
 def test_impossible_splits_are_refused(adata, params, message):
@@ -129,7 +129,7 @@ def test_whitening_regularizes_a_constant_column(adata, method):
 
 def test_named_groups_of_one_column_match_by_value(adata):
     adata.obs["donor"] = np.repeat(np.arange(11), 20)
-    add_split_labels(adata, group_by=["donor"], test=[1], val=[2.0], out=["obs", "split"])
+    add_split_labels(adata, group_by=[["obs", "donor"]], test=[1], val=[2.0], out=["obs", "split"])
     assert adata.obs.groupby("split", observed=True)["donor"].unique().map(list).to_dict() == {
         "train": [0, *range(3, 11)],
         "val": [2],
@@ -137,7 +137,10 @@ def test_named_groups_of_one_column_match_by_value(adata):
     }
 
 
-def test_shared_rows_match_by_value(adata):
+def test_shared_rows_are_a_boolean_mask(adata):
     adata.obs["dose"] = np.repeat(np.arange(11), 20)
-    add_split_labels(adata, group_by=["drug"], shared={"dose": 0.0}, out=["obs", "split"])
+    with pytest.raises(TypeError, match=r"\[obs, dose\] is a mask, so boolean"):
+        add_split_labels(adata, group_by=[["obs", "drug"]], shared=["obs", "dose"], out=["obs", "split"])
+    adata.obs["first"] = adata.obs["dose"] == 0
+    add_split_labels(adata, group_by=[["obs", "drug"]], shared=["obs", "first"], out=["obs", "split"])
     assert (adata.obs["split"] == "all").to_numpy().nonzero()[0].tolist() == list(range(20))

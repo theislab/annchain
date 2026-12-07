@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection
 from typing import Any
 
 import anndata as ad
@@ -8,8 +8,9 @@ import numpy as np
 import pandas as pd
 from annchain import implementation, step
 from annchain.fields import Field
+from annchain.fields.utils import format_field
 
-from annchain_extra._fields import HANDLER, get, one
+from annchain_extra._fields import HANDLER, get, mask, one
 
 LABELS = ["train", "val", "test", "all", "none"]
 
@@ -32,8 +33,10 @@ def _check_split(p) -> None:
     one(p, "out")
     if p["out"][0] != "obs":
         raise ValueError(f"out is an obs field, got {list(p['out'])}")
-    if isinstance(p["group_by"], str):
-        raise TypeError(f"group_by is a list of obs columns, e.g. [{p['group_by']}]")
+    if outside := [format_field(f) for f in p["group_by"] if len(f) != 2 or f[0] != "obs"]:
+        raise ValueError(f"group_by names obs columns, got {', '.join(outside)}")
+    if p["shared"] is not None and (len(p["shared"]) != 2 or p["shared"][0] != "obs"):
+        raise ValueError(f"shared is an obs mask, got {format_field(p['shared'])}")
     if (len(p["test"]) > 0 or len(p["val"]) > 0) and len(p["group_by"]) == 0:
         raise ValueError("test and val name groups; give group_by")
     if len(both := sorted(set(p["test"]) & set(p["val"]), key=str)) > 0:
@@ -47,7 +50,7 @@ def _check_split(p) -> None:
 @step(
     "anndata:add_split_labels",
     default="numpy",
-    reads={"adata": [lambda p: [["obs", c] for c in (*p["group_by"], *(p["shared"] or {}))]]},
+    reads={"adata": ["group_by", "shared"]},
     writes={"adata": ["out"]},
     check=_check_split,
 )
@@ -55,8 +58,8 @@ def add_split_labels(
     adata: ad.AnnData,
     *,
     out: Field,
-    group_by: Collection[str] = (),
-    shared: Mapping[str, Any] | None = None,
+    group_by: list[Field] = [],  # noqa: B006
+    shared: Field | None = None,
     test: Collection[str] = (),
     val: Collection[str] = (),
     test_frac: float = 0.2,
@@ -65,19 +68,18 @@ def add_split_labels(
 ) -> None:
     """``train`` / ``val`` / ``test`` per row into an obs column; nothing is cut.
 
-    With ``group_by``, whole groups (values of one column, or combinations of several, written ``"a|b"``) are held
-    out: the named ``test`` / ``val`` groups, or fractions of this store's groups. Without it, random rows. Rows
-    matching every ``shared`` ``{column: value}`` get ``all``: usable by every split, e.g. controls.
+    With ``group_by``, obs columns, whole groups (values of one column, or combinations of several, written ``"a|b"``)
+    are held out: the named ``test`` / ``val`` groups, or fractions of this store's groups. Without it, random rows.
+    Rows where the obs mask ``shared`` is true get ``all``: usable by every split, e.g. controls (make the mask with
+    ``anndata:add_mask``).
     """
 
 
 @implementation(add_split_labels, name="numpy", accepts={}, produces={})
 def _add_split_labels(adata, *, out, group_by, shared, test, val, test_frac, val_frac, seed):
-    is_shared = np.full(adata.n_obs, shared is not None and len(shared) > 0)
-    for col, value in (shared or {}).items():
-        is_shared &= (adata.obs[col] == value).to_numpy(dtype=bool, na_value=False)
+    is_shared = np.zeros(adata.n_obs, dtype=bool) if shared is None else mask(adata, shared)
     if len(group_by) > 0:
-        cols = adata.obs[list(group_by)]
+        cols = adata.obs[[f[1] for f in group_by]]
         name = cols.iloc[:, 0].astype(object) if len(group_by) == 1 else cols.astype(str).agg("|".join, axis=1)
         table = assign(
             set(name[~is_shared]),
