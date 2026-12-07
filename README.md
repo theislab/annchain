@@ -2,8 +2,8 @@
 
 AnnData for [annchain](https://github.com/theislab/annchain): the `anndata:anndata` type and the steps below, registered
 through the `annchain.types` and `annchain.steps` entry points. A field of an AnnData is named by a JSON list:
-`[obsm, pca]`, `[obs, drug]` for a column, `[layers, null]` for X. Load and write rules (bases, stores, lazy and backed
-fields): annchain's [AnnData page](https://annchain.readthedocs.io/en/latest/anndata.html).
+`[obsm, pca]`, `[obs, drug]` for a column, `[layers, null]` for X; see [fields](#fields) and
+[bases and stores](#bases-and-stores).
 
 ```bash
 pip install git+https://github.com/theislab/annchain.git "annchain-extra[scanpy] @ git+https://github.com/theislab/annchain-extra.git"
@@ -24,6 +24,49 @@ A later plan reads `[cells.zarr, pca.zarr]` as one AnnData.
 
 Each implementation is named after the library it calls. Another package can add one under its own prefix, for
 example `implementation(add_pca, name="rapids:gpu", ...)`, and a plan selects it with `impl:`.
+
+## Fields
+
+- A field is a JSON list `[slot, key]`: `slot` one of `obs`, `var`, `obsm`, `varm`, `obsp`, `varp`, `layers`, `uns`,
+  and `key` a non-empty string, or `null` with `layers` only, meaning X. `[slot]` is every field of that slot, and `[]`
+  the whole AnnData. A field is a list (a tuple in Python too); a string such as `"obsm.pca"` or an `anndata.acc`
+  reference is refused.
+- `anndata:list` and `anndata:dict` are lists and dicts of AnnData; a field such as `[obsm, pca]` on one is that field
+  of every member.
+- An **array element** is X, a layer, or an `obsm`, `varm`, `obsp` or `varp` entry: numpy, scipy sparse, dask, zarr
+  or a sparse dataset. Every other element (`obs` and `var` columns, `uns` entries, DataFrames under `obsm`) is a
+  **metadata element**.
+- A mask is an `obs` or `var` field of numpy dtype `bool`. A step taking one refuses anything else, pandas' nullable
+  `boolean` included; the planner does not check it.
+- The forms `anndata:csr-dataset` and `anndata:csc-dataset` are anndata's backed sparse datasets, and
+  `anndata:series` and `anndata:dataframe` pandas columns and frames.
+
+## Bases and stores
+
+A **store** is one written by `anndata:write`; any other AnnData file, zarr or `.h5ad`, is a **base**. A written store
+holds the obs and var names, so it can also be read as a base.
+
+- `anndata:load` reads a base and the stores written for it, `[base, *stores]`, as one AnnData. Its `source` is an
+  `AnnDataPaths`, which plain paths become: its handler lists each field's store and encoding from metadata, without
+  reading obs or var names, and refuses a store of another shape than its base or a field in two stores.
+- Each field is read into memory, or `lazy` (a dask array from `anndata.experimental.read_elem_lazy`), or `backed`
+  (left on disk: a zarr array or a sparse dataset). The form follows from the field's encoding, so the planner checks
+  it against each reader before anything runs:
+
+  | encoding   | in memory            | `lazy`                    | `backed`              |
+  | ---------- | -------------------- | ------------------------- | --------------------- |
+  | array      | `annchain:numpy`     | `annchain:dask-numpy`     | `annchain:zarr-array` |
+  | csr_matrix | `annchain:scipy-csr` | `annchain:dask-scipy-csr` | `anndata:csr-dataset` |
+  | csc_matrix | `annchain:scipy-csc` | `annchain:dask-scipy-csc` | `anndata:csc-dataset` |
+
+  `obs` and `var` columns are `anndata:series`.
+- Only arrays in zarr files can be lazy or backed: not `obs`, `var` or `uns` fields, and nothing of an `.h5ad` file.
+  A field in both `lazy` and `backed`, or in either but not in `fields`, is refused.
+- `anndata:write` writes the fields it reads, with the obs and var names, to a new zarr store. Its attrs record a hash
+  of the obs and var names (`annchain: {base: ...}`), so a load combines it only with the base it was written for.
+  A field may be in only one of a base's stores.
+- `anndata:select` and `anndata:sort` make their output in memory: a backed or lazy field is read into memory, and the
+  planner knows its form.
 
 ## Steps
 
