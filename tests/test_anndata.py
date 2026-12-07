@@ -192,7 +192,7 @@ def test_a_store_combines_only_with_its_base(base, tmp_path, make):
         Plan({"cells": InputPaths([other_base, store])}, [load()]).check()
 
 
-def test_shapes_are_checked_when_planning_and_names_only_when_asked(base, tmp_path, make, monkeypatch):
+def test_stores_are_checked_by_shape_only(base, tmp_path, make, monkeypatch):
     from annchain_extra import _io
 
     store = tmp_path / "picked.zarr"
@@ -206,8 +206,8 @@ def test_shapes_are_checked_when_planning_and_names_only_when_asked(base, tmp_pa
         m.setattr(_io, "_names", lambda g, df: pytest.fail("the planner read names"))
         Plan(both, [load(fields=[["obs", "picked"]])]).check()
     assert Plan(both, [load(fields=[["obs", "picked"]])]).run()["adata"].n_obs == 220  # same shape: not refused
-    with pytest.raises(ValueError, match=r"picked.zarr has other obs or var names than its base .*reversed.zarr"):
-        Plan(both, [load(fields=[["obs", "picked"]], check_names=True)]).run()
+    with pytest.raises(PlanError, match=r"takes no parameter \['check_names'\]"):
+        Plan(both, [load(fields=[["obs", "picked"]], check_names=True)]).check()
 
 
 def test_a_chain_reads_what_an_earlier_plan_writes(base, tmp_path):

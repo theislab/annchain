@@ -121,7 +121,7 @@ class _Stores:
 
     @functools.cached_property
     def names(self) -> dict[str, pd.Index]:
-        """The obs and var names: read only by the load itself, not to check a plan."""
+        """The base's obs and var names, which the loaded AnnData takes."""
         with _open(self.base) as g:
             return {df: _names(g, df) for df in ("obs", "var")}
 
@@ -209,25 +209,18 @@ def load(
     fields: list[Field] = [ALL_FIELDS],  # noqa: B006
     lazy: list[Field] = [],  # noqa: B006
     backed: list[Field] = [],  # noqa: B006
-    check_names: bool = False,
 ):
     """``fields`` of a base and its stores (``source``: ``[base, *stores]``) as one AnnData.
 
     Each field is read into memory, or ``lazy`` as a dask array, or ``backed``: left on disk as a zarr array or a
     sparse dataset. Lazy and backed fields are arrays of zarr stores (not of an ``.h5ad`` file). Checking a plan
-    compares each store's shape with the base's, from metadata. With ``check_names`` the load also checks that each
-    store was written for the base's obs and var names, so the same cells reordered are refused too.
+    compares each store's shape with the base's, from metadata; the names are not compared.
     """
 
 
 @implementation(load, name="anndata", accepts={}, produces=_read_forms)
-def _load(source, *, fields, lazy, backed, check_names):
+def _load(source, *, fields, lazy, backed):
     stores = _Stores(source)
-    if check_names:
-        for s in stores.stores:  # stores are zarr; each holds the names it was written with
-            g = zarr.open_group(s, mode="r")
-            if any(not _names(g, df).equals(stores.names[df]) for df in ("obs", "var")):
-                raise ValueError(f"{s} has other obs or var names than its base {stores.base}")
     values: dict[Field, Any] = {}
     by_path: dict[Path, list[Field]] = {}
     for f, (path, _) in stores.selected(fields).items():

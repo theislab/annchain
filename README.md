@@ -80,9 +80,9 @@ default is required. `annchain decl STEP --set KEY=VALUE ...` shows what a step 
 - `fields` (default `[[]]`, every field): the fields to read.
 - `lazy` (default `[]`): fields read as dask arrays.
 - `backed` (default `[]`): fields left on disk, as a zarr array or an AnnData sparse dataset.
-- `check_names` (default `false`): refuse a store whose obs or var names are not its base's, such as the same cells
-  in another order; this reads every store's names. Without it, only shapes are checked, from metadata, when the plan
-  is checked.
+
+A store is checked against its base by shape only, from metadata, when the plan is checked; a store of the same cells
+in another order is not detected.
 
 Only arrays in zarr stores can be lazy or backed.
 
