@@ -17,12 +17,11 @@ dependencies = [
   "h5py",
   "numpy",
   "pandas",
-  "scanpy>=1.11",
-  "scikit-learn>=1.9.1",
   "scipy",
   "zarr>=3.1.4",
   "zarrs",
 ]
+optional-dependencies.scanpy = [ "scanpy>=1.11", "scikit-learn>=1.9.1" ] # add_normalized, add_pca, add_zscore
 entry-points."annchain.steps"."anndata:add_mask" = "annchain_extra"
 entry-points."annchain.steps"."anndata:add_materialized" = "annchain_extra"
 entry-points."annchain.steps"."anndata:add_normalized" = "annchain_extra"
@@ -43,6 +42,7 @@ test = [ "pytest" ]
 
 [tool.hatch]
 envs.hatch-test.dependency-groups = [ "test" ]
+envs.hatch-test.features = [ "scanpy" ]
 # ponytail: annchain from its branch until the APIs these steps use are released
 envs.hatch-test.extra-dependencies = [ "annchain @ git+https://github.com/theislab/annchain.git@codex/typed-steps-and-artifacts" ]
 
