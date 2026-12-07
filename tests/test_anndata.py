@@ -176,8 +176,27 @@ def test_a_store_combines_only_with_its_base(base, tmp_path, make):
     ).run()
     other = make()[:10].copy()
     other.write_zarr(other_base := tmp_path / "other.zarr")
-    with pytest.raises(PlanError, match="was not written for"):
+    with pytest.raises(PlanError, match=r"picked.zarr has 220 obs and 6 var; its base .*other.zarr has 10 and 6"):
         Plan({"cells": InputPaths([other_base, store])}, [load()]).check()
+
+
+def test_the_planner_checks_shapes_and_the_load_checks_names(base, tmp_path, make, monkeypatch):
+    from annchain_extra import _io
+
+    store = tmp_path / "picked.zarr"
+    Plan(
+        {"cells": InputPaths(base)},
+        [load(fields=[["obs", "drug"]]), mask(), write(store, [["obs", "picked"]])],
+    ).run()
+    make()[::-1].copy().write_zarr(reversed_base := tmp_path / "reversed.zarr")
+    plan = Plan({"cells": InputPaths([reversed_base, store])}, [load(fields=[["obs", "picked"]])])
+    with monkeypatch.context() as m:
+        m.setattr(_io, "_names", lambda g, df: pytest.fail("the planner read names"))
+        plan.check()
+    with pytest.raises(ValueError, match=r"picked.zarr was not written for .*reversed.zarr"):
+        plan.run()
+    unchecked = [load(fields=[["obs", "picked"]], check_names=False)]
+    assert Plan({"cells": InputPaths([reversed_base, store])}, unchecked).run()["adata"].n_obs == 220
 
 
 def test_a_chain_reads_what_an_earlier_plan_writes(base, tmp_path):
@@ -370,19 +389,6 @@ import anndata as ad, numpy as np, annchain_extra
 annchain_extra.write(ad.AnnData(np.ones((2, 2))), target={str(tmp_path / "a.zarr")!r})
 """
     subprocess.run([sys.executable, "-c", code], check=True)
-
-
-def test_the_base_names_are_hashed_only_for_its_stores_and_once(base, tmp_path, monkeypatch):
-    from annchain_extra import _io
-
-    Plan({"cells": InputPaths(base)}, [load(fields=[["obs", "drug"]]), write(store := tmp_path / "s.zarr", [])]).run()
-    calls = []
-    monkeypatch.setattr(_io, "base_hash", lambda *names: calls.append(1) or base_hash(*names))
-    Plan({"cells": InputPaths(base)}, [load(fields=[["obs", "drug"]])]).run()
-    assert calls == []  # a base alone is checked against no store
-    for _ in range(2):
-        Plan({"cells": InputPaths([base, store])}, [load(fields=[["obs", "drug"]])]).run()
-    assert calls == [1]
 
 
 def test_the_base_hash_is_unchanged():

@@ -81,27 +81,32 @@ def base_hash(obs_names: pd.Index, var_names: pd.Index, chunk: int = 1_000_000) 
     return h.hexdigest()[:16]
 
 
-# ponytail: keyed on the base's mtime; a zarr base whose names are rewritten in place keeps its folder's mtime
-@functools.lru_cache(maxsize=8)
-def _hash_of(base: Path, mtime_ns: int) -> str:
-    """A base's hash, once per process: the planner and the load both check its stores."""
-    with _open(base) as g:
-        return base_hash(_names(g, "obs"), _names(g, "var"))
+def _length(elem: Any) -> int:
+    """An index's length from its metadata: an array, or a nullable or categorical array's values or codes."""
+    return elem.shape[0] if hasattr(elem, "shape") else _length(elem["codes" if "codes" in elem else "values"])
+
+
+def _shape(g: Any) -> tuple[int, int]:
+    """The numbers of obs and var."""
+    return _length(g["obs"][str(g["obs"].attrs["_index"])]), _length(g["var"][str(g["var"].attrs["_index"])])
 
 
 class _Stores:
     """A base and its stores: each field's store and encoding, from metadata."""
 
     def __init__(self, source: InputPaths) -> None:
-        self.base, *stores = source.paths
+        self.base, *self.stores = source.paths
         with _open(self.base) as g:
             self.has_raw = "raw" in g and g["raw"].attrs.get("encoding-type") != "null"
             self.where = {f: (self.base, e.attrs.get("encoding-type")) for f, e in _elements(g).items()}
-        for s in stores:
+            shape = _shape(g)
+        for s in self.stores:
             g = zarr.open_group(s, mode="r")
-            meta: Any = g.attrs.get(ATTR, {})
-            if meta.get("base") != _hash_of(self.base, self.base.stat().st_mtime_ns):
-                raise ValueError(f"{s} was not written for {self.base} (its obs or var names differ)")
+            if _shape(g) != shape:
+                raise ValueError(
+                    f"{s} has {_shape(g)[0]} obs and {_shape(g)[1]} var; its base {self.base} has {shape[0]} and "
+                    f"{shape[1]}"
+                )
             for f, e in _elements(g).items():
                 if f in self.where:
                     raise ValueError(f"{format_field(f)} is in both {self.where[f][0]} and {s}")
@@ -113,6 +118,16 @@ class _Stores:
         with _open(self.base) as g:
             return {df: _names(g, df) for df in ("obs", "var")}
 
+    def check_names(self) -> None:
+        """Refuse a store written for other obs or var names than the base's, such as the same cells reordered."""
+        if len(self.stores) == 0:
+            return
+        hash_ = base_hash(self.names["obs"], self.names["var"])
+        for s in self.stores:
+            meta: Any = zarr.open_group(s, mode="r").attrs.get(ATTR, {})
+            if meta.get("base") != hash_:
+                raise ValueError(f"{s} was not written for {self.base} (its obs or var names differ)")
+
     def selected(self, fields: tuple[Field, ...]) -> dict[Field, tuple[Path, str | None]]:
         if ALL_FIELDS in fields and self.has_raw:
             raise ValueError(RAW_ERROR)
@@ -123,7 +138,7 @@ def _mode(f: Field, lazy: tuple[Field, ...], backed: tuple[Field, ...]) -> str |
     return "lazy" if field_is_under_any(f, lazy) else "backed" if field_is_under_any(f, backed) else None
 
 
-def _forms(source: InputPaths, *, fields, lazy, backed) -> dict[Field, tuple[str, ...]]:
+def _forms(source: InputPaths, *, fields, lazy, backed, check_names) -> dict[Field, tuple[str, ...]]:
     """The loaded fields' forms, from the stores' encodings (a column is a Series); lazy or backed is an array in zarr."""
     out: dict[Field, tuple[str, ...]] = {}
     for f, (path, encoding) in _Stores(source).selected(fields).items():
@@ -164,17 +179,22 @@ def load(
     fields: list[Field] = [ALL_FIELDS],  # noqa: B006
     lazy: list[Field] = [],  # noqa: B006
     backed: list[Field] = [],  # noqa: B006
+    check_names: bool = True,
 ):
     """``fields`` of a base and its stores (``source``: ``[base, *stores]``) as one AnnData.
 
     Each field is read into memory, or ``lazy`` as a dask array, or ``backed``: left on disk as a zarr array or a
-    sparse dataset. Lazy and backed fields are arrays of zarr stores (not of an ``.h5ad`` file).
+    sparse dataset. Lazy and backed fields are arrays of zarr stores (not of an ``.h5ad`` file). Checking a plan
+    compares each store's shape with the base's; with ``check_names`` the load also checks that each store was
+    written for the base's obs and var names, which it reads anyway, so reordered cells are refused too.
     """
 
 
 @implementation(load, name="anndata", accepts={}, produces={})
-def _load(source, *, fields, lazy, backed):
+def _load(source, *, fields, lazy, backed, check_names):
     stores = _Stores(source)
+    if check_names:
+        stores.check_names()
     values: dict[Field, Any] = {}
     by_path: dict[Path, list[Field]] = {}
     for f, (path, _) in stores.selected(fields).items():
