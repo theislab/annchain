@@ -52,7 +52,7 @@ def _check_split(p) -> None:
     default="numpy",
     reads={"adata": ["group_by", "shared"]},
     writes={"adata": ["out"]},
-    check=_check_split,
+    validate_params=_check_split,
 )
 def add_split_labels(
     adata: ad.AnnData,
@@ -116,7 +116,7 @@ def _check_mask(p) -> None:
     default="numpy",
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
-    check=_check_mask,
+    validate_params=_check_mask,
 )
 def add_mask(adata: ad.AnnData, *, use: Field, values: Collection, out: Field):
     """A boolean obs or var field: where ``use`` (a column of the same axis) is one of ``values``."""

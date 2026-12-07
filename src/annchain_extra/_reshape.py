@@ -32,7 +32,7 @@ def _check_select(p) -> None:
     default="anndata",
     reads={"adata": [ALL_FIELDS, "mask"]},
     outputs={"selected": same_fields_as("adata")},
-    check=_check_select,
+    validate_params=_check_select,
 )
 def select(
     adata: ad.AnnData,
@@ -95,7 +95,7 @@ def _check_sort(p) -> None:
     default="pandas",
     reads={"adata": [ALL_FIELDS, "by"]},
     outputs={"sorted": same_fields_as("adata")},
-    check=_check_sort,
+    validate_params=_check_sort,
 )
 def sort(adata: ad.AnnData, *, by: list[Field]):
     """Stably order cells by obs columns, or features by var columns, keeping ties in input order; in memory."""
@@ -119,7 +119,7 @@ def _check_concat(p) -> None:
     default="anndata",
     reads={"parts": [ALL_FIELDS]},
     outputs={"adata": (ad.AnnData, [ALL_FIELDS])},
-    check=_check_concat,
+    validate_params=_check_concat,
 )
 def concat(parts: dict[str, ad.AnnData], *, label: str = "part", join: str = "inner", index_unique: str | None = None):
     """The members stacked along obs, ``obs[label]`` naming each row's member.

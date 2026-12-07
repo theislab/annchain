@@ -15,7 +15,7 @@ from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, HANDLER, get, one
     default="scanpy",
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
-    check=lambda p: one(p, "use", "out"),
+    validate_params=lambda p: one(p, "use", "out"),
 )
 def add_normalized(
     adata: ad.AnnData,

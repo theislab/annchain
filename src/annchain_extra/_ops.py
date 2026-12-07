@@ -42,7 +42,7 @@ def _check_materialized(p) -> None:
     default="anndata",
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
-    check=_check_materialized,
+    validate_params=_check_materialized,
 )
 def add_materialized(adata: ad.AnnData, *, use: Field, out: Field, form: str):
     """``use`` read into memory as ``out``, in ``form``: the same layout and dtype."""
