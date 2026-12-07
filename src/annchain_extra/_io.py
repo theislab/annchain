@@ -195,7 +195,7 @@ def _check_load(p) -> None:
 @step(
     "anndata:load",
     default="anndata",
-    reads={"source": ["fields", "lazy", "backed"]},  # lazy and backed are parsed as fields too
+    reads={"source": ["fields"]},
     outputs={"adata": (ad.AnnData, same_fields_as("source"))},
     validate_params=_check_load,
 )
