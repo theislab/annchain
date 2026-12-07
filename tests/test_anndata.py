@@ -408,3 +408,10 @@ def test_a_written_store_holds_only_what_anndata_writes(adata, tmp_path):
     write_step(adata, target=(store := tmp_path / "s.zarr"), fields=[("layers", None)])
     adata.write_zarr(plain := tmp_path / "plain.zarr")
     assert dict(zarr.open_group(store, mode="r").attrs) == dict(zarr.open_group(plain, mode="r").attrs)
+
+
+def test_a_string_column_is_written_as_it_is(adata, tmp_path):
+    from annchain_extra import write as write_step
+
+    write_step(adata, target=(store := tmp_path / "s.zarr"), fields=[["obs", "drug"]])
+    assert ad.read_zarr(store).obs["drug"].tolist() == adata.obs["drug"].tolist()
