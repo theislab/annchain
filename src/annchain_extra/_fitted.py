@@ -13,7 +13,7 @@ from annchain import implementation, step
 from annchain.fields import Field
 from fast_array_utils import types as fau
 
-from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, HANDLER, get, mask, one
+from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, HANDLER, check_out_fits_use, get, mask, one
 
 # ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit
 
@@ -32,6 +32,11 @@ def _check_fit(p) -> None:
     for name, axis in (("mask_obs", "obs"), ("mask_var", "var")):
         if p.get(name) is not None and p[name][0] != axis:
             raise ValueError(f"{name} is a {axis} field, got {list(p[name])}")
+
+
+def _check_fit_in_shape(p) -> None:
+    _check_fit(p)
+    check_out_fits_use(p, "use", "out")
 
 
 def _check_pca(p) -> None:
@@ -139,7 +144,7 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs):
     default="sklearn",
     reads={"adata": ["use", "mask_obs"]},
     writes={"adata": ["out", ["uns", "{out[1]}"]]},
-    validate_params=_check_fit,
+    validate_params=_check_fit_in_shape,
 )
 def add_zscore(adata: ad.AnnData, *, use: Field, out: Field, mask_obs: Field | None = None):
     """``(x - mean) / std`` per column, fitted on the ``mask_obs`` rows.
@@ -165,7 +170,7 @@ def _add_zscore(adata, *, use, out, mask_obs):
 
 
 def _check_whitening(p) -> None:
-    _check_fit(p)
+    _check_fit_in_shape(p)
     if p["method"] not in ("zca", "pca", "cholesky"):
         raise ValueError(f"method is zca, pca or cholesky, not {p['method']!r}")
 

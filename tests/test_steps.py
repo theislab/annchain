@@ -90,6 +90,14 @@ def test_a_materialized_copy_in_memory_is_writeable(adata):
         ("anndata:add_zscore", {"use": ("layers", None), "out": ["varm", "z"]}, r"out is a layers or obsm field"),
         ("anndata:add_whitening", {"use": ("layers", None), "out": ["obsp", "w"]}, r"out is a layers or obsm field"),
         ("anndata:add_split_labels", {"out": ["var", "s"]}, r"out is an obs field"),
+        ("anndata:add_normalized", {"use": ("layers", None), "out": ["obs", "n"]}, r"out in obs needs use in obs"),
+        ("anndata:add_zscore", {"use": ["obsm", "p"], "out": ["layers", "z"]}, r"out in layers needs use in layers"),
+        ("anndata:add_whitening", {"use": ["obsm", "p"], "out": ["layers", "w"]}, r"out in layers needs use in layers"),
+        (
+            "anndata:add_materialized",
+            {"use": ["obsm", "p"], "out": ["layers", "m"], "form": "annchain:numpy"},
+            r"out in layers needs use in layers",
+        ),
     ],
 )
 def test_a_parameter_naming_one_field_is_checked(adata, step, params, message):

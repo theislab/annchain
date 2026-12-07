@@ -7,7 +7,12 @@ import numpy as np
 from annchain import implementation, step
 from annchain.fields import Field
 
-from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, HANDLER, get, one
+from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, HANDLER, check_out_fits_use, get, one
+
+
+def _check_normalized(p) -> None:
+    one(p, "use", "out")
+    check_out_fits_use(p, "use", "out")
 
 
 @step(
@@ -15,7 +20,7 @@ from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, HANDLER, get, one
     default="scanpy",
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
-    validate_params=lambda p: one(p, "use", "out"),
+    validate_params=_check_normalized,
 )
 def add_normalized(
     adata: ad.AnnData,

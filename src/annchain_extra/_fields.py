@@ -64,6 +64,16 @@ def one(p: dict[str, Any], *names: str) -> None:
             raise ValueError(f"{n} is one field, [slot, key]; got {list(p[n])}")
 
 
+FITS = {"obsm": ("layers", "obsm", "obsp"), "varm": ("varm", "varp")}
+"""Slot -> the slots whose fields fit it: an obsm field has a row per cell and any columns; any other slot, its own."""
+
+
+def check_out_fits_use(p: dict[str, Any], use: str, out: str) -> None:
+    """Raise unless a result of the shape of ``use`` fits where ``out`` is."""
+    if p[use][0] not in (fits := FITS.get(p[out][0], (p[out][0],))):
+        raise ValueError(f"{out} in {p[out][0]} needs {use} in {' or '.join(fits)}, so it fits; got {list(p[use])}")
+
+
 def mask(adata: ad.AnnData, f: Field) -> np.ndarray:
     """A boolean field as a numpy array; anything else is refused rather than cast."""
     values = np.asarray(get(adata, f))
