@@ -126,7 +126,7 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs):
     else:
         projection = project(x)
     loadings = np.zeros((cols.size, len(components)))
-    loadings[cols] = components.T
+    loadings[cols] = ct
     full_mean = np.zeros(cols.size)
     full_mean[cols] = mean
     HANDLER.put(adata, out, projection.astype(np.float32))
@@ -201,8 +201,9 @@ def add_whitening(
 )
 def _add_whitening(adata, *, use, out, method, mask_obs, epsilon):
     x, rows = _dense(adata, use), _rows(adata, mask_obs)
-    mean = x[rows].mean(0)
-    cov = np.cov(x[rows], rowvar=False) + epsilon * np.eye(x.shape[1])
+    fit = x[rows]
+    mean = fit.mean(0)
+    cov = np.cov(fit, rowvar=False) + epsilon * np.eye(x.shape[1])
     if method in ("zca", "pca"):
         vals, vecs = np.linalg.eigh(cov)
         w = vecs / np.sqrt(vals)
