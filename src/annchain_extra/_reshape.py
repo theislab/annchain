@@ -86,36 +86,30 @@ def _select(adata, *, axis, names, mask: Field | None, rename):
     return out
 
 
-def _keys(by) -> list[str]:
-    return [by] if isinstance(by, str) else list(by)
-
-
 def _check_sort(p) -> None:
-    _check_axis(p["axis"])
     by = p["by"]
-    if (
-        not isinstance(by, str | list | tuple)
-        or len(_keys(by)) == 0
-        or not all(isinstance(k, str) and k for k in _keys(by))
-    ):
-        raise ValueError("by must be a column name or a nonempty list of column names")
+    if len(by) == 0 or any(len(f) != 2 for f in by):
+        raise ValueError("by names columns, such as [[obs, batch]]")
+    if len({f[0] for f in by}) != 1 or by[0][0] not in ("obs", "var"):
+        raise ValueError(f"by names columns of one axis, obs or var; got {[list(f) for f in by]}")
 
 
 @step(
     "anndata:sort",
     default="pandas",
-    reads={"adata": [ALL_FIELDS, lambda p: [(p["axis"], k) for k in _keys(p["by"])]]},
+    reads={"adata": [ALL_FIELDS, "by"]},
     outputs={"sorted": same_fields_as("adata")},
     check=_check_sort,
 )
-def sort(adata: ad.AnnData, *, by: str | Sequence[str], axis: str = "obs"):
-    """Stably order cells or features by metadata columns, preserving ties in source order; the result is in memory."""
+def sort(adata: ad.AnnData, *, by: list[Field]):
+    """Stably order cells by obs columns, or features by var columns, keeping ties in input order; in memory."""
 
 
 @implementation(sort, name="pandas", accepts={}, produces={})
-def _sort(adata, *, by, axis):
+def _sort(adata, *, by):
+    axis = by[0][0]
     frame = getattr(adata, axis).reset_index(drop=True)
-    order = frame.sort_values(_keys(by), kind="stable").index.to_numpy()
+    order = frame.sort_values([f[1] for f in by], kind="stable").index.to_numpy()
     return _select_axis(adata, axis, order)
 
 

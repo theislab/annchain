@@ -299,9 +299,15 @@ def test_a_collection_reads_a_field_of_every_member(make):
 def test_sort_is_stable_and_checks_its_columns():
     adata = ad.AnnData(obs={"g": [2, 1, 2, 1]}, var={"v": [0]}, X=np.arange(4.0)[:, None])
     adata.obs_names = ["a", "b", "c", "d"]
-    assert list(sort(adata, by="g").obs_names) == ["b", "d", "a", "c"]
-    with pytest.raises(PlanError, match="by must be a column name"):
-        sort(adata, by=[])
+    assert list(sort(adata, by=[["obs", "g"]]).obs_names) == ["b", "d", "a", "c"]
+    for by, message in (
+        ([], r"by names columns, such as \[\[obs, batch\]\]"),
+        ([["obs"]], r"by names columns, such as \[\[obs, batch\]\]"),
+        ([["obs", "g"], ["var", "v"]], "by names columns of one axis, obs or var"),
+        ([["obsm", "g"]], "by names columns of one axis, obs or var"),
+    ):
+        with pytest.raises(PlanError, match=message):
+            sort(adata, by=by)
 
 
 def test_a_selection_mask_names_one_field():

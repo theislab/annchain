@@ -58,8 +58,8 @@ Only arrays in zarr stores can be lazy or backed.
 
 `anndata:sort`: input `adata`; new output `sorted`, in memory. Implementation `pandas`.
 
-- `by`: a column name or a list of them; ties keep their input order.
-- `axis` (default `obs`): sort rows by obs columns, or columns by var columns.
+- `by`: columns of one axis, such as `[[obs, batch], [obs, time]]`: obs columns order the cells, var columns the
+  features. Ties keep their input order.
 
 `anndata:concat`: input `parts`, a dict of AnnData; new output `adata`. Implementation `anndata`.
 
