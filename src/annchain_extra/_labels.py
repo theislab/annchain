@@ -46,6 +46,7 @@ def _check_split(p) -> None:
 
 @step(
     "anndata:add_split_labels",
+    default="numpy",
     reads={"adata": [lambda p: [["obs", c] for c in (*p["group_by"], *(p["shared"] or {}))]]},
     writes={"adata": ["out"]},
     check=_check_split,
@@ -110,6 +111,7 @@ def _check_mask(p) -> None:
 
 @step(
     "anndata:add_mask",
+    default="numpy",
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
     check=_check_mask,

@@ -135,6 +135,7 @@ def _check_load(p) -> None:
 
 @step(
     "anndata:load",
+    default="anndata",
     outputs={"adata": (ad.AnnData, ["fields", "lazy", "backed"])},  # listed, lazy and backed are parsed as fields
     check=_check_load,
     stored=_forms,
@@ -190,7 +191,7 @@ def _check_write(p) -> None:
         raise ValueError(f"anndata:write writes a zarr store, not {Path(p['target']).suffix}: {p['target']}")
 
 
-@step("anndata:write", reads={"adata": ["fields"]}, check=_check_write)
+@step("anndata:write", default="anndata", reads={"adata": ["fields"]}, check=_check_write)
 def write(adata: ad.AnnData, *, target: OutputPath, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """``fields`` of ``adata``, with its obs and var names, as a zarr store: a later load takes it after its base."""
 

@@ -11,6 +11,7 @@ from fast_array_utils import types as fau
 
 @step(
     "anndata:materialize",
+    default="anndata",
     reads={"adata": [ALL_FIELDS]},
     outputs={"materialized": same_fields_as("adata")},
 )
@@ -37,6 +38,7 @@ def _check_materialized(p) -> None:
 
 @step(
     "anndata:add_materialized",
+    default="anndata",
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
     check=_check_materialized,

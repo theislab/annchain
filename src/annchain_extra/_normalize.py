@@ -12,6 +12,7 @@ from annchain_extra._fields import HANDLER, get, one
 
 @step(
     "anndata:add_normalized",
+    default="scanpy",
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
     check=lambda p: one(p, "use", "out"),

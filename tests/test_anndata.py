@@ -24,7 +24,7 @@ def write(target, fields, obj="adata"):
     }
 
 
-@step("tests:add_picked", reads={"adata": [["obs", "drug"]]}, writes={"adata": ["out"]})
+@step("tests:add_picked", default="pandas", reads={"adata": [["obs", "drug"]]}, writes={"adata": ["out"]})
 def add_picked(adata: ad.AnnData, *, out: Field):
     """Whether each cell's drug is d0, as ``out``."""
 
@@ -44,6 +44,7 @@ def reader(accepts):
 
     @step(
         f"tests:reads_x_{len(accepts)}_{accepts[0].replace(':', '_')}",
+        default="x",
         reads={"adata": [("layers", None)]},
     )
     def reads_x(adata: ad.AnnData): ...
@@ -98,7 +99,7 @@ def test_a_reader_of_another_form_is_found_before_loading(base):
 
 
 def test_a_column_is_loaded_as_a_series(base):
-    @step("tests:reads_shared", reads={"adata": [["var", "shared"]]})
+    @step("tests:reads_shared", default="anndata:series", reads={"adata": [["var", "shared"]]})
     def reads_shared(adata: ad.AnnData): ...
 
     for form in ("annchain:numpy", "anndata:series"):
@@ -263,7 +264,7 @@ def test_a_mask_selects_by_position_when_names_repeat(adata):
 
 
 def test_a_step_cannot_change_what_it_read(adata):
-    @step("tests:scale_in_place", reads={"adata": [("layers", None)]})
+    @step("tests:scale_in_place", default="x", reads={"adata": [("layers", None)]})
     def scale_in_place(adata: ad.AnnData): ...
 
     implementation(scale_in_place, name="x", accepts={}, produces={})(lambda adata: adata.X.data.__imul__(2))
@@ -279,7 +280,7 @@ def test_concat_takes_a_dict_of_anndata(make):
 
 
 def test_a_collection_reads_a_field_of_every_member(make):
-    @step("tests:count_each", reads={"parts": [["obs", "x"]]})
+    @step("tests:count_each", default="x", reads={"parts": [["obs", "x"]]})
     def count_each(parts: dict[str, ad.AnnData]): ...
 
     implementation(count_each, name="x", accepts={}, produces={})(lambda parts: None)

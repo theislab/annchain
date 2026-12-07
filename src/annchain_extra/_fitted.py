@@ -54,6 +54,7 @@ def _rows(adata, mask_obs: Field | None) -> np.ndarray:
 
 @step(
     "anndata:add_pca",
+    default="scanpy",
     reads={"adata": ["use", "mask_var", "mask_obs"]},
     writes={"adata": ["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]]},
     check=_check_pca,
@@ -146,6 +147,7 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs):
 
 @step(
     "anndata:add_zscore",
+    default="sklearn",
     reads={"adata": ["use", "mask_obs"]},
     writes={"adata": ["out", ["uns", "{out[1]}"]]},
     check=_check_fit,
@@ -181,6 +183,7 @@ def _check_whitening(p) -> None:
 
 @step(
     "anndata:add_whitening",
+    default="numpy",
     reads={"adata": ["use", "mask_obs"]},
     writes={"adata": ["out", ["uns", "{out[1]}"]]},
     check=_check_whitening,

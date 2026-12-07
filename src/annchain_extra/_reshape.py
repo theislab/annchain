@@ -33,6 +33,7 @@ def _check_select(p) -> None:
 
 @step(
     "anndata:select",
+    default="anndata",
     reads={"adata": [ALL_FIELDS, "mask"]},
     outputs={"selected": same_fields_as("adata")},
     check=_check_select,
@@ -102,6 +103,7 @@ def _check_sort(p) -> None:
 
 @step(
     "anndata:sort",
+    default="pandas",
     reads={"adata": [ALL_FIELDS, lambda p: [(p["axis"], k) for k in _keys(p["by"])]]},
     outputs={"sorted": same_fields_as("adata")},
     check=_check_sort,
@@ -124,6 +126,7 @@ def _check_concat(p) -> None:
 
 @step(
     "anndata:concat",
+    default="anndata",
     reads={"parts": [ALL_FIELDS]},
     outputs={"adata": (ad.AnnData, [ALL_FIELDS])},
     check=_check_concat,
