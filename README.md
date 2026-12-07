@@ -1,16 +1,13 @@
 # annchain-extra
 
-AnnData for [annchain](https://github.com/theislab/annchain), registered through the `annchain.types` and
-`annchain.steps` entry points: the `anndata:anndata` type (fields are JSON lists, `[obsm, pca]`, `[layers, null]` for
-X) and these steps. Load and write rules: annchain's
-[AnnData page](https://annchain.readthedocs.io/en/latest/anndata.html).
+AnnData for [annchain](https://github.com/theislab/annchain): the `anndata:anndata` type and the steps below, registered
+through the `annchain.types` and `annchain.steps` entry points. A field of an AnnData is named by a JSON list:
+`[obsm, pca]`, `[obs, drug]` for a column, `[layers, null]` for X. Load and write rules (bases, stores, lazy and backed
+fields): annchain's [AnnData page](https://annchain.readthedocs.io/en/latest/anndata.html).
 
-- `anndata:load` and `anndata:write`, with the [zarrs](https://github.com/zarrs/zarrs-python) codec pipeline
-- `anndata:select`, `anndata:sort`, `anndata:concat`
-- `anndata:materialize`, `anndata:add_materialized`
-- `anndata:add_split_labels`, `anndata:add_mask`
-- `anndata:add_normalized` and `anndata:add_pca` (scanpy), `anndata:add_zscore` (scikit-learn), `anndata:add_whitening`
-  (numpy)
+```bash
+pip install "annchain-extra @ git+https://github.com/theislab/annchain-extra.git"
+```
 
 ```yaml
 inputs: {cells: cells.zarr}
@@ -25,6 +22,104 @@ A later plan reads `[cells.zarr, pca.zarr]` as one AnnData.
 Each implementation is named after the library it calls. Another package can add one under its own prefix, for
 example `implementation(add_pca, name="rapids:gpu", ...)`, and a plan selects it with `impl:`.
 
-```bash
-pip install "annchain-extra @ git+https://github.com/theislab/annchain-extra.git"
-```
+## Steps
+
+In Python each step is a function of `annchain_extra` with the same name: `annchain_extra.add_pca` is
+`anndata:add_pca`. Its data inputs come first; the parameters below are keyword arguments. A parameter without a
+default is required. `annchain decl STEP --set KEY=VALUE ...` shows what a step reads and writes with given parameters.
+
+### Load and write
+
+`anndata:load`: input `source`, the paths `[base, *stores]`; new output `adata`. Implementation `anndata`.
+
+- `fields` (default `[[]]`, every field): the fields to read.
+- `lazy` (default `[]`): fields read as dask arrays.
+- `backed` (default `[]`): fields left on disk, as a zarr array or an AnnData sparse dataset.
+
+Only arrays in zarr stores can be lazy or backed.
+
+`anndata:write`: input `adata`. Implementation `anndata`.
+
+- `target`: the zarr store to write; it must not exist, and it is not an `.h5ad` file.
+- `fields` (default `[[]]`, every field): the fields to write, with the obs and var names.
+
+### Reshape
+
+`anndata:select`: input `adata`; new output `selected`, in memory. Implementation `anndata`.
+
+- `axis` (default `obs`): `obs` selects rows, `var` columns.
+- `names` (default none): the names to keep, in this order.
+- `mask` (default none): a boolean field of `axis` that picks what to keep. Give `names` or `mask`, not both; with
+  neither, everything is kept.
+- `rename` (default none): `{old: new}` names, applied after selecting.
+
+`anndata:sort`: input `adata`; new output `sorted`, in memory. Implementation `pandas`.
+
+- `by`: a column name or a list of them; ties keep their input order.
+- `axis` (default `obs`): sort rows by obs columns, or columns by var columns.
+
+`anndata:concat`: input `parts`, a dict of AnnData; new output `adata`. Implementation `anndata`.
+
+- `label` (default `part`): the obs column naming each row's member.
+- `join` (default `inner`): `inner` keeps what every member has, `outer` everything.
+- `index_unique` (default none): a separator joining a row's name and its member's key. Without it, names repeated
+  across members are refused.
+
+`anndata:materialize`: input `adata`; new output `materialized`, the whole object in memory. No parameters.
+Implementation `anndata`.
+
+`anndata:add_materialized`: input `adata`. Implementation `anndata`.
+
+- `use`: a lazy or backed field.
+- `out`: the new array field.
+- `form`: `annchain:numpy`, `annchain:scipy-csr` or `annchain:scipy-csc`, matching `use`'s layout.
+
+### Labels and masks
+
+`anndata:add_split_labels`: input `adata`. Implementation `numpy`. Writes `train`, `val`, `test` or `all` per row into
+an obs column (whose categories also include `none`).
+
+- `out`: the obs column to write.
+- `group_by` (default `[]`): obs columns whose values (or combinations of values, `"a|b"`) are held out whole.
+  Without it, rows are drawn at random.
+- `shared` (default none): `{column: value}`; rows matching every pair get `all`, usable by every split.
+- `test`, `val` (default `[]`): the groups to hold out. When either is given, the fractions are not used.
+- `test_frac` (default `0.2`), `val_frac` (default `0.1`): fractions of groups (or rows) drawn at random.
+- `seed` (default `0`): the random seed.
+
+`anndata:add_mask`: input `adata`. Implementation `numpy`.
+
+- `use`: an obs or var column.
+- `values`: a list of values; the mask is true where `use` is one of them.
+- `out`: the boolean column to write, on the same axis.
+
+### Analysis
+
+`anndata:add_normalized`: input `adata`. Implementation `scanpy`.
+
+- `use`, `out`: the field to read and the one to write.
+- `target_sum` (default `10000`): the total each row is scaled to.
+- `log1p` (default `true`): take `log1p` afterwards.
+
+`anndata:add_pca`: input `adata`. Implementation `scanpy`. Fits on the `mask_obs` rows and projects every row.
+
+- `use`: X or a layer.
+- `out`: an obsm field for the projection; the loadings go to `[varm, key]` and the mean and variance ratio to
+  `[uns, key]`, `key` being `out`'s.
+- `n_comps` (default `50`): the number of components, capped by the number of fitted rows and of `mask_var` columns.
+- `mask_var` (default none): a boolean var column; fit on these columns only.
+- `mask_obs` (default none): a boolean obs column; fit on these rows only.
+
+`anndata:add_zscore`: input `adata`. Implementation `sklearn`.
+
+- `use`: the field to scale.
+- `out`: a layers or obsm field; the mean and std go to `[uns, key]`.
+- `mask_obs` (default none): a boolean obs column; fit on these rows only.
+
+`anndata:add_whitening`: input `adata`. Implementation `numpy`.
+
+- `use`: the field to whiten.
+- `out`: a layers or obsm field; the method, mean, matrix and its inverse go to `[uns, key]`.
+- `method` (default `zca`): `zca`, `pca` or `cholesky`.
+- `mask_obs` (default none): a boolean obs column; fit on these rows only.
+- `epsilon` (default `1e-8`): added to the covariance's diagonal.
