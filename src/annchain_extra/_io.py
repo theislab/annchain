@@ -8,6 +8,7 @@ zarr store: a later load takes it after its base.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -67,33 +68,50 @@ def _names(g: Any, df: str) -> pd.Index:
     return names
 
 
-def base_hash(obs_names: pd.Index, var_names: pd.Index) -> str:
-    """Stores only combine with the base whose obs and var names they were written for."""
+def base_hash(obs_names: pd.Index, var_names: pd.Index, chunk: int = 1_000_000) -> str:
+    """Stores only combine with the base whose obs and var names they were written for.
+
+    The names are hashed ``chunk`` at a time, never joined into one string.
+    """
     h = hashlib.sha256()
     for n in (obs_names, var_names):
-        h.update("\0".join(n).encode() + b"\1")
+        for i in range(0, len(n), chunk):
+            h.update((b"\0" if i else b"") + "\0".join(n[i : i + chunk]).encode())
+        h.update(b"\1")
     return h.hexdigest()[:16]
+
+
+# ponytail: keyed on the base's mtime; a zarr base whose names are rewritten in place keeps its folder's mtime
+@functools.lru_cache(maxsize=8)
+def _hash_of(base: Path, mtime_ns: int) -> str:
+    """A base's hash, once per process: the planner and the load both check its stores."""
+    with _open(base) as g:
+        return base_hash(_names(g, "obs"), _names(g, "var"))
 
 
 class _Stores:
     """A base and its stores: each field's store and encoding, from metadata."""
 
     def __init__(self, source: InputPaths) -> None:
-        base, *stores = source.paths
-        with _open(base) as g:
+        self.base, *stores = source.paths
+        with _open(self.base) as g:
             self.has_raw = "raw" in g and g["raw"].attrs.get("encoding-type") != "null"
-            self.obs_names, self.var_names = _names(g, "obs"), _names(g, "var")
-            self.where = {f: (base, e.attrs.get("encoding-type")) for f, e in _elements(g).items()}
-        hash_ = base_hash(self.obs_names, self.var_names)
+            self.where = {f: (self.base, e.attrs.get("encoding-type")) for f, e in _elements(g).items()}
         for s in stores:
             g = zarr.open_group(s, mode="r")
             meta: Any = g.attrs.get(ATTR, {})
-            if meta.get("base") != hash_:
-                raise ValueError(f"{s} was not written for {base} (its obs or var names differ)")
+            if meta.get("base") != _hash_of(self.base, self.base.stat().st_mtime_ns):
+                raise ValueError(f"{s} was not written for {self.base} (its obs or var names differ)")
             for f, e in _elements(g).items():
                 if f in self.where:
                     raise ValueError(f"{format_field(f)} is in both {self.where[f][0]} and {s}")
                 self.where[f] = (s, e.attrs.get("encoding-type"))
+
+    @functools.cached_property
+    def names(self) -> dict[str, pd.Index]:
+        """The obs and var names: read only by the load itself, not to check a plan."""
+        with _open(self.base) as g:
+            return {df: _names(g, df) for df in ("obs", "var")}
 
     def selected(self, fields: tuple[Field, ...]) -> dict[Field, tuple[Path, str | None]]:
         if ALL_FIELDS in fields and self.has_raw:
@@ -177,7 +195,7 @@ def _load(source, *, fields, lazy, backed):
     adata = ad.AnnData(  # columns at once: one by one fragments a wide frame
         **{
             df: pd.DataFrame({f[1]: v for f, v in values.items() if f[0] == df}, index=names)
-            for df, names in (("obs", stores.obs_names), ("var", stores.var_names))
+            for df, names in stores.names.items()
         }
     )
     for f, value in values.items():

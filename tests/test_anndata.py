@@ -12,6 +12,7 @@ from annchain._step import bind
 from annchain.fields import Field
 
 from annchain_extra import concat, select, sort
+from annchain_extra._io import base_hash
 
 
 def load(source="cells", **params):
@@ -363,3 +364,23 @@ import anndata as ad, numpy as np, annchain_extra
 annchain_extra.write(ad.AnnData(np.ones((2, 2))), target={str(tmp_path / "a.zarr")!r})
 """
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_the_base_names_are_hashed_only_for_its_stores_and_once(base, tmp_path, monkeypatch):
+    from annchain_extra import _io
+
+    Plan({"cells": InputPaths(base)}, [load(fields=[["obs", "drug"]]), write(store := tmp_path / "s.zarr", [])]).run()
+    calls = []
+    monkeypatch.setattr(_io, "base_hash", lambda *names: calls.append(1) or base_hash(*names))
+    Plan({"cells": InputPaths(base)}, [load(fields=[["obs", "drug"]])]).run()
+    assert calls == []  # a base alone is checked against no store
+    for _ in range(2):
+        Plan({"cells": InputPaths([base, store])}, [load(fields=[["obs", "drug"]])]).run()
+    assert calls == [1]
+
+
+def test_the_base_hash_is_unchanged():
+    names = pd.Index([f"c{i}" for i in range(5)]), pd.Index(["g0", "g1"])
+    assert base_hash(*names) == "bff9e27e759e8a37"
+    assert base_hash(*names, chunk=2) == "bff9e27e759e8a37"
+    assert base_hash(pd.Index([]), pd.Index(["g0"])) == "f9f54be732084949"
