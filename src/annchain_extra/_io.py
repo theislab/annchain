@@ -17,7 +17,7 @@ from typing import Any, NamedTuple
 import anndata as ad
 import pandas as pd
 import zarr
-from annchain import InputPaths, OutputPath, implementation, register_form, register_type, step
+from annchain import InputPaths, OutputPath, implementation, register_type, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 from annchain.fields.utils import field_is_under, field_is_under_any, fields_under_none, format_field
 from anndata.experimental import read_elem_lazy
@@ -80,22 +80,6 @@ class Stored(NamedTuple):
 
     path: Path
     encoding: str | None
-
-
-def _is_stored(container: str, encoding: str, value: Any) -> bool:
-    return (
-        isinstance(value, Stored) and value.encoding == encoding and (value.path.suffix in H5) == (container == "h5ad")
-    )
-
-
-STORED_FORMS = {
-    (container, encoding): register_form(
-        f"anndata:{container}-{encoding.replace('_', '-')}", functools.partial(_is_stored, container, encoding)
-    )
-    for container in ("zarr", "h5ad")
-    for encoding in READ_FORMS
-}
-"""(container, encoding) -> the form of a field stored so."""
 
 
 class _Stores:
@@ -162,18 +146,19 @@ register_type(AnnDataPaths, name="anndata:paths", handler=AnnDataPathsFieldHandl
 def _read_forms(p, inputs) -> dict[str, dict[Field, str]]:
     """The loaded fields' forms, from their encodings (a column is a Series); lazy or backed is an array in zarr."""
     out = {}
-    for f, forms in inputs["source"].items():
+    for f, stored in inputs["source"].items():
         mode = _mode(f, p["lazy"], p["backed"])
         if f[0] in ("obs", "var"):
             out[f] = "anndata:series"
-        elif forms is not None:
-            stored = next((k for k, form in STORED_FORMS.items() if form in forms), None)
-            if mode and (stored is None or stored[0] != "zarr"):
+        elif stored is not None:  # a Stored; None in a store an earlier plan writes
+            in_h5ad = stored.path.suffix in H5
+            if mode and (in_h5ad or stored.encoding not in READ_FORMS):
                 raise ValueError(
-                    f"{format_field(f)} is {', '.join(forms)}; only arrays in zarr stores can be read {mode}"
+                    f"{format_field(f)} is a {stored.encoding} in {'an h5ad file' if in_h5ad else 'a zarr store'}; "
+                    f"only arrays in zarr stores can be read {mode}"
                 )
-            if stored is not None:
-                out[f] = READ_FORMS[stored[1]][MODES.index(mode)]
+            if stored.encoding in READ_FORMS:
+                out[f] = READ_FORMS[stored.encoding][MODES.index(mode)]
     return {"adata": out}
 
 

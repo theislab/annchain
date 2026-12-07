@@ -162,7 +162,8 @@ def test_an_h5ad_is_read_into_memory_only(adata, tmp_path):
     adata.write_h5ad(path := tmp_path / "cells.h5ad")
     assert Plan({"cells": InputPaths(path)}, [load(fields=[("layers", None)])]).run()["adata"].shape == adata.shape
     with pytest.raises(
-        PlanError, match=r"\[layers, null\] is anndata:h5ad-csr-matrix; only arrays in zarr stores can be read backed"
+        PlanError,
+        match=r"\[layers, null\] is a csr_matrix in an h5ad file; only arrays in zarr stores can be read backed",
     ):
         Plan({"cells": InputPaths(path)}, [load(fields=[("layers", None)], backed=[("layers", None)])]).check()
 
