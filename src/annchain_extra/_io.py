@@ -22,7 +22,7 @@ from annchain.fields import ALL_FIELDS, Field, same_fields_as
 from annchain.fields.utils import field_is_under, field_is_under_any, fields_under_none, format_field
 from anndata.experimental import read_elem_lazy
 
-from annchain_extra._fields import HANDLER, RAW_ERROR, READ_FORMS
+from annchain_extra._fields import ARRAY_SLOTS, HANDLER, RAW_ERROR, READ_FORMS, SLOTS
 
 H5 = (".h5ad", ".h5")
 MODES = (None, "lazy", "backed")
@@ -52,7 +52,7 @@ def _elements(g: Any) -> dict[Field, Any]:
     out: dict[Field, Any] = {("layers", None): g["X"]} if "X" in g else {}
     for df in ("obs", "var"):
         out |= {(df, c): g[df][c] for c in (g[df].attrs.get("column-order", []) if df in g else [])}
-    for slot in ("obsm", "varm", "obsp", "varp", "layers", "uns"):
+    for slot in SLOTS[2:]:
         out |= {(slot, k): g[slot][k] for k in (g[slot].keys() if slot in g else [])}
     return out
 
@@ -190,7 +190,7 @@ def _check_load(p) -> None:
     ]:
         raise ValueError(f"{both} are both lazy and backed")
     for name in ("lazy", "backed"):
-        if frames := [format_field(f) for f in p[name] if f[:1] in ((), ("obs",), ("var",), ("uns",))]:
+        if frames := [format_field(f) for f in p[name] if not f or f[0] not in ARRAY_SLOTS]:
             raise ValueError(
                 f"{name} names {frames}; only arrays (X, layers, obsm, varm, obsp, varp) can be read {name}"
             )

@@ -32,6 +32,7 @@ READ_FORMS = {
 }
 """Encoding -> its form read into memory, lazy and backed."""
 ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, _ = zip(*READ_FORMS.values(), strict=True)
+ARRAY_SLOTS = SLOTS[2:-1]
 IN_MEMORY = {form: forms[0] for forms in READ_FORMS.values() for form in forms} | {
     "anndata:series": "anndata:series",
     "anndata:dataframe": "anndata:dataframe",
@@ -110,7 +111,7 @@ class AnnDataFieldHandler:
         out: dict[Field, Any] = {
             (df, c): getattr(adata, df)[c] for df in ("obs", "var") for c in getattr(adata, df).columns
         }
-        for slot in ("obsm", "varm", "obsp", "varp", "layers", "uns"):
+        for slot in SLOTS[2:]:
             out |= {(slot, k): v for k, v in getattr(adata, slot).items()}
         return out
 

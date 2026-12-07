@@ -11,7 +11,7 @@ import pandas as pd
 from annchain import implementation, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
-from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, in_memory, one
+from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, ARRAY_SLOTS, in_memory, one
 from annchain_extra._fields import mask as as_mask
 
 
@@ -140,7 +140,7 @@ IN_MEMORY_OR_LAZY = (*ARRAY_FORMS_IN_MEMORY, *ARRAY_FORMS_LAZY, "anndata:datafra
 @implementation(
     concat,
     name="anndata",
-    accepts={"parts": {(slot,): IN_MEMORY_OR_LAZY for slot in ("layers", "obsm", "varm", "obsp", "varp")}},
+    accepts={"parts": {(slot,): IN_MEMORY_OR_LAZY for slot in ARRAY_SLOTS}},
     produces={},
 )
 def _concat(parts, *, label, join, index_unique):

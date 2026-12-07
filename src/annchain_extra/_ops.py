@@ -7,7 +7,7 @@ from annchain import implementation, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 from fast_array_utils import types as fau
 
-from annchain_extra._fields import HANDLER, READ_FORMS, get, one
+from annchain_extra._fields import ARRAY_SLOTS, HANDLER, READ_FORMS, get, one
 
 
 @step(
@@ -33,7 +33,7 @@ def _check_materialized(p) -> None:
     one(p, "use", "out")
     if p["form"] not in FORMS:
         raise ValueError(f"form is one of {tuple(FORMS)}, not {p['form']!r}")
-    if p["out"][0] not in ("layers", "obsm", "varm", "obsp", "varp"):
+    if p["out"][0] not in ARRAY_SLOTS:
         raise ValueError("out is an array field")
 
 
