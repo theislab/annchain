@@ -70,9 +70,9 @@ def _length(elem: Any) -> int:
     return elem.shape[0] if hasattr(elem, "shape") else _length(elem["codes" if "codes" in elem else "values"])
 
 
-def _shape(g: Any) -> tuple[int, int]:
+def _shape(g: Any) -> tuple[int, ...]:
     """The numbers of obs and var."""
-    return _length(g["obs"][str(g["obs"].attrs["_index"])]), _length(g["var"][str(g["var"].attrs["_index"])])
+    return tuple(_length(g[df][str(g[df].attrs["_index"])]) for df in ("obs", "var"))
 
 
 class Stored(NamedTuple):
@@ -109,10 +109,9 @@ class _Stores:
             shape = _shape(g)
         for s in self.stores:
             g = zarr.open_group(s, mode="r")
-            if _shape(g) != shape:
+            if (got := _shape(g)) != shape:
                 raise ValueError(
-                    f"{s} has {_shape(g)[0]} obs and {_shape(g)[1]} var; its base {self.base} has {shape[0]} and "
-                    f"{shape[1]}"
+                    f"{s} has {got[0]} obs and {got[1]} var; its base {self.base} has {shape[0]} and {shape[1]}"
                 )
             for f, e in _elements(g).items():
                 if f in self.where:
