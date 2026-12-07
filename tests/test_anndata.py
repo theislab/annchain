@@ -193,7 +193,7 @@ def test_a_store_combines_only_with_its_base(base, tmp_path, make):
         Plan({"cells": InputPaths([other_base, store])}, [load()]).check()
 
 
-def test_the_planner_checks_shapes_and_the_load_checks_names(base, tmp_path, make, monkeypatch):
+def test_shapes_are_checked_when_planning_and_names_only_when_asked(base, tmp_path, make, monkeypatch):
     from annchain_extra import _io
 
     store = tmp_path / "picked.zarr"
@@ -202,14 +202,13 @@ def test_the_planner_checks_shapes_and_the_load_checks_names(base, tmp_path, mak
         [load(fields=[["obs", "drug"]]), mask(), write(store, [["obs", "picked"]])],
     ).run()
     make()[::-1].copy().write_zarr(reversed_base := tmp_path / "reversed.zarr")
-    plan = Plan({"cells": InputPaths([reversed_base, store])}, [load(fields=[["obs", "picked"]])])
+    both = {"cells": InputPaths([reversed_base, store])}
     with monkeypatch.context() as m:
         m.setattr(_io, "_names", lambda g, df: pytest.fail("the planner read names"))
-        plan.check()
+        Plan(both, [load(fields=[["obs", "picked"]])]).check()
+    assert Plan(both, [load(fields=[["obs", "picked"]])]).run()["adata"].n_obs == 220  # same shape: not refused
     with pytest.raises(ValueError, match=r"picked.zarr was not written for .*reversed.zarr"):
-        plan.run()
-    unchecked = [load(fields=[["obs", "picked"]], check_names=False)]
-    assert Plan({"cells": InputPaths([reversed_base, store])}, unchecked).run()["adata"].n_obs == 220
+        Plan(both, [load(fields=[["obs", "picked"]], check_names=True)]).run()
 
 
 def test_a_chain_reads_what_an_earlier_plan_writes(base, tmp_path):

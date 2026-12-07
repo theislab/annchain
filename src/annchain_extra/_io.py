@@ -235,14 +235,14 @@ def load(
     fields: list[Field] = [ALL_FIELDS],  # noqa: B006
     lazy: list[Field] = [],  # noqa: B006
     backed: list[Field] = [],  # noqa: B006
-    check_names: bool = True,
+    check_names: bool = False,
 ):
     """``fields`` of a base and its stores (``source``: ``[base, *stores]``) as one AnnData.
 
     Each field is read into memory, or ``lazy`` as a dask array, or ``backed``: left on disk as a zarr array or a
     sparse dataset. Lazy and backed fields are arrays of zarr stores (not of an ``.h5ad`` file). Checking a plan
-    compares each store's shape with the base's, from metadata; with ``check_names`` the load also checks that each
-    store was written for the base's obs and var names, which it reads anyway, so reordered cells are refused too.
+    compares each store's shape with the base's, from metadata. With ``check_names`` the load also checks that each
+    store was written for the base's obs and var names, so the same cells reordered are refused too.
     """
 
 
