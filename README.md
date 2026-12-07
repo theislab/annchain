@@ -71,7 +71,7 @@ holds the obs and var names, so it can also be read as a base.
 
 In Python each step is a function of `annchain_extra` with the same name: `annchain_extra.add_pca` is
 `anndata:add_pca`. Its data inputs come first; the parameters below are keyword arguments. A parameter without a
-default is required. `annchain decl STEP --set KEY=VALUE ...` shows what a step reads and writes with given parameters.
+default is required. `annchain bind STEP --set KEY=VALUE ...` shows what a step reads and writes with given parameters.
 
 ### Load and write
 
