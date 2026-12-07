@@ -155,9 +155,6 @@ class AnnDataPathsFieldHandler:
         _Stores(paths).selected(fields)
         return paths
 
-    def put(self, paths: AnnDataPaths, f: Field, element: Any) -> None:
-        raise TypeError("stores are not changed in place; write a new one")
-
 
 register_type(AnnDataPaths, name="anndata:paths", handler=AnnDataPathsFieldHandler())
 
