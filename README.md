@@ -62,8 +62,7 @@ holds the obs and var names, so it can also be read as a base.
   `obs` and `var` columns are `anndata:series`.
 - Only arrays in zarr files can be lazy or backed: not `obs`, `var` or `uns` fields, and nothing of an `.h5ad` file.
   A field in both `lazy` and `backed`, or in either but not in `fields`, is refused.
-- `anndata:write` writes the fields it reads, with the obs and var names, to a new zarr store. Its attrs record a hash
-  of the obs and var names (`annchain: {base: ...}`), so a load combines it only with the base it was written for.
+- `anndata:write` writes the fields it reads, with the obs and var names, to a new zarr store, as anndata writes it.
   A field may be in only one of a base's stores.
 - `anndata:select` and `anndata:sort` make their output in memory: a backed or lazy field is read into memory, and the
   planner knows its form.
@@ -81,9 +80,9 @@ default is required. `annchain decl STEP --set KEY=VALUE ...` shows what a step 
 - `fields` (default `[[]]`, every field): the fields to read.
 - `lazy` (default `[]`): fields read as dask arrays.
 - `backed` (default `[]`): fields left on disk, as a zarr array or an AnnData sparse dataset.
-- `check_names` (default `false`): refuse a store written for other obs or var names than its base's, such as the
-  same cells in another order; this costs a hash of the names. Without it, only shapes are checked, from metadata,
-  when the plan is checked.
+- `check_names` (default `false`): refuse a store whose obs or var names are not its base's, such as the same cells
+  in another order; this reads every store's names. Without it, only shapes are checked, from metadata, when the plan
+  is checked.
 
 Only arrays in zarr stores can be lazy or backed.
 

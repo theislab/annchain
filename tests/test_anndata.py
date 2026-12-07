@@ -12,7 +12,6 @@ from annchain._step import bind
 from annchain.fields import Field
 
 from annchain_extra import concat, select, sort
-from annchain_extra._io import base_hash
 
 
 def load(source="cells", **params):
@@ -207,7 +206,7 @@ def test_shapes_are_checked_when_planning_and_names_only_when_asked(base, tmp_pa
         m.setattr(_io, "_names", lambda g, df: pytest.fail("the planner read names"))
         Plan(both, [load(fields=[["obs", "picked"]])]).check()
     assert Plan(both, [load(fields=[["obs", "picked"]])]).run()["adata"].n_obs == 220  # same shape: not refused
-    with pytest.raises(ValueError, match=r"picked.zarr was not written for .*reversed.zarr"):
+    with pytest.raises(ValueError, match=r"picked.zarr has other obs or var names than its base .*reversed.zarr"):
         Plan(both, [load(fields=[["obs", "picked"]], check_names=True)]).run()
 
 
@@ -403,8 +402,9 @@ annchain_extra.write(ad.AnnData(np.ones((2, 2))), target={str(tmp_path / "a.zarr
     subprocess.run([sys.executable, "-c", code], check=True)
 
 
-def test_the_base_hash_is_unchanged():
-    names = pd.Index([f"c{i}" for i in range(5)]), pd.Index(["g0", "g1"])
-    assert base_hash(*names) == "bff9e27e759e8a37"
-    assert base_hash(*names, chunk=2) == "bff9e27e759e8a37"
-    assert base_hash(pd.Index([]), pd.Index(["g0"])) == "f9f54be732084949"
+def test_a_written_store_holds_only_what_anndata_writes(adata, tmp_path):
+    from annchain_extra import write as write_step
+
+    write_step(adata, target=(store := tmp_path / "s.zarr"), fields=[("layers", None)])
+    adata.write_zarr(plain := tmp_path / "plain.zarr")
+    assert dict(zarr.open_group(store, mode="r").attrs) == dict(zarr.open_group(plain, mode="r").attrs)

@@ -9,7 +9,6 @@ zarr store: a later load takes it after its base.
 from __future__ import annotations
 
 import functools
-import hashlib
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -25,8 +24,6 @@ from anndata.experimental import read_elem_lazy
 
 from annchain_extra._fields import HANDLER, RAW_ERROR, READ_FORMS
 
-ATTR = "annchain"
-"""Attrs key of a written store: ``{base}``, the hash of the obs and var names it was written for."""
 H5 = (".h5ad", ".h5")
 MODES = (None, "lazy", "backed")
 """How a field is read, in the order of the forms in ``READ_FORMS``."""
@@ -66,19 +63,6 @@ def _names(g: Any, df: str) -> pd.Index:
         names = pd.Index(ad.io.read_elem(g[df][key])).astype(str)  # type: ignore[arg-type]  # an index array
     names.name = None if key == "_index" else key  # as anndata's reader names it
     return names
-
-
-def base_hash(obs_names: pd.Index, var_names: pd.Index, chunk: int = 1_000_000) -> str:
-    """Stores only combine with the base whose obs and var names they were written for.
-
-    The names are hashed ``chunk`` at a time, never joined into one string.
-    """
-    h = hashlib.sha256()
-    for n in (obs_names, var_names):
-        for i in range(0, len(n), chunk):
-            h.update((b"\0" if i else b"") + "\0".join(n[i : i + chunk]).encode())
-        h.update(b"\1")
-    return h.hexdigest()[:16]
 
 
 def _length(elem: Any) -> int:
@@ -140,16 +124,6 @@ class _Stores:
         """The obs and var names: read only by the load itself, not to check a plan."""
         with _open(self.base) as g:
             return {df: _names(g, df) for df in ("obs", "var")}
-
-    def check_names(self) -> None:
-        """Refuse a store written for other obs or var names than the base's, such as the same cells reordered."""
-        if len(self.stores) == 0:
-            return
-        hash_ = base_hash(self.names["obs"], self.names["var"])
-        for s in self.stores:
-            meta: Any = zarr.open_group(s, mode="r").attrs.get(ATTR, {})
-            if meta.get("base") != hash_:
-                raise ValueError(f"{s} was not written for {self.base} (its obs or var names differ)")
 
     def selected(self, fields: Iterable[Field]) -> dict[Field, Stored]:
         fields = tuple(fields)
@@ -250,7 +224,10 @@ def load(
 def _load(source, *, fields, lazy, backed, check_names):
     stores = _Stores(source)
     if check_names:
-        stores.check_names()
+        for s in stores.stores:  # stores are zarr; each holds the names it was written with
+            g = zarr.open_group(s, mode="r")
+            if any(not _names(g, df).equals(stores.names[df]) for df in ("obs", "var")):
+                raise ValueError(f"{s} has other obs or var names than its base {stores.base}")
     values: dict[Field, Any] = {}
     by_path: dict[Path, list[Field]] = {}
     for f, (path, _) in stores.selected(fields).items():
@@ -294,4 +271,3 @@ def write(adata: ad.AnnData, *, target: OutputPath, fields: list[Field] = [ALL_F
 def _write(adata, *, target, fields):
     with zarrs(), ad.settings.override(auto_shard_zarr_v3=True):
         adata.write_zarr(target.path)
-    zarr.open_group(target.path, mode="r+").attrs[ATTR] = {"base": base_hash(adata.obs_names, adata.var_names)}
