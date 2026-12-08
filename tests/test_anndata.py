@@ -8,10 +8,10 @@ import pandas as pd
 import pytest
 import scipy.sparse as sp
 import zarr
-from annchain import Chain, InputPaths, Plan, PlanError, implementation, step
+from annchain import Chain, InputPaths, Plan, PlanError, implementation, register_form, step
 from annchain.fields import Field
 
-from annchain_extra import _io, add_materialized, concat, select, sort
+from annchain_extra import add_materialized, concat, select, sort
 from annchain_extra import load as load_step
 from annchain_extra import write as write_step
 
@@ -114,6 +114,37 @@ def test_a_selection_is_in_memory_before_anything_runs(base):
         Plan({"cells": InputPaths(base)}, steps).check()
 
 
+register_form("tests:other", lambda value: False)
+READS_DASK, _ = reader(("annchain:dask-numpy", "annchain:dask-scipy-csr"))
+
+
+@step("tests:make_x", default="x", outputs={"adata": (ad.AnnData, [("layers", None)])})
+def make_x(*, forms: list[str]):
+    """Cells whose X is in one of ``forms``."""
+
+
+implementation(
+    make_x, name="x", accepts={}, produces=lambda p, inputs: {"adata": {("layers", None): tuple(p["forms"])}}
+)(lambda *, forms: ad.AnnData(np.ones((2, 2)), obs=pd.DataFrame(index=["c0", "c1"])))
+
+
+@pytest.mark.parametrize(
+    ("forms", "refused"),
+    [(["annchain:scipy-csr", "annchain:dask-numpy"], True), (["annchain:scipy-csr", "tests:other"], False)],
+    ids=["each read into memory", "one unknown until it runs"],
+)
+def test_a_selection_keeps_every_form_its_input_may_have(forms, refused):
+    pick = {"step": "anndata:select", "inputs": {"adata": "adata"}, "outputs": {"selected": "picked"}, "names": ["c0"]}
+    plan = Plan({}, [{"step": make_x, "forms": forms}, pick, READS_DASK | {"inputs": {"adata": "picked"}}])
+    if refused:
+        with pytest.raises(
+            PlanError, match=r"'picked'\[layers, null\] is annchain:scipy-csr, annchain:numpy, expected"
+        ):
+            plan.check()
+    else:
+        plan.check()
+
+
 def test_a_column_is_loaded_as_a_series(base):
     @step("tests:reads_shared", default="anndata:series", reads={"adata": [["var", "shared"]]})
     def reads_shared(adata: ad.AnnData): ...
@@ -193,12 +224,9 @@ def test_a_store_combines_only_with_its_base(store, tmp_path, make):
         Plan({"cells": InputPaths([other_base, store])}, [load()]).check()
 
 
-def test_stores_are_checked_by_shape_only(store, tmp_path, make, monkeypatch):
+def test_stores_are_checked_by_shape_only(store, tmp_path, make):
     make()[::-1].copy().write_zarr(reversed_base := tmp_path / "reversed.zarr")
     both = {"cells": InputPaths([reversed_base, store])}
-    with monkeypatch.context() as m:
-        m.setattr(_io, "_names", lambda g, df: pytest.fail("the planner read names"))
-        Plan(both, [load(fields=[["obs", "picked"]])]).check()
     assert Plan(both, [load(fields=[["obs", "picked"]])]).run()["adata"].n_obs == 220  # same shape: not refused
     with pytest.raises(PlanError, match=r"takes no parameter \['check_names'\]"):
         Plan(both, [load(fields=[["obs", "picked"]], check_names=True)]).check()

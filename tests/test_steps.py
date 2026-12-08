@@ -3,7 +3,7 @@ import warnings
 import numpy as np
 import pandas as pd
 import pytest
-from annchain._step import bind
+from annchain import PlanStep
 
 from annchain_extra import (
     add_mask,
@@ -14,8 +14,6 @@ from annchain_extra import (
     materialize,
     select,
 )
-from annchain_extra._fields import in_memory
-from annchain_extra._labels import assign
 
 
 def test_split_labels_hold_out_whole_groups(adata):
@@ -44,11 +42,12 @@ def test_split_fractions_without_groups_label_each_cell(adata):
     assert abs(counts["test"] - 66) < 20 and abs(counts["val"] - 44) < 20 and counts.sum() == 220
 
 
-def test_split_fractions_round_to_the_nearest_group():
-    labels = list(assign([f"g{i}" for i in range(100)], test_frac=0.29, val_frac=0.1).values())
-    assert (labels.count("test"), labels.count("val")) == (29, 10)
+def test_split_fractions_round_to_the_nearest_group(adata):
+    groups = col(adata, "obs", "g", [f"g{i % 100}" for i in range(adata.n_obs)])
+    add_split_labels(groups, group_by=[["obs", "g"]], test_frac=0.29, val_frac=0.1, out=["obs", "s"])
+    assert groups.obs.groupby("s", observed=True)["g"].nunique().to_dict() == {"train": 61, "val": 10, "test": 29}
     with pytest.raises(ValueError, match="too few"):
-        assign(["a", "b", "c"], test_frac=0.5, val_frac=0.49)
+        add_split_labels(groups[:3].copy(), group_by=[["obs", "g"]], test_frac=0.5, val_frac=0.49, out=["obs", "s2"])
 
 
 X = ("layers", None)
@@ -200,7 +199,7 @@ BOUND = {
 @pytest.mark.parametrize(("step", "params", "error", "message"), BOUND.values(), ids=BOUND)
 def test_a_parameter_is_checked_when_bound(step, params, error, message):
     with pytest.raises(error, match=message):
-        bind(step, params)
+        PlanStep(step, inputs={}, **params).to_dict()
 
 
 def col(adata, axis, name, values):
@@ -306,10 +305,3 @@ def test_named_groups_of_one_column_match_by_value(adata):
 def test_shared_rows_are_labelled_all(adata):
     add_split_labels(first(adata, 20), group_by=[["obs", "drug"]], shared=["obs", "first"], out=["obs", "split"])
     assert (adata.obs["split"] == "all").to_numpy().nonzero()[0].tolist() == list(range(20))
-
-
-def test_a_copy_in_memory_keeps_every_form_its_input_may_have():
-    produces, f = in_memory("adata", "copy"), ("layers", "n")
-    both = {"adata": {f: ("annchain:scipy-csr", "annchain:dask-numpy")}}
-    assert produces({}, both) == {"copy": {f: ("annchain:scipy-csr", "annchain:numpy")}}
-    assert produces({}, {"adata": {f: ("annchain:scipy-csr", "other:form")}}) == {"copy": {}}  # unknown at check
