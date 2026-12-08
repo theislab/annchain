@@ -1,5 +1,3 @@
-import warnings
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -285,10 +283,7 @@ def test_data_a_step_cannot_use_is_refused(adata, do, error, message):
 def test_a_wide_obs_is_read_whole_without_fragmenting(adata):
     wide = pd.DataFrame({f"c{i}": np.full(adata.n_obs, i) for i in range(120)}, index=adata.obs_names)
     adata.obs = pd.concat([adata.obs, wide], axis=1)
-    with warnings.catch_warnings(record=True) as record:
-        warnings.simplefilter("always", pd.errors.PerformanceWarning)
-        assert select(adata).obs.shape[1] == adata.obs.shape[1]
-    assert len(record) == 0
+    assert select(adata).obs.shape[1] == adata.obs.shape[1]  # a fragmented frame warns, which fails the test
 
 
 @pytest.mark.parametrize("method", ["zca", "pca", "cholesky"])

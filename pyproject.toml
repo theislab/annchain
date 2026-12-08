@@ -47,11 +47,7 @@ envs.hatch-test.extra-dependencies = [ "annchain @ git+https://github.com/theisl
 
 [tool.pytest.ini_options]
 testpaths = [ "tests" ]
-filterwarnings = [
-  "error",
-  "ignore::pandas.errors.Pandas4Warning",                                           # anndata sets a deprecated pandas option
-  "ignore:Consolidated metadata is currently not part:zarr.errors.ZarrUserWarning", # zarr's v3 spec note
-]
+filterwarnings = [ "error" ]
 
 [tool.ruff]
 line-length = 120
