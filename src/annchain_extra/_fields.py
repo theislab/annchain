@@ -57,11 +57,12 @@ def get(adata: ad.AnnData, f: Field) -> Any:
     return getattr(adata, f[0])[f[1]]  # layers[None] is X
 
 
-def one(p: dict[str, Any], *names: str) -> None:
-    """Raise unless each parameter of ``names`` that is given is one field, ``[slot, key]``, not a prefix."""
-    for n in names:
-        if p.get(n) is not None and len(p[n]) != 2:
-            raise ValueError(f"{n} is one field, [slot, key]; got {list(p[n])}")
+def field_in(p: dict[str, Any], name: str, slots: tuple[str, ...] = SLOTS) -> None:
+    """Raise unless parameter ``name``, if given, is one field, ``[slot, key]``, of one of ``slots``."""
+    f = p.get(name)
+    if f is not None and (len(f) != 2 or f[0] not in slots):
+        of = "" if slots == SLOTS else f" of {' or '.join(slots)}"
+        raise ValueError(f"{name} is one field{of}, [slot, key]; got {list(f)}")
 
 
 FITS = {"obsm": ("layers", "obsm", "obsp"), "varm": ("varm", "varp")}

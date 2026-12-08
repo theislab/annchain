@@ -10,7 +10,7 @@ from annchain import implementation, step
 from annchain.fields import Field
 from annchain.fields.utils import format_field
 
-from annchain_extra._fields import HANDLER, get, mask, one
+from annchain_extra._fields import HANDLER, field_in, get, mask
 
 LABELS = ["train", "val", "test", "all", "none"]
 
@@ -30,13 +30,10 @@ def assign(groups: Collection[Any], *, test=(), val=(), test_frac=0.0, val_frac=
 
 
 def _check_split(p) -> None:
-    one(p, "out")
-    if p["out"][0] != "obs":
-        raise ValueError(f"out is an obs field, got {list(p['out'])}")
+    field_in(p, "out", ("obs",))
+    field_in(p, "shared", ("obs",))
     if outside := [format_field(f) for f in p["group_by"] if len(f) != 2 or f[0] != "obs"]:
         raise ValueError(f"group_by names obs columns, got {', '.join(outside)}")
-    if p["shared"] is not None and (len(p["shared"]) != 2 or p["shared"][0] != "obs"):
-        raise ValueError(f"shared is an obs mask, got {format_field(p['shared'])}")
     if (len(p["test"]) > 0 or len(p["val"]) > 0) and len(p["group_by"]) == 0:
         raise ValueError("test and val name groups; give group_by")
     if len(both := sorted(set(p["test"]) & set(p["val"]), key=str)) > 0:
@@ -102,13 +99,10 @@ def _add_split_labels(adata, *, out, group_by, shared, test, val, test_frac, val
 
 
 def _check_mask(p) -> None:
-    one(p, "use", "out")
     if isinstance(p["values"], str):
         raise TypeError(f"values is a list of values, e.g. [{p['values']!r}]")
-    if p["use"][0] not in ("obs", "var") or p["out"][0] != p["use"][0]:
-        raise ValueError(
-            f"anndata:add_mask reads and writes a column of one axis, obs or var; got {list(p['use'])} -> {list(p['out'])}"
-        )
+    field_in(p, "use", ("obs", "var"))
+    field_in(p, "out", (p["use"][0],))  # a column of the same axis
 
 
 @step(

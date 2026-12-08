@@ -13,7 +13,15 @@ from annchain import implementation, step
 from annchain.fields import Field
 from fast_array_utils import types as fau
 
-from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, HANDLER, check_out_fits_use, get, mask, one
+from annchain_extra._fields import (
+    ARRAY_FORMS_IN_MEMORY,
+    ARRAY_FORMS_LAZY,
+    HANDLER,
+    check_out_fits_use,
+    field_in,
+    get,
+    mask,
+)
 
 # ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit
 
@@ -24,14 +32,12 @@ def _dense(adata, use: Field) -> np.ndarray:
 
 
 def _check_fit(p) -> None:
-    one(p, "use", "out", "mask_obs", "mask_var")
-    if p["out"][0] not in ("layers", "obsm"):
-        raise ValueError(f"out is a layers or obsm field (a row per cell), got {list(p['out'])}")
+    field_in(p, "use")
+    field_in(p, "out", ("layers", "obsm"))
     if p["out"] == ("layers", None):
         raise ValueError("out also names what is fitted in uns, so it is not X")
-    for name, axis in (("mask_obs", "obs"), ("mask_var", "var")):
-        if p.get(name) is not None and p[name][0] != axis:
-            raise ValueError(f"{name} is a {axis} field, got {list(p[name])}")
+    field_in(p, "mask_obs", ("obs",))
+    field_in(p, "mask_var", ("var",))
 
 
 def _check_fit_in_shape(p) -> None:
@@ -41,10 +47,8 @@ def _check_fit_in_shape(p) -> None:
 
 def _check_pca(p) -> None:
     _check_fit(p)
-    if p["out"][0] != "obsm":
-        raise ValueError(f"out is an obsm field, got {list(p['out'])}")
-    if p["use"][0] != "layers":
-        raise ValueError(f"use is X or a layer (its loadings go to varm), got {list(p['use'])}")
+    field_in(p, "out", ("obsm",))
+    field_in(p, "use", ("layers",))  # its loadings go to varm
     if p["n_comps"] <= 0:
         raise ValueError(f"n_comps is positive, got {p['n_comps']}")
 

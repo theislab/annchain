@@ -7,20 +7,18 @@ from annchain import implementation, step
 from annchain.fields import Field
 from fast_array_utils import types as fau
 
-from annchain_extra._fields import ARRAY_SLOTS, HANDLER, READ_FORMS, check_out_fits_use, get, one
-
+from annchain_extra._fields import ARRAY_SLOTS, HANDLER, READ_FORMS, check_out_fits_use, field_in, get
 
 FORMS = {forms[0]: forms for forms in READ_FORMS.values()}
 """A form in memory -> the forms it is read from: itself, lazy and backed."""
 
 
 def _check_materialized(p) -> None:
-    one(p, "use", "out")
+    field_in(p, "use")
+    field_in(p, "out", ARRAY_SLOTS)
     check_out_fits_use(p, "use", "out")
     if p["form"] not in FORMS:
         raise ValueError(f"form is one of {tuple(FORMS)}, not {p['form']!r}")
-    if p["out"][0] not in ARRAY_SLOTS:
-        raise ValueError("out is an array field")
 
 
 @step(

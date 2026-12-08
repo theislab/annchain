@@ -7,11 +7,12 @@ import numpy as np
 from annchain import implementation, step
 from annchain.fields import Field
 
-from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, HANDLER, check_out_fits_use, get, one
+from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, HANDLER, check_out_fits_use, field_in, get
 
 
 def _check_normalized(p) -> None:
-    one(p, "use", "out")
+    field_in(p, "use")
+    field_in(p, "out")
     check_out_fits_use(p, "use", "out")
 
 

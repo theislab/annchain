@@ -11,20 +11,18 @@ import pandas as pd
 from annchain import implementation, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
-from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, ARRAY_SLOTS, in_memory, one
+from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, ARRAY_SLOTS, field_in, in_memory
 from annchain_extra._fields import mask as as_mask
 
 
 def _check_select(p) -> None:
-    one(p, "mask")
     if p["axis"] not in ("obs", "var"):
         raise ValueError(f"axis is obs or var, not {p['axis']!r}")
     if isinstance(p["names"], str):
         raise TypeError(f"names is a list of names, e.g. [{p['names']!r}]")
     if p["names"] is not None and p["mask"] is not None:
         raise TypeError("give names or mask, not both")
-    if p["mask"] is not None and p["mask"][0] != p["axis"]:
-        raise ValueError(f"a mask for {p['axis']} is a {p['axis']} field, got {list(p['mask'])}")
+    field_in(p, "mask", (p["axis"],))
 
 
 @step(
