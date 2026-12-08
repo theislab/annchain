@@ -1,8 +1,8 @@
 """AnnData as an annchain type: its fields, selected without copying arrays.
 
 A field is :mod:`anndata.acc`'s JSON list: ``["obsm", "pca"]``, ``["layers", null]`` for X, ``["obs", "drug"]`` for a
-column, ``["uns", "k"]`` for an uns entry (``["uns", ["k"]]`` there). ``["obsm"]`` is every obsm field and ``[]`` the
-whole object. In Python, a list or a tuple.
+column, ``["uns", "k"]`` for an uns entry (``["uns", ["k"]]`` in :mod:`anndata.acc`). ``["obsm"]`` is every obsm field
+and ``[]`` the whole object. In Python, a list or a tuple.
 """
 
 from __future__ import annotations
