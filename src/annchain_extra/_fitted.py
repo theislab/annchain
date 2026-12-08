@@ -19,15 +19,15 @@ from annchain_extra._fields import (
     HANDLER,
     check_out_fits_use,
     field_in,
-    get,
     mask,
+    ref,
 )
 
 # ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit
 
 
 def _dense(adata, use: Field) -> np.ndarray:
-    x = get(adata, use)
+    x = adata[ref(use)]
     return np.asarray(x.toarray() if hasattr(x, "toarray") else x, dtype=np.float64)
 
 
@@ -100,7 +100,7 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs):
     import scanpy as sc
     from fast_array_utils.stats import mean as col_mean
 
-    x, rows = get(adata, use), _rows(adata, mask_obs)
+    x, rows = adata[ref(use)], _rows(adata, mask_obs)
     cols = np.ones(x.shape[1], bool) if mask_var is None else mask(adata, mask_var)
     if not cols.any():
         raise ValueError(f"mask_var {list(mask_var)} selects no columns to fit on")  # type: ignore[arg-type]

@@ -7,7 +7,7 @@ import numpy as np
 from annchain import implementation, step
 from annchain.fields import Field
 
-from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, HANDLER, check_out_fits_use, field_in, get
+from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, HANDLER, check_out_fits_use, field_in, ref
 
 
 def _check_normalized(p) -> None:
@@ -43,7 +43,7 @@ def add_normalized(
 def _add_normalized(adata, *, use, out, target_sum, log1p):
     import scanpy as sc
 
-    x = get(adata, use)
+    x = adata[ref(use)]
     tmp = ad.AnnData(x.astype(np.float32))  # scanpy works in place, on this copy
     sc.pp.normalize_total(tmp, target_sum=target_sum)
     if log1p:
