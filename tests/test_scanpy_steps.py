@@ -70,12 +70,6 @@ def test_normalized_values(adata):
     np.testing.assert_allclose(adata.layers["norm"].toarray().sum(1), 1e4, rtol=1e-5)
 
 
-def test_pca_refuses_a_mask_var_selecting_no_columns(adata):
-    adata.var["none"] = False
-    with pytest.raises(ValueError, match=r"mask_var \['var', 'none'\] selects no columns"):
-        add_pca(adata, use=("layers", None), mask_var=["var", "none"], out=["obsm", "pca"])
-
-
 @pytest.mark.parametrize("fmt", ["csr", "csc"])
 def test_normalized_keeps_the_sparse_format_as_float32(adata, fmt):
     adata.X = adata.X.asformat(fmt).astype(np.float64)
@@ -99,15 +93,12 @@ def test_normalized_is_declared_in_the_form_of_its_input(adata):
         Plan({"a": adata}, steps).check()
 
 
-@pytest.mark.parametrize("fit", [add_pca, add_zscore, add_whitening])
-def test_a_fit_needs_two_rows(adata, fit):
-    adata.obs["one"] = np.arange(adata.n_obs) == 0
-    with pytest.raises(ValueError, match=r"mask_obs \['obs', 'one'\] selects 1 rows; a fit needs at least 2"):
-        fit(adata, use=("layers", None), mask_obs=["obs", "one"], out=["obsm", "f"])
-
-
-@pytest.mark.parametrize("mode", ["lazy", "backed"])
-def test_pca_of_lazy_or_backed_x_matches_in_memory(base, mode):
+@pytest.mark.parametrize(
+    ("fmt", "mode"), [("csr", "lazy"), ("csr", "backed"), ("csc", "lazy")], ids=["csr-lazy", "csr-backed", "csc-lazy"]
+)
+def test_pca_of_lazy_or_backed_x_matches_in_memory(adata, tmp_path, fmt, mode):
+    adata.X = adata.X.asformat(fmt)
+    adata.write_zarr(base := tmp_path / "x.zarr")
     memory = load(InputPaths(base), fields=[("layers", None)])
     other = load(InputPaths(base), fields=[("layers", None)], **{mode: [("layers", None)]})
     for a in (memory, other):

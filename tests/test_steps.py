@@ -3,10 +3,17 @@ import warnings
 import numpy as np
 import pandas as pd
 import pytest
-from annchain import PlanError
 from annchain._step import bind
 
-from annchain_extra import add_mask, add_materialized, add_pca, add_split_labels, add_whitening, materialize
+from annchain_extra import (
+    add_mask,
+    add_pca,
+    add_split_labels,
+    add_whitening,
+    add_zscore,
+    materialize,
+    select,
+)
 from annchain_extra._fields import in_memory
 from annchain_extra._labels import assign
 
@@ -23,24 +30,18 @@ def test_split_labels_hold_out_whole_groups(adata):
     ] + ["train"] * 7 + ["val"]
 
 
-def test_a_mask_of_the_other_axis_is_refused(adata):
-
-    with pytest.raises(PlanError, match="mask_obs is a obs field"):
-        add_pca(adata, use=("layers", None), out=["obsm", "pca"], mask_obs=["var", "shared"])
-
-
-def test_mask_values_are_a_list_not_a_string():
-    with pytest.raises(TypeError, match=r"values is a list of values, e.g. \['d0'\]"):
-        bind("anndata:add_mask", {"use": ["obs", "drug"], "values": "d0", "out": ["obs", "m"]})
-
-
 def test_mask_values_match_by_value(adata):
     adata.obs["dose"] = pd.array(np.repeat(np.arange(11), 20), dtype="Int64")
     adata.obs.loc["c0", "dose"] = pd.NA
     add_mask(adata, use=["obs", "dose"], values=[0.0], out=["obs", "m"])
     assert adata.obs["m"].to_numpy().nonzero()[0].tolist() == list(range(1, 20))
-    with pytest.raises(ValueError, match=r"has no value \['0'\]"):
-        add_mask(adata, use=["obs", "dose"], values=["0"], out=["obs", "m2"])
+
+
+def test_split_fractions_without_groups_label_each_cell(adata):
+    add_split_labels(adata, out=["obs", "split"], test_frac=0.3, val_frac=0.2, seed=0)
+    counts = adata.obs["split"].value_counts()
+    assert counts["all"] == counts["none"] == 0
+    assert abs(counts["test"] - 66) < 20 and abs(counts["val"] - 44) < 20 and counts.sum() == 220
 
 
 def test_split_fractions_round_to_the_nearest_group():
@@ -50,60 +51,227 @@ def test_split_fractions_round_to_the_nearest_group():
         assign(["a", "b", "c"], test_frac=0.5, val_frac=0.49)
 
 
-@pytest.mark.parametrize(
-    ("params", "message"),
-    [
-        ({"test_frac": 0.7, "val_frac": 0.5}, "nothing to train on"),
-        ({"test_frac": -0.1}, r"fractions are not negative: test_frac=-0.1, val_frac=0.1"),
-        (
-            {"group_by": [["obs", "drug"]], "test": ["d0", "d1"], "val": ["d1"]},
-            r"\['d1'\] are both test and val groups",
-        ),
-        ({"group_by": [["var", "shared"]]}, r"group_by names obs columns, got \[var, shared\]"),
-        ({"shared": ["obsm", "x"]}, r"shared is an obs mask, got \[obsm, x\]"),
-    ],
-)
-def test_impossible_splits_are_refused(adata, params, message):
-    with pytest.raises(PlanError, match=message):
-        add_split_labels(adata, out=["obs", "split"], **params)
+X = ("layers", None)
+PCA = {"use": X, "out": ["obsm", "p"]}
+
+BOUND = {
+    "a field as a number": ("anndata:add_pca", {"use": 3, "out": ["obsm", "p"]}, TypeError, "fields are JSON lists"),
+    "a field of no slot": ("anndata:add_pca", PCA | {"use": ["foo", "x"]}, ValueError, "not an AnnData field"),
+    "out of materialized not one field": (
+        "anndata:add_materialized",
+        {"use": X, "out": ["layers"], "form": "annchain:scipy-csr"},
+        ValueError,
+        "out is one field",
+    ),
+    "a materialized form not in memory": (
+        "anndata:add_materialized",
+        {"use": X, "out": ["layers", "m"], "form": "x:y"},
+        ValueError,
+        r"form is one of \('annchain:numpy'",
+    ),
+    "a materialized column": (
+        "anndata:add_materialized",
+        {"use": ["obs", "a"], "out": ["obs", "m"], "form": "annchain:numpy"},
+        ValueError,
+        "out is an array field",
+    ),
+    "a materialized layer of obsm": (
+        "anndata:add_materialized",
+        {"use": ["obsm", "p"], "out": ["layers", "m"], "form": "annchain:numpy"},
+        ValueError,
+        "out in layers needs use in layers",
+    ),
+    "pca out in layers": ("anndata:add_pca", PCA | {"out": ["layers", "p"]}, ValueError, "out is an obsm field"),
+    "pca out not one field": ("anndata:add_pca", PCA | {"out": []}, ValueError, "out is one field"),
+    "pca of obsm": ("anndata:add_pca", PCA | {"use": ["obsm", "e"]}, ValueError, "use is X or a layer"),
+    "no components": ("anndata:add_pca", PCA | {"n_comps": 0}, ValueError, "n_comps is positive"),
+    "a mask of the other axis": (
+        "anndata:add_pca",
+        PCA | {"mask_obs": ["var", "shared"]},
+        ValueError,
+        r"mask_obs is a obs field, got \['var', 'shared'\]",
+    ),
+    "zscore into X": ("anndata:add_zscore", {"use": X, "out": X}, ValueError, "not X"),
+    "zscore into obs": ("anndata:add_zscore", {"use": X, "out": ["obs", "z"]}, ValueError, "layers or obsm field"),
+    "zscore into varm": ("anndata:add_zscore", {"use": X, "out": ["varm", "z"]}, ValueError, "layers or obsm field"),
+    "zscore of obsm into layers": (
+        "anndata:add_zscore",
+        {"use": ["obsm", "p"], "out": ["layers", "z"]},
+        ValueError,
+        "out in layers needs use in layers",
+    ),
+    "whitening into obsp": ("anndata:add_whitening", {"use": X, "out": ["obsp", "w"]}, ValueError, "layers or obsm"),
+    "whitening of obsm into layers": (
+        "anndata:add_whitening",
+        {"use": ["obsm", "p"], "out": ["layers", "w"]},
+        ValueError,
+        "out in layers needs use in layers",
+    ),
+    "an unknown whitening": (
+        "anndata:add_whitening",
+        {"use": X, "out": ["layers", "w"], "method": "svd"},
+        ValueError,
+        "method is zca, pca or cholesky, not 'svd'",
+    ),
+    "normalized obs of a layer": (
+        "anndata:add_normalized",
+        {"use": X, "out": ["obs", "n"]},
+        ValueError,
+        "out in obs needs use in obs",
+    ),
+    "mask values as a string": (
+        "anndata:add_mask",
+        {"use": ["obs", "drug"], "values": "d0", "out": ["obs", "m"]},
+        TypeError,
+        r"values is a list of values, e.g. \['d0'\]",
+    ),
+    "a mask from obs into var": (
+        "anndata:add_mask",
+        {"use": ["obs", "drug"], "values": ["d0"], "out": ["var", "m"]},
+        ValueError,
+        "reads and writes a column of one axis",
+    ),
+    "split labels in var": ("anndata:add_split_labels", {"out": ["var", "s"]}, ValueError, "out is an obs field"),
+    "split fractions over one": (
+        "anndata:add_split_labels",
+        {"out": ["obs", "s"], "test_frac": 0.7, "val_frac": 0.5},
+        ValueError,
+        "nothing to train on",
+    ),
+    "a negative fraction": (
+        "anndata:add_split_labels",
+        {"out": ["obs", "s"], "test_frac": -0.1},
+        ValueError,
+        r"fractions are not negative: test_frac=-0.1, val_frac=0.1",
+    ),
+    "a group both test and val": (
+        "anndata:add_split_labels",
+        {"out": ["obs", "s"], "group_by": [["obs", "drug"]], "test": ["d0", "d1"], "val": ["d1"]},
+        ValueError,
+        r"\['d1'\] are both test and val groups",
+    ),
+    "test groups without group_by": (
+        "anndata:add_split_labels",
+        {"out": ["obs", "s"], "test": ["d0"]},
+        ValueError,
+        "test and val name groups; give group_by",
+    ),
+    "group_by in var": (
+        "anndata:add_split_labels",
+        {"out": ["obs", "s"], "group_by": [["var", "shared"]]},
+        ValueError,
+        r"group_by names obs columns, got \[var, shared\]",
+    ),
+    "shared in obsm": (
+        "anndata:add_split_labels",
+        {"out": ["obs", "s"], "shared": ["obsm", "x"]},
+        ValueError,
+        r"shared is an obs mask, got \[obsm, x\]",
+    ),
+    "a lazy column": (
+        "anndata:load",
+        {"fields": [["obs", "picked"]], "lazy": [["obs", "picked"]]},
+        ValueError,
+        r"lazy names \['\[obs, picked\]'\]; only arrays",
+    ),
+    "a select mask of no column": ("anndata:select", {"mask": ["obs"]}, ValueError, "mask is one field"),
+    "select names as a string": ("anndata:select", {"names": "m0"}, TypeError, r"names is a list of names, e.g."),
+    "select along another axis": ("anndata:select", {"axis": "x"}, ValueError, "axis is obs or var, not 'x'"),
+    "select by names and mask": (
+        "anndata:select",
+        {"names": ["c0"], "mask": ["obs", "m"]},
+        TypeError,
+        "give names or mask, not both",
+    ),
+    "a select mask of the other axis": (
+        "anndata:select",
+        {"mask": ["var", "m"]},
+        ValueError,
+        r"a mask for obs is a obs field, got \['var', 'm'\]",
+    ),
+    "sort by nothing": ("anndata:sort", {"by": []}, ValueError, r"by names columns, such as \[\[obs, batch\]\]"),
+    "sort by a whole frame": ("anndata:sort", {"by": [["obs"]]}, ValueError, r"by names columns, such as"),
+    "sort by both axes": ("anndata:sort", {"by": [["obs", "g"], ["var", "v"]]}, ValueError, "of one axis, obs or var"),
+    "sort by obsm": ("anndata:sort", {"by": [["obsm", "g"]]}, ValueError, "by names columns of one axis, obs or var"),
+    "a left join": ("anndata:concat", {"join": "left"}, ValueError, "join is inner or outer"),
+}
 
 
-def test_a_materialized_copy_in_memory_is_writeable(adata):
-    add_materialized(adata, use=("layers", None), out=["layers", "m"], form="annchain:scipy-csr")
-    adata.layers["m"].data *= 2
-    np.testing.assert_array_equal(adata.layers["m"].toarray(), adata.X.toarray() * 2)
-
-
-@pytest.mark.parametrize(
-    ("step", "params", "message"),
-    [
-        (
-            "anndata:add_materialized",
-            {"use": ("layers", None), "out": ["layers"], "form": "annchain:scipy-csr"},
-            r"out is one field",
-        ),
-        ("anndata:add_pca", {"use": ("layers", None), "out": ["layers", "p"]}, r"out is an obsm field"),
-        ("anndata:add_pca", {"use": ("layers", None), "out": []}, r"out is one field"),
-        ("anndata:add_pca", {"use": ["obsm", "e"], "out": ["obsm", "p"]}, r"use is X or a layer"),
-        ("anndata:add_pca", {"use": ("layers", None), "out": ["obsm", "p"], "n_comps": 0}, r"n_comps is positive"),
-        ("anndata:add_zscore", {"use": ("layers", None), "out": ("layers", None)}, r"not X"),
-        ("anndata:add_zscore", {"use": ("layers", None), "out": ["obs", "z"]}, r"out is a layers or obsm field"),
-        ("anndata:add_zscore", {"use": ("layers", None), "out": ["varm", "z"]}, r"out is a layers or obsm field"),
-        ("anndata:add_whitening", {"use": ("layers", None), "out": ["obsp", "w"]}, r"out is a layers or obsm field"),
-        ("anndata:add_split_labels", {"out": ["var", "s"]}, r"out is an obs field"),
-        ("anndata:add_normalized", {"use": ("layers", None), "out": ["obs", "n"]}, r"out in obs needs use in obs"),
-        ("anndata:add_zscore", {"use": ["obsm", "p"], "out": ["layers", "z"]}, r"out in layers needs use in layers"),
-        ("anndata:add_whitening", {"use": ["obsm", "p"], "out": ["layers", "w"]}, r"out in layers needs use in layers"),
-        (
-            "anndata:add_materialized",
-            {"use": ["obsm", "p"], "out": ["layers", "m"], "form": "annchain:numpy"},
-            r"out in layers needs use in layers",
-        ),
-    ],
-)
-def test_a_parameter_naming_one_field_is_checked(adata, step, params, message):
-    with pytest.raises(ValueError, match=message):
+@pytest.mark.parametrize(("step", "params", "error", "message"), BOUND.values(), ids=BOUND)
+def test_a_parameter_is_checked_when_bound(step, params, error, message):
+    with pytest.raises(error, match=message):
         bind(step, params)
+
+
+def col(adata, axis, name, values):
+    getattr(adata, axis)[name] = values
+    return adata
+
+
+def first(adata, n):
+    return col(adata, "obs", "first", np.arange(adata.n_obs) < n)
+
+
+def with_raw(adata):
+    adata.raw = adata
+    return adata
+
+
+FIT = {"use": X, "mask_obs": ["obs", "first"], "out": ["obsm", "f"]}
+TWO_ROWS = r"mask_obs \['obs', 'first'\] selects 1 rows; a fit needs at least 2"
+
+WRONG_DATA = {
+    "pca of no columns": (
+        lambda a: add_pca(col(a, "var", "none", False), use=X, mask_var=["var", "none"], out=["obsm", "pca"]),
+        ValueError,
+        r"mask_var \['var', 'none'\] selects no columns",
+    ),
+    "pca of one row": (lambda a: add_pca(first(a, 1), **FIT), ValueError, TWO_ROWS),
+    "zscore of one row": (lambda a: add_zscore(first(a, 1), **FIT), ValueError, TWO_ROWS),
+    "whitening of one row": (lambda a: add_whitening(first(a, 1), **FIT), ValueError, TWO_ROWS),
+    "a mask value of another type": (
+        lambda a: add_mask(
+            col(a, "obs", "dose", np.repeat(np.arange(11), 20)), use=["obs", "dose"], values=["0"], out=["obs", "m"]
+        ),
+        ValueError,
+        r"has no value \['0'\]",
+    ),
+    "a test group that is not there": (
+        lambda a: add_split_labels(a, group_by=[["obs", "drug"]], test=["d99"], out=["obs", "s"]),
+        ValueError,
+        r"\['d99'\] are not groups",
+    ),
+    "shared rows not boolean": (
+        lambda a: add_split_labels(
+            col(a, "obs", "dose", np.repeat(np.arange(11), 20)),
+            group_by=[["obs", "drug"]],
+            shared=["obs", "dose"],
+            out=["obs", "s"],
+        ),
+        TypeError,
+        r"\[obs, dose\] is a mask, so boolean",
+    ),
+    "select names not there": (lambda a: select(a, names=["c0", "x"]), KeyError, r"1 obs names are not there"),
+    "select names repeated": (lambda a: select(a, names=["c0", "c0"]), ValueError, "names repeat"),
+    "select nothing": (lambda a: select(first(a, 0), mask=["obs", "first"]), ValueError, "nothing selected along obs"),
+    "rename one not selected": (
+        lambda a: select(a, axis="var", names=["m0"], rename={"m1": "x"}),
+        KeyError,
+        "not selected",
+    ),
+    "rename into a repeat": (
+        lambda a: select(a, axis="var", names=["m0", "m1"], rename={"m0": "m1"}),
+        ValueError,
+        r"rename makes var names repeat: \['m1'\]",
+    ),
+    "a whole object with raw": (lambda a: select(with_raw(a), names=["c0"]), ValueError, "AnnData.raw"),
+}
+
+
+@pytest.mark.parametrize(("do", "error", "message"), WRONG_DATA.values(), ids=WRONG_DATA)
+def test_data_a_step_cannot_use_is_refused(adata, do, error, message):
+    with pytest.raises(error, match=message):
+        do(adata)
 
 
 def test_a_wide_obs_is_read_whole_without_fragmenting(adata):
@@ -135,12 +303,8 @@ def test_named_groups_of_one_column_match_by_value(adata):
     }
 
 
-def test_shared_rows_are_a_boolean_mask(adata):
-    adata.obs["dose"] = np.repeat(np.arange(11), 20)
-    with pytest.raises(TypeError, match=r"\[obs, dose\] is a mask, so boolean"):
-        add_split_labels(adata, group_by=[["obs", "drug"]], shared=["obs", "dose"], out=["obs", "split"])
-    adata.obs["first"] = adata.obs["dose"] == 0
-    add_split_labels(adata, group_by=[["obs", "drug"]], shared=["obs", "first"], out=["obs", "split"])
+def test_shared_rows_are_labelled_all(adata):
+    add_split_labels(first(adata, 20), group_by=[["obs", "drug"]], shared=["obs", "first"], out=["obs", "split"])
     assert (adata.obs["split"] == "all").to_numpy().nonzero()[0].tolist() == list(range(20))
 
 

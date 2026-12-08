@@ -6,12 +6,12 @@ import dask.array as da
 import numpy as np
 import pandas as pd
 import pytest
+import scipy.sparse as sp
 import zarr
 from annchain import Chain, InputPaths, Plan, PlanError, implementation, step
-from annchain._step import bind
 from annchain.fields import Field
 
-from annchain_extra import _io, concat, select, sort
+from annchain_extra import _io, add_materialized, concat, select, sort
 from annchain_extra import load as load_step
 from annchain_extra import write as write_step
 
@@ -250,11 +250,6 @@ def test_a_lazy_field_is_written_as_it_is_computed(base, adata, tmp_path):
     np.testing.assert_array_equal(ad.read_zarr(out).X.toarray(), adata.X.toarray())
 
 
-def test_a_column_cannot_be_lazy_even_before_its_store_exists(tmp_path):
-    with pytest.raises(ValueError, match=r"lazy names \['\[obs, picked\]'\]; only arrays"):
-        bind("anndata:load", {"fields": [["obs", "picked"]], "lazy": [["obs", "picked"]]})
-
-
 @pytest.mark.parametrize(
     ("name", "write", "read"), [("cells.zarr", "write_zarr", ad.read_zarr), ("cells.h5ad", "write_h5ad", ad.read_h5ad)]
 )
@@ -263,6 +258,25 @@ def test_a_load_names_the_index_as_anndata_does(adata, tmp_path, name, write, re
     getattr(adata, write)(path := tmp_path / name)
     loaded, expected = load_step(InputPaths(path), fields=[("layers", None)]), read(path)
     assert [loaded.obs.index.name, loaded.var.index.name] == [expected.obs.index.name, expected.var.index.name]
+
+
+@pytest.mark.parametrize(
+    ("dense", "mode"),
+    [(False, {}), (False, {"lazy": [("layers", None)]}), (False, {"backed": [("layers", None)]})]
+    + [(True, {"lazy": [("layers", None)]}), (True, {"backed": [("layers", None)]})],
+    ids=["memory", "lazy", "backed", "dense-lazy", "dense-backed"],
+)
+def test_a_materialized_field_is_a_writeable_copy_in_memory(adata, tmp_path, dense, mode):
+    if dense:
+        adata.X = adata.X.toarray()
+    adata.write_zarr(path := tmp_path / "x.zarr")
+    loaded = load_step(InputPaths(path), fields=[("layers", None)], **mode)
+    add_materialized(
+        loaded, use=("layers", None), out=["layers", "m"], form="annchain:numpy" if dense else "annchain:scipy-csr"
+    )
+    m = loaded.layers["m"]
+    (m.data if sp.issparse(m) else m)[...] *= 2
+    np.testing.assert_array_equal(sp.csr_matrix(m).toarray(), sp.csr_matrix(adata.X).toarray() * 2)
 
 
 def test_select_by_names_reorders_and_renames(adata):
@@ -276,10 +290,7 @@ def test_select_by_names_reorders_and_renames(adata):
         "m3",
         "m5",
     ]
-    with pytest.raises(KeyError, match="not selected"):
-        select(adata, axis="var", names=["m0"], rename={"m1": "x"})
-    with pytest.raises(ValueError, match="repeat"):
-        select(adata, axis="var", names=["m0", "m1"], rename={"m0": "m1"})
+    assert list(select(adata, axis="var", rename={"m0": "CD41"}).var_names) == ["CD41", *adata.var_names[1:]]
 
 
 @pytest.mark.filterwarnings("ignore:Observation names are not unique")
@@ -318,28 +329,13 @@ def test_a_collection_reads_a_field_of_every_member(make):
         select({"a": a}, names=["c0"])
 
 
-def test_sort_is_stable_and_checks_its_columns():
+def test_sort_is_stable():
     adata = ad.AnnData(obs={"g": [2, 1, 2, 1]}, var={"v": [0]}, X=np.arange(4.0)[:, None])
     adata.obs_names = ["a", "b", "c", "d"]
     assert list(sort(adata, by=[["obs", "g"]]).obs_names) == ["b", "d", "a", "c"]
-    for by, message in (
-        ([], r"by names columns, such as \[\[obs, batch\]\]"),
-        ([["obs"]], r"by names columns, such as \[\[obs, batch\]\]"),
-        ([["obs", "g"], ["var", "v"]], "by names columns of one axis, obs or var"),
-        ([["obsm", "g"]], "by names columns of one axis, obs or var"),
-    ):
-        with pytest.raises(PlanError, match=message):
-            sort(adata, by=by)
 
 
-def test_a_selection_mask_names_one_field():
-    with pytest.raises(ValueError, match="mask is one field"):
-        bind("anndata:select", {"mask": ["obs"]})
-    with pytest.raises(TypeError, match=r"names is a list of names, e.g. \['m0'\]"):
-        bind("anndata:select", {"names": "m0"})
-
-
-def test_concat_keeps_what_every_member_has_and_checks_join(make):
+def test_concat_keeps_what_every_member_has(make):
     a, b = make()[:30].copy(), make()[30:50].copy()
     for m in (a, b):
         m.varm["loadings"] = np.arange(12.0).reshape(6, 2)
@@ -349,8 +345,6 @@ def test_concat_keeps_what_every_member_has_and_checks_join(make):
     assert list(joined.var["shared"]) == list(a.var["shared"])
     np.testing.assert_array_equal(joined.varm["loadings"], a.varm["loadings"])
     assert dict(joined.uns) == {"kept": "same"}
-    with pytest.raises(PlanError, match="join is inner or outer"):
-        concat({"a": a, "b": b}, join="left")
 
 
 @pytest.mark.parametrize("name", ["out.h5ad", "out.h5"])
