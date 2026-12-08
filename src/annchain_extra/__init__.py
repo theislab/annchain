@@ -11,7 +11,7 @@ from annchain_extra._fitted import add_pca, add_whitening, add_zscore
 from annchain_extra._io import load, write
 from annchain_extra._labels import add_mask, add_split_labels
 from annchain_extra._normalize import add_normalized
-from annchain_extra._ops import add_materialized, materialize
+from annchain_extra._ops import add_materialized
 from annchain_extra._reshape import concat, select, sort
 
 __all__ = [
@@ -24,7 +24,6 @@ __all__ = [
     "add_zscore",
     "concat",
     "load",
-    "materialize",
     "select",
     "sort",
     "write",

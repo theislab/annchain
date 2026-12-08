@@ -11,7 +11,6 @@ from annchain_extra import (
     add_split_labels,
     add_whitening,
     add_zscore,
-    materialize,
     select,
 )
 
@@ -278,7 +277,7 @@ def test_a_wide_obs_is_read_whole_without_fragmenting(adata):
     adata.obs = pd.concat([adata.obs, wide], axis=1)
     with warnings.catch_warnings(record=True) as record:
         warnings.simplefilter("always", pd.errors.PerformanceWarning)
-        assert materialize(adata).obs.shape[1] == adata.obs.shape[1]
+        assert select(adata).obs.shape[1] == adata.obs.shape[1]
     assert len(record) == 0
 
 

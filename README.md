@@ -113,9 +113,6 @@ Only arrays in zarr stores can be lazy or backed.
 - `index_unique` (default none): a separator joining a row's name and its member's key. Without it, names repeated
   across members are refused.
 
-`anndata:materialize`: input `adata`; new output `materialized`, the whole object in memory. No parameters.
-Implementation `anndata`.
-
 `anndata:add_materialized`: input `adata`. Implementation `anndata`.
 
 - `use`: a lazy or backed field.
