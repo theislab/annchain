@@ -60,10 +60,6 @@ def ref(f: Field) -> Any:
     return A.from_json(["uns", [f[1]]] if f[0] == "uns" else list(f))
 
 
-def get(adata: ad.AnnData, f: Field) -> Any:
-    return adata[ref(f)]
-
-
 def field_in(p: dict[str, Any], name: str, slots: tuple[str, ...] = SLOTS) -> None:
     """Raise unless parameter ``name``, if given, is one field, ``[slot, key]``, of one of ``slots``."""
     f = p.get(name)
@@ -84,7 +80,7 @@ def check_out_fits_use(p: dict[str, Any], use: str, out: str) -> None:
 
 def mask(adata: ad.AnnData, f: Field) -> np.ndarray:
     """A boolean field as a numpy array; anything else is refused rather than cast."""
-    values = np.asarray(get(adata, f))
+    values = np.asarray(adata[ref(f)])
     if values.dtype != bool:
         raise TypeError(
             f"{format_field(f)} is a mask, so boolean; it is {values.dtype} (make one with anndata:add_mask)"
