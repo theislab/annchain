@@ -122,6 +122,11 @@ def _mode(f: Field, lazy: tuple[Field, ...], backed: tuple[Field, ...]) -> str |
 class AnnDataPaths(InputPaths):
     """A base (zarr or ``.h5ad``) and the zarr stores written for it, read as one AnnData."""
 
+    @functools.cached_property
+    def listed(self) -> _Stores:
+        """Each field's store and encoding, read from metadata once."""
+        return _Stores(self)
+
 
 class AnnDataPathsFieldHandler:
     """The fields of a base and its stores, each a :class:`Stored`, from metadata: no obs or var names are read.
@@ -133,10 +138,10 @@ class AnnDataPathsFieldHandler:
     parse = HANDLER.parse
 
     def fields(self, paths: AnnDataPaths) -> dict[Field, Stored]:
-        return _Stores(paths).where
+        return paths.listed.where
 
     def select(self, paths: AnnDataPaths, fields: Iterable[Field]) -> AnnDataPaths:
-        _Stores(paths).selected(fields)
+        paths.listed.selected(fields)
         return paths
 
 
@@ -201,7 +206,7 @@ def load(
 
 @implementation(load, name="anndata", accepts={}, produces=_read_forms)
 def _load(source, *, fields, lazy, backed):
-    stores = _Stores(source)
+    stores = source.listed
     values: dict[Field, Any] = {}
     by_path: dict[Path, list[Field]] = {}
     for f, (path, _) in stores.selected(fields).items():

@@ -217,6 +217,13 @@ def test_a_written_store_is_read_after_its_base(base, store):
         Plan({"cells": InputPaths([base, store, store])}, [load()]).check()
 
 
+def test_a_load_lists_a_store_once_to_check_and_once_to_run(base, store, monkeypatch):
+    opened, open_group = [], zarr.open_group
+    monkeypatch.setattr(zarr, "open_group", lambda path, **kw: opened.append(path) or open_group(path, **kw))
+    Plan({"cells": InputPaths([base, store])}, [load(fields=[["obs", "picked"]])]).run()
+    assert opened.count(store) == 3  # listed when checked and when run, then read
+
+
 def test_a_store_combines_only_with_its_base(store, tmp_path, make):
     other = make()[:10].copy()
     other.write_zarr(other_base := tmp_path / "other.zarr")
