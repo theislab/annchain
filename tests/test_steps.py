@@ -3,7 +3,7 @@ import warnings
 import numpy as np
 import pandas as pd
 import pytest
-from annchain import PlanStep
+from annchain import get_step
 
 from annchain_extra import (
     add_mask,
@@ -199,7 +199,7 @@ BOUND = {
 @pytest.mark.parametrize(("step", "params", "error", "message"), BOUND.values(), ids=BOUND)
 def test_a_parameter_is_checked_when_bound(step, params, error, message):
     with pytest.raises(error, match=message):
-        PlanStep(step, inputs={}, **params).to_dict()
+        get_step(step).describe(params)
 
 
 def col(adata, axis, name, values):
