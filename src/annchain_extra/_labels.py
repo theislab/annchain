@@ -118,7 +118,7 @@ def add_mask(adata: ad.AnnData, *, use: Field, values: Collection, out: Field):
 
 @implementation(add_mask, name="numpy", accepts={}, produces={})
 def _add_mask(adata, *, use, values, out):
-    column = get(adata, use)
+    column = pd.Series(get(adata, use), copy=False)  # an accessor gives the column's array, not a Series
     possible = column.cat.categories if isinstance(column.dtype, pd.CategoricalDtype) else column.unique()
     values = pd.Index(list(values))
     if len(missing := values[~values.isin(possible)]) > 0:

@@ -1,7 +1,8 @@
 """AnnData as an annchain type: its fields, selected without copying arrays.
 
 A field is :mod:`anndata.acc`'s JSON list: ``["obsm", "pca"]``, ``["layers", null]`` for X, ``["obs", "drug"]`` for a
-column. ``["obsm"]`` is every obsm field and ``[]`` the whole object. In Python, a list or a tuple.
+column, ``["uns", "k"]`` for an uns entry (``["uns", ["k"]]`` there). ``["obsm"]`` is every obsm field and ``[]`` the
+whole object. In Python, a list or a tuple.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import pandas as pd
 from annchain import register_form, register_type
 from annchain.fields import ALL_FIELDS, CollectionHandler, Field
 from annchain.fields.utils import field_is_under_any, format_field
+from anndata.acc import A
 from fast_array_utils import types as fau
 
 SLOTS = ("obs", "var", "obsm", "varm", "obsp", "varp", "layers", "uns")
@@ -53,8 +55,13 @@ def in_memory(input_: str, output: str) -> Any:
     return produces
 
 
+def ref(f: Field) -> Any:
+    """The :mod:`anndata.acc` accessor of one field ``[slot, key]``."""
+    return A.from_json(["uns", [f[1]]] if f[0] == "uns" else list(f))
+
+
 def get(adata: ad.AnnData, f: Field) -> Any:
-    return getattr(adata, f[0])[f[1]]  # layers[None] is X
+    return adata[ref(f)]
 
 
 def field_in(p: dict[str, Any], name: str, slots: tuple[str, ...] = SLOTS) -> None:
@@ -143,7 +150,7 @@ class AnnDataFieldHandler:
         return out
 
     def put(self, adata: ad.AnnData, f: Field, element: Any) -> None:
-        getattr(adata, f[0])[f[1]] = element  # layers[None] is X
+        adata[ref(f)] = element
 
 
 HANDLER = AnnDataFieldHandler()

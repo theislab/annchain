@@ -8,9 +8,9 @@ version = "0.0.1"
 description = "AnnData for annchain: its type, load, write, reshaping and analysis steps"
 readme = "README.md"
 license = { file = "LICENSE" }
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 dependencies = [
-  "anndata>=0.13",
+  "anndata>=0.14",
   "annchain",
   "dask[array]>=2026.11",
   "fast-array-utils>=1.5.1",
@@ -42,8 +42,8 @@ test = [ "pytest" ]
 [tool.hatch]
 envs.hatch-test.dependency-groups = [ "test" ]
 envs.hatch-test.features = [ "scanpy" ]
-# ponytail: annchain from its branch until the APIs these steps use are released
-envs.hatch-test.extra-dependencies = [ "annchain @ git+https://github.com/theislab/annchain.git@codex/typed-steps-and-artifacts" ]
+# ponytail: annchain from main until the APIs these steps use are released
+envs.hatch-test.extra-dependencies = [ "annchain @ git+https://github.com/theislab/annchain.git@main" ]
 
 [tool.pytest.ini_options]
 testpaths = [ "tests" ]
