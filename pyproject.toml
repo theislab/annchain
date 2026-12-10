@@ -1,17 +1,17 @@
 [build-system]
 build-backend = "hatchling.build"
-requires = [ "hatchling" ]
+requires = [ "hatch-vcs", "hatchling" ]
 
 [project]
 name = "annchain-extra"
-version = "0.0.1"
 description = "AnnData for annchain: its type, load, write, reshaping and analysis steps"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.13"
+dynamic = [ "version" ]
 dependencies = [
   "anndata>=0.14",
-  "annchain",
+  "annchain>=0.2",
   "dask[array]>=2026.11",
   "fast-array-utils>=1.5.1",
   "h5py",
@@ -42,8 +42,7 @@ test = [ "pytest" ]
 [tool.hatch]
 envs.hatch-test.dependency-groups = [ "test" ]
 envs.hatch-test.features = [ "scanpy" ]
-# ponytail: annchain from main until the APIs these steps use are released
-envs.hatch-test.extra-dependencies = [ "annchain @ git+https://github.com/theislab/annchain.git@main" ]
+version.source = "vcs"
 
 [tool.pytest.ini_options]
 testpaths = [ "tests" ]
