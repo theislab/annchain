@@ -7,7 +7,7 @@ from annchain import implementation, step
 from annchain.fields import Field
 from fast_array_utils import types as fau
 
-from annchain_extra._fields import ARRAY_SLOTS, HANDLER, READ_FORMS, check_out_fits_use, field_in, ref
+from annchain_anndata._fields import ARRAY_SLOTS, HANDLER, READ_FORMS, check_out_fits_use, field_in, ref
 
 FORMS = {forms[0]: forms for forms in READ_FORMS.values()}
 """A form in memory -> the forms it is read from: itself, lazy and backed."""

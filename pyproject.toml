@@ -3,7 +3,7 @@ build-backend = "hatchling.build"
 requires = [ "hatch-vcs", "hatchling" ]
 
 [project]
-name = "annchain-extra"
+name = "annchain-anndata"
 description = "AnnData for annchain: its type, load, write, reshaping and analysis steps"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -22,19 +22,19 @@ dependencies = [
   "zarrs",
 ]
 optional-dependencies.scanpy = [ "scanpy>=1.11", "scikit-learn>=1.9.1" ] # add_normalized, add_pca, add_zscore
-entry-points."annchain.steps"."anndata:add_mask" = "annchain_extra"
-entry-points."annchain.steps"."anndata:add_materialized" = "annchain_extra"
-entry-points."annchain.steps"."anndata:add_normalized" = "annchain_extra"
-entry-points."annchain.steps"."anndata:add_pca" = "annchain_extra"
-entry-points."annchain.steps"."anndata:add_split_labels" = "annchain_extra"
-entry-points."annchain.steps"."anndata:add_whitening" = "annchain_extra"
-entry-points."annchain.steps"."anndata:add_zscore" = "annchain_extra"
-entry-points."annchain.steps"."anndata:concat" = "annchain_extra"
-entry-points."annchain.steps"."anndata:load" = "annchain_extra"
-entry-points."annchain.steps"."anndata:select" = "annchain_extra"
-entry-points."annchain.steps"."anndata:sort" = "annchain_extra"
-entry-points."annchain.steps"."anndata:write" = "annchain_extra"
-entry-points."annchain.types"."anndata:anndata" = "annchain_extra"
+entry-points."annchain.steps"."anndata:add_mask" = "annchain_anndata"
+entry-points."annchain.steps"."anndata:add_materialized" = "annchain_anndata"
+entry-points."annchain.steps"."anndata:add_normalized" = "annchain_anndata"
+entry-points."annchain.steps"."anndata:add_pca" = "annchain_anndata"
+entry-points."annchain.steps"."anndata:add_split_labels" = "annchain_anndata"
+entry-points."annchain.steps"."anndata:add_whitening" = "annchain_anndata"
+entry-points."annchain.steps"."anndata:add_zscore" = "annchain_anndata"
+entry-points."annchain.steps"."anndata:concat" = "annchain_anndata"
+entry-points."annchain.steps"."anndata:load" = "annchain_anndata"
+entry-points."annchain.steps"."anndata:select" = "annchain_anndata"
+entry-points."annchain.steps"."anndata:sort" = "annchain_anndata"
+entry-points."annchain.steps"."anndata:write" = "annchain_anndata"
+entry-points."annchain.types"."anndata:anndata" = "annchain_anndata"
 
 [dependency-groups]
 test = [ "pytest" ]

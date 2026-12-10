@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 from annchain import get_step
 
-from annchain_extra import (
+from annchain_anndata import (
     add_mask,
     add_pca,
     add_split_labels,

@@ -13,7 +13,7 @@ from annchain import implementation, step
 from annchain.fields import Field
 from fast_array_utils import types as fau
 
-from annchain_extra._fields import (
+from annchain_anndata._fields import (
     ARRAY_FORMS_IN_MEMORY,
     ARRAY_FORMS_LAZY,
     HANDLER,

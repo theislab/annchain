@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from annchain import InputPaths, Plan, PlanError
 
-from annchain_extra import add_mask, add_normalized, add_pca, add_split_labels, add_whitening, add_zscore, load
+from annchain_anndata import add_mask, add_normalized, add_pca, add_split_labels, add_whitening, add_zscore, load
 
 
 def fitted(adata):
