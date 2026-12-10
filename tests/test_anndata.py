@@ -8,12 +8,13 @@ import pandas as pd
 import pytest
 import scipy.sparse as sp
 import zarr
-from annchain import Chain, InputPaths, Plan, PlanError, implementation, register_form, step
-from annchain.fields import Field
+from annchain import Chain, InputPaths, OutputPath, Plan, PlanError, implementation, register_form, step
+from annchain.fields import ALL_FIELDS, Field
 
 from annchain_extra import add_materialized, concat, select, sort
 from annchain_extra import load as load_step
 from annchain_extra import write as write_step
+from annchain_extra._io import _write
 
 
 def load(source="cells", **params):
@@ -430,3 +431,11 @@ def test_a_written_store_holds_only_what_anndata_writes(adata, tmp_path):
 def test_a_string_column_is_written_as_it_is(adata, tmp_path):
     write_step(adata, target=(store := tmp_path / "s.zarr"), fields=[["obs", "drug"]])
     assert ad.read_zarr(store).obs["drug"].tolist() == adata.obs["drug"].tolist()
+
+
+def test_the_write_never_replaces_an_existing_path(adata, tmp_path):
+    (store := tmp_path / "taken.zarr").mkdir()
+    (store / "theirs").write_text("x")
+    with pytest.raises(FileExistsError):
+        _write(adata, target=OutputPath(store), fields=[ALL_FIELDS])
+    assert [p.name for p in store.iterdir()] == ["theirs"]
