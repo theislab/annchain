@@ -6,13 +6,28 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import anndata as ad
+import dask
+import dask.array as da
 import numpy as np
 import pandas as pd
-from annchain import implementation, step
+import scipy.sparse as sp
+import zarr
+from annchain import OutputPath, implementation, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
-from annchain_anndata._fields import ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, ARRAY_SLOTS, field_in, in_memory
+from annchain_anndata._fields import (
+    ARRAY_FORMS_IN_MEMORY,
+    ARRAY_FORMS_LAZY,
+    ARRAY_SLOTS,
+    BACKED_BY_ROWS,
+    BLOCK_ROWS,
+    READ_FORMS,
+    field_in,
+    in_memory,
+    is_backed,
+)
 from annchain_anndata._fields import mask as as_mask
+from annchain_anndata._io import AnnDataPaths, _check_write, _load, _write
 
 
 def _check_select(p) -> None:
@@ -86,25 +101,112 @@ def _check_sort(p) -> None:
         raise ValueError("by names columns, such as [[obs, batch]]")
     if len({f[0] for f in by}) != 1 or by[0][0] not in ("obs", "var"):
         raise ValueError(f"by names columns of one axis, obs or var; got {[list(f) for f in by]}")
+    field_in(p, "mask", (by[0][0],))
+    if p["target"] is not None:
+        if by[0][0] != "obs":
+            raise ValueError("a sort into a target orders cells: sort by obs columns")
+        _check_write(p)
 
 
 @step(
     "anndata:sort",
     default="pandas",
-    reads={"adata": [ALL_FIELDS, "by"]},
+    reads={"adata": [ALL_FIELDS, "by", "mask"]},
     outputs={"sorted": same_fields_as("adata")},
     validate_params=_check_sort,
 )
-def sort(adata: ad.AnnData, *, by: list[Field]):
-    """Stably order cells by obs columns, or features by var columns, keeping ties in input order; in memory."""
+def sort(adata: ad.AnnData, *, by: list[Field], mask: Field | None = None, target: OutputPath | None = None):
+    """Stably order cells by obs columns, or features by var columns, keeping ties in input order.
+
+    Categorical columns sort in category order, missing values last. Only the rows (or columns) of the boolean ``mask``
+    are kept. The result is in memory; with ``target``, the cells are written to that zarr store and read back backed,
+    for data larger than memory: only obs is sorted in memory, and X, the layers and obsm, in memory or backed (dense
+    or CSR), are copied ``BLOCK_ROWS`` cells at a time. Lazy X, layers and obsm are then refused (load them backed);
+    obsp must be in memory.
+    """
 
 
-@implementation(sort, name="pandas", accepts={}, produces=in_memory("adata", "sorted"))
-def _sort(adata, *, by):
+def _order(adata: ad.AnnData, by: list[Field], mask: Field | None) -> np.ndarray:
     axis = by[0][0]
     frame = getattr(adata, axis).reset_index(drop=True)
-    order = frame.sort_values([f[1] for f in by], kind="stable").index.to_numpy()
-    return _select_axis(adata, axis, order)
+    if mask is not None:
+        frame = frame[as_mask(adata, mask)]
+    if mask is not None and len(frame) == 0:
+        raise ValueError(f"nothing selected along {axis}")
+    return frame.sort_values([f[1] for f in by], kind="stable").index.to_numpy()
+
+
+TO_BACKED = {form: forms[2] for forms in READ_FORMS.values() for form in forms}
+"""A form -> that of the same layout read backed."""
+STREAMED = (*ARRAY_FORMS_IN_MEMORY, *BACKED_BY_ROWS)
+
+
+def _sort_accepts(p) -> dict:
+    if p["target"] is None:
+        return {}
+    return {
+        "adata": {("layers",): STREAMED, ("obsm",): (*STREAMED, "anndata:dataframe"), ("obsp",): ARRAY_FORMS_IN_MEMORY}
+    }
+
+
+def _sort_produces(p, inputs) -> dict:
+    if p["target"] is None:
+        return in_memory("adata", "sorted")(p, inputs)
+    backed = {}
+    for f, forms in inputs["adata"].items():
+        if forms and all(i in TO_BACKED for i in forms):  # else unknown until it runs
+            backed[f] = tuple(dict.fromkeys(TO_BACKED[i] for i in forms))
+    return {"sorted": backed}
+
+
+@implementation(sort, name="pandas", accepts=_sort_accepts, produces=_sort_produces)
+def _sort(adata, *, by, mask, target):
+    rows = _order(adata, by, mask)
+    if target is None:
+        return _select_axis(adata, by[0][0], rows)
+    _write(_rows(adata, rows), target=target, fields=[ALL_FIELDS])
+    stored = AnnDataPaths(target.path)
+    arrays = tuple(f for f, w in stored.listed.where.items() if f[0] in ARRAY_SLOTS and w.encoding in READ_FORMS)
+    return _load(stored, fields=(ALL_FIELDS,), lazy=(), backed=arrays)
+
+
+def _read_rows(array: Any, rows: np.ndarray) -> Any:
+    """``array``'s ``rows``, in that order: one read of them sorted, reordered in memory."""
+    up = np.sort(rows)
+    block = array.oindex[up] if isinstance(array, zarr.Array) else array[up]
+    return block[np.searchsorted(up, rows)]
+
+
+def _take(array: Any, rows: np.ndarray) -> Any:
+    """``array``'s ``rows``: indexed in memory, or, if backed, a dask array of blocks read when it is written."""
+    if not is_backed(array):
+        return array.iloc[rows] if isinstance(array, pd.DataFrame) else array[rows]
+    if isinstance(array, zarr.Array):
+        meta = np.empty((0,) * len(array.shape), dtype=array.dtype)
+    else:
+        meta = sp.csr_matrix((0, 0), dtype=array.dtype)
+    blocks = [
+        da.from_delayed(
+            dask.delayed(_read_rows)(array, part), shape=(len(part), *array.shape[1:]), dtype=array.dtype, meta=meta
+        )
+        for part in np.array_split(rows, max(1, -(-len(rows) // BLOCK_ROWS)))
+    ]
+    return da.concatenate(blocks)
+
+
+def _rows(adata: ad.AnnData, rows: np.ndarray) -> ad.AnnData:
+    """``adata``'s ``rows``, in that order; backed arrays become dask arrays read a block at a time when written."""
+    return ad.AnnData(
+        X=None if adata.X is None else _take(adata.X, rows),
+        obs=adata.obs.iloc[rows],
+        var=adata.var,
+        uns=dict(adata.uns),
+        obsm={k: _take(v, rows) for k, v in adata.obsm.items()},
+        layers={k: _take(v, rows) for k, v in adata.layers.items() if k is not None},  # None is X
+        obsp={k: v[rows][:, rows] for k, v in adata.obsp.items()},
+        varm=dict(adata.varm),
+        varp=dict(adata.varp),
+    )
 
 
 def _check_concat(p) -> None:

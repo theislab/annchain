@@ -10,7 +10,9 @@ pip install "annchain-anndata[scanpy]"
 ```
 
 It was released as `annchain-extra` 0.1.0 before it was renamed. The `scanpy` extra adds scanpy and scikit-learn, for
-`add_normalized`, `add_pca` and `add_zscore`.
+`add_normalized`, `add_pca` and `add_zscore`; the `squidpy` extra adds squidpy, for `squidpy:add_spatial_neighbors`. A
+plan using `squidpy:add_spatial_neighbors` without squidpy is refused when it is checked; the scanpy steps fail when
+they run.
 
 ```yaml
 inputs: {cells: cells.zarr}
@@ -65,7 +67,10 @@ holds the obs and var names, so it can also be read as a base.
 - `anndata:write` writes the fields it reads, with the obs and var names, to a new zarr store, as anndata writes it.
   A field may be in only one of a base's stores.
 - `anndata:select` and `anndata:sort` make their output in memory: a backed or lazy field is read into memory, and the
-  planner knows its form.
+  planner knows its form. `anndata:sort` with a `target` instead streams the sorted cells into a zarr store and reads
+  it back backed.
+- `memory_size(source, fields, lazy=, backed=)` gives the bytes such a load reads into memory, from metadata only, so a
+  project can decide before anything runs, e.g. to give `anndata:sort` a `target` above a limit.
 
 ## Steps
 
@@ -101,10 +106,17 @@ Only arrays in zarr stores can be lazy or backed.
   neither, everything is kept.
 - `rename` (default none): `{old: new}` names, applied after selecting.
 
-`anndata:sort`: input `adata`; new output `sorted`, in memory. Implementation `pandas`.
+`anndata:sort`: input `adata`; new output `sorted`, in memory, or backed from `target`. Implementation `pandas`.
 
 - `by`: columns of one axis, such as `[[obs, batch], [obs, time]]`: obs columns order the cells, var columns the
-  features. Ties keep their input order.
+  features. Ties keep their input order; categorical columns sort in category order, missing values last.
+- `mask` (default none): a boolean column of the same axis; only its true rows (columns) are kept, as `anndata:select`
+  then `anndata:sort` would.
+- `target` (default none): a new zarr store, for data larger than memory; `by` are then obs columns. Only obs is
+  sorted in memory: X, the layers and obsm, in memory or backed (dense or CSR), are copied into the store 65536 rows at
+  a time with zarrs' codec pipeline (a backed field is read a block at a time, so it is never in memory whole); obsp,
+  which must be in memory, is permuted in memory. The output is the store loaded with its arrays backed. Lazy X,
+  layers and obsm are refused: load them backed.
 
 `anndata:concat`: input `parts`, a dict of AnnData; new output `adata`. Implementation `anndata`.
 
@@ -136,9 +148,11 @@ an obs column (whose categories also include `none`).
 
 `anndata:add_mask`: input `adata`. Implementation `numpy`.
 
-- `use`: an obs or var column.
-- `values`: a list of values; the mask is true where `use` is one of them.
-- `out`: the boolean column to write, on the same axis.
+- `use`: an obs or var column; without `values`, X, a layer, or an obsm or obsp field (varm or varp for a var `out`),
+  in memory, lazy, or backed dense or CSR (read 65536 rows at a time).
+- `values` (default none): a list of values; the mask is true where `use` is one of them. Without it, the mask is
+  true where the row (column) of `use` has a non-zero entry.
+- `out`: the boolean column to write, on the same axis as `use`.
 
 ### Analysis
 
@@ -170,3 +184,17 @@ an obs column (whose categories also include `none`).
 - `method` (default `zca`): `zca`, `pca` or `cholesky`.
 - `mask_obs` (default none): a boolean obs column; fit on these rows only.
 - `epsilon` (default `1e-8`): added to the covariance's diagonal.
+
+### Spatial (`squidpy` extra)
+
+`squidpy:add_spatial_neighbors`: input `adata`. Implementation `squidpy`. Writes `[obsp, {key}_connectivities]` and
+`[obsp, {key}_distances]`.
+
+- `use`: the obsm field of coordinates.
+- `key` (default `spatial`).
+- `library` (default `[]`): obs columns; neighbours never cross their values (one graph per combination).
+- `mask_obs` (default none): a boolean obs column; only these rows are connected. Rows outside it, or with a `library`
+  value missing, get no neighbours. With no row to connect the graphs are empty.
+- `delaunay` (default `false`), `radius` (default none), `n_neighs` (default `6`): Delaunay if `delaunay` (edges longer
+  than `radius` dropped, if given), else every neighbour within `radius` if it is set, else the `n_neighs` nearest. kNN
+  needs more than `n_neighs` cells in each library; fewer raise.

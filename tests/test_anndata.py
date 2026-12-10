@@ -385,7 +385,7 @@ def test_concat_keeps_what_every_member_has(make):
 
 @pytest.mark.parametrize("name", ["out.h5ad", "out.h5"])
 def test_a_write_to_an_h5ad_target_is_refused(base, tmp_path, name):
-    with pytest.raises(PlanError, match="writes a zarr store"):
+    with pytest.raises(PlanError, match="is a zarr store, not"):
         Plan(
             {"cells": InputPaths(base)}, [load(fields=[("layers", None)]), write(tmp_path / name, [("layers", None)])]
         ).check()
@@ -412,10 +412,10 @@ def test_concat_takes_in_memory_and_lazy_members_not_backed_ones(base):
     assert concat(frames, index_unique="-").obsm["df"].shape == (440, 1)
 
 
-def test_loading_and_writing_need_neither_scanpy_nor_scikit_learn(tmp_path):
+def test_loading_and_writing_need_neither_scanpy_scikit_learn_nor_squidpy(tmp_path):
     code = f"""
 import sys
-sys.modules["scanpy"] = sys.modules["sklearn"] = None
+sys.modules["scanpy"] = sys.modules["sklearn"] = sys.modules["squidpy"] = None
 import anndata as ad, numpy as np, annchain_anndata
 annchain_anndata.write(ad.AnnData(np.ones((2, 2))), target={str(tmp_path / "a.zarr")!r})
 """
@@ -439,3 +439,40 @@ def test_the_write_never_replaces_an_existing_path(adata, tmp_path):
     with pytest.raises(FileExistsError):
         _write(adata, target=OutputPath(store), fields=[ALL_FIELDS])
     assert [p.name for p in store.iterdir()] == ["theirs"]
+
+
+@pytest.mark.parametrize("step", [select, sort])
+def test_a_mask_that_keeps_nothing_raises(adata, step):
+    adata.obs["keep"] = False
+    params = {"by": [["obs", "drug"]]} if step is sort else {}
+    with pytest.raises(ValueError, match="nothing selected along obs"):
+        step(adata, mask=["obs", "keep"], **params)
+
+
+def test_sort_with_a_mask_is_select_then_sort(adata):
+    adata.obs["keep"] = np.arange(adata.n_obs) % 3 != 0
+    expected = sort(select(adata, mask=["obs", "keep"]), by=[["obs", "drug"]])
+    got = sort(adata, by=[["obs", "drug"]], mask=["obs", "keep"])
+    assert (got.obs_names == expected.obs_names).all() and (got.X != expected.X).nnz == 0
+
+
+def test_sort_of_no_cells_is_empty(adata):
+    assert sort(adata[:0].copy(), by=[["obs", "drug"]]).n_obs == 0
+
+
+def test_sort_refuses_a_mask_of_the_other_axis(adata):
+    step = {"step": "anndata:sort", "inputs": {"adata": "a"}, "by": [["obs", "drug"]], "mask": ["var", "keep"]}
+    with pytest.raises(PlanError, match="mask is one field of obs"):
+        Plan({"a": adata}, [step]).check()
+
+
+READS_NUMPY, _ = reader(("annchain:numpy", "annchain:scipy-csc"))
+
+
+@pytest.mark.parametrize(("target", "form"), [(False, "annchain:scipy-csr"), (True, "anndata:csr-dataset")])
+def test_a_sort_is_in_memory_or_backed_from_its_target_before_anything_runs(base, tmp_path, target, form):
+    sort_ = {"step": "anndata:sort", "inputs": {"adata": "adata"}, "by": [["obs", "drug"]]}
+    sort_ |= {"target": str(tmp_path / "s.zarr")} if target else {}
+    steps = [load(backed=[("layers", None)]), sort_, READS_NUMPY | {"inputs": {"adata": "sorted"}}]
+    with pytest.raises(PlanError, match=rf"'sorted'\[layers, null\] is {form}, expected"):
+        Plan({"cells": InputPaths(base)}, steps).check()

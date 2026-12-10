@@ -4,13 +4,26 @@ from collections.abc import Collection
 from typing import Any
 
 import anndata as ad
+import dask.array as da
 import numpy as np
 import pandas as pd
+import scipy.sparse as sp
 from annchain import implementation, step
 from annchain.fields import Field
 from annchain.fields.utils import format_field
+from fast_array_utils import stats
 
-from annchain_anndata._fields import HANDLER, field_in, mask, ref
+from annchain_anndata._fields import (
+    ARRAY_FORMS_IN_MEMORY,
+    ARRAY_FORMS_LAZY,
+    BACKED_BY_ROWS,
+    BLOCK_ROWS,
+    HANDLER,
+    field_in,
+    is_backed,
+    mask,
+    ref,
+)
 
 LABELS = ["train", "val", "test", "all", "none"]
 
@@ -101,8 +114,13 @@ def _add_split_labels(adata, *, out, group_by, shared, test, val, test_frac, val
 def _check_mask(p) -> None:
     if isinstance(p["values"], str):
         raise TypeError(f"values is a list of values, e.g. [{p['values']!r}]")
-    field_in(p, "use", ("obs", "var"))
-    field_in(p, "out", (p["use"][0],))  # a column of the same axis
+    if p["values"] is None:
+        field_in(p, "out", ("obs", "var"))
+        axis = p["out"][0]
+        field_in(p, "use", ("layers", f"{axis}m", f"{axis}p"))
+    else:
+        field_in(p, "use", ("obs", "var"))
+        field_in(p, "out", (p["use"][0],))  # a column of the same axis
 
 
 @step(
@@ -112,12 +130,54 @@ def _check_mask(p) -> None:
     writes={"adata": ["out"]},
     validate_params=_check_mask,
 )
-def add_mask(adata: ad.AnnData, *, use: Field, values: Collection, out: Field):
-    """A boolean obs or var field: where ``use`` (a column of the same axis) is one of ``values``."""
+def add_mask(adata: ad.AnnData, *, use: Field, out: Field, values: Collection | None = None):
+    """A boolean obs or var field: where ``use``, a column of the same axis, is one of ``values``.
+
+    Without ``values``, ``use`` is X, a layer, or an obsm or obsp field (varm or varp for a var ``out``), and the mask
+    is true where its row (column) has a non-zero entry: with ``anndata:select``'s ``mask``, it drops cells with no
+    expression. ``use`` is in memory, lazy, or backed as a dense array or CSR (read ``BLOCK_ROWS`` rows at a time).
+    """
 
 
-@implementation(add_mask, name="numpy", accepts={}, produces={})
-def _add_mask(adata, *, use, values, out):
+def _nonzero_entries(block: Any) -> Any:
+    """Where ``block`` is not zero; a sparse one from its stored values (``!=`` would canonicalize it in place)."""
+    if sp.issparse(block):
+        return type(block)((block.data != 0, block.indices, block.indptr), shape=block.shape)
+    return block != 0
+
+
+def _nonzero(x: Any, along: int) -> np.ndarray:
+    """Whether each row (``along=1``) or column (``along=0``) of ``x`` has a non-zero entry."""
+
+    def count(block) -> np.ndarray:  # per row (column); asarray computes a dask sum
+        entries = (
+            block.map_blocks(_nonzero_entries, dtype=bool) if isinstance(block, da.Array) else _nonzero_entries(block)
+        )
+        return np.asarray(stats.sum(entries, axis=along)).ravel()
+
+    if is_backed(x):  # a block of rows at a time
+        blocks = (count(x[i : i + BLOCK_ROWS]) for i in range(0, x.shape[0], BLOCK_ROWS))
+        counts = np.concatenate([np.zeros(0, int), *blocks]) if along == 1 else sum(blocks, np.zeros(x.shape[1], int))
+    else:
+        counts = count(x)
+    return counts > 0
+
+
+@implementation(
+    add_mask,
+    name="numpy",
+    accepts=lambda p: (
+        {}
+        if p["values"] is not None
+        else {"adata": {"use": (*ARRAY_FORMS_IN_MEMORY, *ARRAY_FORMS_LAZY, *BACKED_BY_ROWS)}}
+    ),
+    produces={},
+)
+def _add_mask(adata, *, use, out, values):
+    if values is None:
+        along = 0 if out[0] == "var" and use[0] == "layers" else 1  # varm and varp rows are features
+        HANDLER.put(adata, out, _nonzero(adata[ref(use)], along))
+        return
     column = pd.Series(adata[ref(use)], copy=False)  # an accessor gives the column's array, not a Series
     possible = column.cat.categories if isinstance(column.dtype, pd.CategoricalDtype) else column.unique()
     values = pd.Index(list(values))

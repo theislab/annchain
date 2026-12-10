@@ -31,7 +31,7 @@ MODES = (None, "lazy", "backed")
 
 @contextmanager
 def zarrs() -> Iterator[None]:
-    """Zarrs' codec pipeline, for the reads and writes inside the block (lazy and backed arrays read later use zarr's)."""
+    """Zarrs' codec pipeline, for the arrays opened inside the block (lazy arrays, opened when computed, use zarr's)."""
     with zarr.config.set({"codec_pipeline.path": "zarrs.ZarrsCodecPipeline"}):
         yield
 
@@ -80,6 +80,14 @@ class Stored(NamedTuple):
 
     path: Path
     encoding: str | None
+
+
+def _nbytes(elem: Any) -> int:
+    """The bytes an element takes in memory, from metadata: its arrays' sizes summed (a sparse matrix's data, indices
+    and indptr; a categorical's codes and categories). Variable-length strings count as their pointers only."""
+    if hasattr(elem, "nbytes"):  # a zarr array or an h5py dataset
+        return int(elem.nbytes)
+    return sum(_nbytes(elem[k]) for k in elem)
 
 
 class _Stores:
@@ -146,6 +154,33 @@ class AnnDataPathsFieldHandler:
 
 
 register_type(AnnDataPaths, name="anndata:paths", handler=AnnDataPathsFieldHandler())
+
+
+def memory_size(
+    source: str | Path | Iterable[str | Path],
+    fields: Iterable[Any] = (ALL_FIELDS,),
+    *,
+    lazy: Iterable[Any] = (),
+    backed: Iterable[Any] = (),
+) -> int:
+    """Bytes that ``anndata:load`` with these ``fields``, ``lazy`` and ``backed`` reads into memory, from metadata.
+
+    ``source`` is the load's: a base and its stores. Fields read lazy or backed count nothing; obs and var names are
+    not counted, and strings count as their pointers only, so it is a lower bound. A project decides with it before
+    anything runs, e.g. to write a store and train from it above a limit.
+    """
+    fields, lazy, backed = (tuple(map(HANDLER.parse, fs)) for fs in (fields, lazy, backed))
+    _check_load({"fields": fields, "lazy": lazy, "backed": backed})
+    listed = AnnDataPaths(source).listed
+    if len(missing := [format_field(f) for f in fields if len(listed.selected([f])) == 0]) > 0:
+        raise KeyError(f"{source} has no {', '.join(missing)}")
+    read = [(f, w.path) for f, w in listed.selected(fields).items() if _mode(f, lazy, backed) is None]
+    total = 0
+    for path in {p for _, p in read}:
+        with _open(path) as g:
+            elements = _elements(g)
+            total += sum(_nbytes(elements[f]) for f, p in read if p == path)
+    return total
 
 
 def _read_forms(p, inputs) -> dict[str, dict[Field, str]]:
@@ -220,7 +255,11 @@ def _load(source, *, fields, lazy, backed):
                     if mode == "lazy":
                         value = read_elem_lazy(elem)
                     elif mode == "backed":
-                        value = elem if isinstance(elem, zarr.Array) else ad.io.sparse_dataset(elem)
+                        value = elem
+                        if not isinstance(elem, zarr.Array):
+                            value = ad.io.sparse_dataset(elem)
+                            for part in ("_indptr", "_indices", "_data"):  # opened on first use: open them under zarrs
+                                getattr(value, part)
                     else:
                         value = ad.io.read_elem(elem)
                     values[f] = value
@@ -238,7 +277,7 @@ def _load(source, *, fields, lazy, backed):
 
 def _check_write(p) -> None:
     if Path(p["target"]).suffix in H5:
-        raise ValueError(f"anndata:write writes a zarr store, not {Path(p['target']).suffix}: {p['target']}")
+        raise ValueError(f"the target is a zarr store, not {Path(p['target']).suffix}: {p['target']}")
 
 
 @step("anndata:write", default="anndata", reads={"adata": ["fields"]}, validate_params=_check_write)

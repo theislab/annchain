@@ -14,6 +14,7 @@ from typing import Any
 import anndata as ad
 import numpy as np
 import pandas as pd
+import zarr
 from annchain import register_form, register_type
 from annchain.fields import ALL_FIELDS, CollectionHandler, Field
 from annchain.fields.utils import field_is_under_any, format_field
@@ -34,6 +35,17 @@ READ_FORMS = {
 }
 """Encoding -> its form read into memory, lazy and backed."""
 ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, _ = zip(*READ_FORMS.values(), strict=True)
+BACKED_BY_ROWS = ("annchain:zarr-array", "anndata:csr-dataset")
+"""The backed forms read a block of rows at a time; a CSC dataset would read all of it for every block."""
+BLOCK_ROWS = 65536
+"""Rows a backed array is read (and written) at a time."""
+
+
+def is_backed(x: Any) -> bool:
+    """Whether ``x`` is an array left on disk: a zarr array or an AnnData sparse dataset."""
+    return isinstance(x, zarr.Array | ad.abc.CSRDataset | ad.abc.CSCDataset)
+
+
 ARRAY_SLOTS = SLOTS[2:-1]
 IN_MEMORY = {form: forms[0] for forms in READ_FORMS.values() for form in forms} | {
     "anndata:series": "anndata:series",
