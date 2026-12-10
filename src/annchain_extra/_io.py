@@ -248,5 +248,6 @@ def write(adata: ad.AnnData, *, target: OutputPath, fields: list[Field] = [ALL_F
 
 @implementation(write, name="anndata", accepts={}, produces={})
 def _write(adata, *, target, fields):
+    target.path.mkdir()  # fails if the path exists: a target is never replaced
     with zarrs(), ad.settings.override(auto_shard_zarr_v3=True):
         adata.write_zarr(target.path, convert_strings_to_categoricals=False)  # converting changes adata in place
