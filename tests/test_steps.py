@@ -206,7 +206,7 @@ BOUND = {
 @pytest.mark.parametrize(("step", "params", "error", "message"), BOUND.values(), ids=BOUND)
 def test_a_parameter_is_checked_when_bound(step, params, error, message):
     with pytest.raises(error, match=message):
-        get_step(step).describe(params)
+        get_step(step).bind(params)
 
 
 def col(adata, axis, name, values):
