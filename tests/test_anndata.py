@@ -11,10 +11,10 @@ import zarr
 from annchain import Chain, InputPaths, OutputPath, Plan, PlanError, implementation, register_form, step
 from annchain.fields import ALL_FIELDS, Field
 
-from annchain_extra import add_materialized, concat, select, sort
-from annchain_extra import load as load_step
-from annchain_extra import write as write_step
-from annchain_extra._io import _write
+from annchain_anndata import add_materialized, concat, select, sort
+from annchain_anndata import load as load_step
+from annchain_anndata import write as write_step
+from annchain_anndata._io import _write
 
 
 def load(source="cells", **params):
@@ -416,8 +416,8 @@ def test_loading_and_writing_need_neither_scanpy_nor_scikit_learn(tmp_path):
     code = f"""
 import sys
 sys.modules["scanpy"] = sys.modules["sklearn"] = None
-import anndata as ad, numpy as np, annchain_extra
-annchain_extra.write(ad.AnnData(np.ones((2, 2))), target={str(tmp_path / "a.zarr")!r})
+import anndata as ad, numpy as np, annchain_anndata
+annchain_anndata.write(ad.AnnData(np.ones((2, 2))), target={str(tmp_path / "a.zarr")!r})
 """
     subprocess.run([sys.executable, "-c", code], check=True)
 

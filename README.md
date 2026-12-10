@@ -1,4 +1,4 @@
-# annchain-extra
+# annchain-anndata
 
 AnnData for [annchain](https://github.com/theislab/annchain): the `anndata:anndata` type and the steps below, registered
 through the `annchain.types` and `annchain.steps` entry points. A field of an AnnData is named by a JSON list:
@@ -6,11 +6,11 @@ through the `annchain.types` and `annchain.steps` entry points. A field of an An
 [bases and stores](#bases-and-stores).
 
 ```bash
-pip install git+https://github.com/theislab/annchain.git "annchain-extra[scanpy] @ git+https://github.com/theislab/annchain-extra.git"
+pip install "annchain-anndata[scanpy]"
 ```
 
-Install annchain from GitHub in the same command: alone, annchain-extra takes the older `annchain` 0.1.0 from PyPI.
-The `scanpy` extra adds scanpy and scikit-learn, for `add_normalized`, `add_pca` and `add_zscore`.
+It was released as `annchain-extra` 0.1.0 before it was renamed. The `scanpy` extra adds scanpy and scikit-learn, for
+`add_normalized`, `add_pca` and `add_zscore`.
 
 ```yaml
 inputs: {cells: cells.zarr}
@@ -69,7 +69,7 @@ holds the obs and var names, so it can also be read as a base.
 
 ## Steps
 
-In Python each step is a function of `annchain_extra` with the same name: `annchain_extra.add_pca` is
+In Python each step is a function of `annchain_anndata` with the same name: `annchain_anndata.add_pca` is
 `anndata:add_pca`. Its data inputs come first; the parameters below are keyword arguments. A parameter without a
 default is required. `annchain bind STEP --set KEY=VALUE ...` shows what a step reads and writes with given parameters.
 

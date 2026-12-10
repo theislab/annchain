@@ -11,8 +11,8 @@ import pandas as pd
 from annchain import implementation, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
-from annchain_extra._fields import ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, ARRAY_SLOTS, field_in, in_memory
-from annchain_extra._fields import mask as as_mask
+from annchain_anndata._fields import ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, ARRAY_SLOTS, field_in, in_memory
+from annchain_anndata._fields import mask as as_mask
 
 
 def _check_select(p) -> None:

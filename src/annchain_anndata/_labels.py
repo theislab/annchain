@@ -10,7 +10,7 @@ from annchain import implementation, step
 from annchain.fields import Field
 from annchain.fields.utils import format_field
 
-from annchain_extra._fields import HANDLER, field_in, mask, ref
+from annchain_anndata._fields import HANDLER, field_in, mask, ref
 
 LABELS = ["train", "val", "test", "all", "none"]
 
