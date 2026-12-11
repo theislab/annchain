@@ -260,13 +260,18 @@ WRONG_DATA = {
     "select names not there": (lambda a: select(a, names=["c0", "x"]), KeyError, r"1 obs names are not there"),
     "select names repeated": (lambda a: select(a, names=["c0", "c0"]), ValueError, "names repeat"),
     "select nothing": (lambda a: select(first(a, 0), mask=["obs", "first"]), ValueError, "nothing selected along obs"),
-    "rename one not selected": (
-        lambda a: select(a, axis="var", names=["m0"], rename={"m1": "x"}),
+    "rename one not there": (
+        lambda a: select(a, axis="var", rename={"x": "y"}),
         KeyError,
-        "not selected",
+        r"rename names \['x'\], which are not var names",
+    ),
+    "select an old name after renaming it": (
+        lambda a: select(a, axis="var", names=["m0"], rename={"m0": "CD41"}),
+        KeyError,
+        r"1 var names are not there, e.g. \['m0'\]",
     ),
     "rename into a repeat": (
-        lambda a: select(a, axis="var", names=["m0", "m1"], rename={"m0": "m1"}),
+        lambda a: select(a, axis="var", names=["m2"], rename={"m0": "m1"}),
         ValueError,
         r"rename makes var names repeat: \['m1'\]",
     ),

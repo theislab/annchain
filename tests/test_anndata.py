@@ -315,8 +315,8 @@ def test_a_materialized_field_is_a_writeable_copy_in_memory(adata, tmp_path, den
     np.testing.assert_array_equal(sp.csr_matrix(m).toarray(), sp.csr_matrix(adata.X).toarray() * 2)
 
 
-def test_select_by_names_reorders_and_renames(adata):
-    out = select(adata, axis="var", names=["m3", "m0", "m1"], rename={"m0": "CD41"})
+def test_select_renames_then_reorders_by_the_new_names(adata):
+    out = select(adata, axis="var", names=["m3", "CD41", "m1"], rename={"m0": "CD41", "m2": "x"})
     assert list(out.var_names) == ["m3", "CD41", "m1"]
     assert adata.n_vars == 6  # the input is untouched
     np.testing.assert_array_equal(out.X.toarray()[:, 1], adata.X.toarray()[:, 0])

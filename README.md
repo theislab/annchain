@@ -101,10 +101,10 @@ Only arrays in zarr stores can be lazy or backed.
 `anndata:select`: input `adata`; new output `selected`, in memory. Implementation `anndata`.
 
 - `axis` (default `obs`): `obs` selects rows, `var` columns.
-- `names` (default none): the names to keep, in this order.
+- `names` (default none): the names to keep, in this order, after `rename`.
 - `mask` (default none): a boolean field of `axis` that picks what to keep. Give `names` or `mask`, not both; with
   neither, everything is kept.
-- `rename` (default none): `{old: new}` names, applied after selecting.
+- `rename` (default none): `{old: new}` names, applied before selecting.
 
 `anndata:sort`: input `adata`; new output `sorted`, in memory, or backed from `target`. Implementation `pandas`.
 

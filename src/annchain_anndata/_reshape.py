@@ -55,11 +55,12 @@ def select(
     mask: Field | None = None,
     rename: Mapping[str, str] | None = None,
 ):
-    """Select and optionally rename rows or columns.
+    """Optionally rename, then select rows or columns.
 
-    The rows (``axis="obs"``) or columns (``"var"``) a boolean ``mask`` field or a ``names`` list picks, in that
-    order, so inputs selected with one list line up. ``rename`` then renames some of them. Without ``names`` and
-    ``mask``, everything is kept (a pure rename). The result is in memory: lazy and backed fields are read.
+    ``rename`` first renames some rows (``axis="obs"``) or columns (``"var"``); ``names`` then uses the new names.
+    The rows or columns a boolean ``mask`` field or a ``names`` list picks are kept, in that order, so inputs selected
+    with one list line up. Without ``names`` and ``mask``, everything is kept (a pure rename). The result is in
+    memory: lazy and backed fields are read.
     """
 
 
@@ -70,28 +71,28 @@ def _select_axis(adata: ad.AnnData, axis: str, indexer) -> ad.AnnData:
 @implementation(select, name="anndata", accepts={}, produces=in_memory("adata", "selected"))
 def _select(adata, *, axis, names, mask: Field | None, rename):
     index: pd.Index = getattr(adata, f"{axis}_names")
+    if rename is not None and len(rename) > 0:
+        if unknown := sorted(set(rename) - set(index)):
+            raise KeyError(f"rename names {unknown}, which are not {axis} names")
+        index = index.map(lambda n: rename.get(n, n))
+        if repeats := sorted(set(index[index.duplicated()]) & set(rename.values())):
+            raise ValueError(f"rename makes {axis} names repeat: {repeats}")
     keep: Any
     if mask is not None:
         keep = np.flatnonzero(as_mask(adata, mask))  # positions: names may repeat
     elif names is not None:
-        keep = pd.Index([str(n) for n in names])
-        if len(missing := keep.difference(index)):
+        wanted = pd.Index([str(n) for n in names])
+        if len(missing := wanted.difference(index)):
             raise KeyError(f"{len(missing)} {axis} names are not there, e.g. {list(missing[:3])}")
-        if keep.has_duplicates:
+        if wanted.has_duplicates:
             raise ValueError("names repeat")
+        keep = index.get_indexer(wanted)
     else:
         keep = np.arange(len(index))
     if len(keep) == 0:
         raise ValueError(f"nothing selected along {axis}")
     out = _select_axis(adata, axis, keep)
-    if rename is not None and len(rename) > 0:
-        current = getattr(out, f"{axis}_names")
-        if unknown := sorted(set(rename) - set(current)):
-            raise KeyError(f"rename names {unknown}, which are not selected")
-        new = current.map(lambda n: rename.get(n, n))
-        if new.has_duplicates:
-            raise ValueError(f"rename makes {axis} names repeat: {sorted(new[new.duplicated()])}")
-        setattr(out, f"{axis}_names", new)
+    setattr(out, f"{axis}_names", index[keep])
     return out
 
 
