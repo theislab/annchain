@@ -162,6 +162,7 @@ def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, mon
     adata.obsm["meta"] = pd.DataFrame({"depth": np.arange(adata.n_obs)}, index=adata.obs_names)
     adata.varm["pca"] = np.arange(adata.n_vars * 2.0).reshape(-1, 2)
     adata.uns["note"] = "kept"
+    adata.uns["features"] = np.arange(3.0)  # an array outside X, layers and obsm stays in memory
     adata.write_zarr(store := tmp_path / "t.zarr")
     memory = Plan({"t": InputPaths(store)}, _chain("t")).run()["sorted"]
     target = tmp_path / "sorted.zarr"
@@ -177,6 +178,7 @@ def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, mon
     np.testing.assert_array_equal(streamed.obsm["meta"]["depth"], memory.obsm["meta"]["depth"])
     np.testing.assert_array_equal(streamed.varm["pca"][...], adata.varm["pca"])
     assert streamed.uns["note"] == "kept"
+    np.testing.assert_array_equal(streamed.uns["features"], adata.uns["features"])
     graph = streamed.obsp["spatial_connectivities"].to_memory()
     assert graph.nnz > 0 and (graph != memory.obsp["spatial_connectivities"]).nnz == 0
     keys = memory.obs["split"].astype(str) + "/" + memory.obs["sample"].astype(str)

@@ -154,8 +154,8 @@ def _sort_produces(p, inputs) -> dict:
     if p["target"] is None:
         return in_memory("adata", "sorted")(p, inputs)
     backed = {}
-    for f, forms in inputs["adata"].items():
-        if forms and all(i in TO_BACKED for i in forms):  # else unknown until it runs
+    for f, forms in inputs["adata"].items():  # the fields _sort opens backed; forms is None when unknown
+        if f[0] in ARRAY_SLOTS and forms is not None and len(forms) > 0 and all(i in TO_BACKED for i in forms):
             backed[f] = tuple(dict.fromkeys(TO_BACKED[i] for i in forms))
     return {"sorted": backed}
 
@@ -190,7 +190,7 @@ def _take(array: Any, rows: np.ndarray) -> Any:
         da.from_delayed(
             dask.delayed(_read_rows)(array, part), shape=(len(part), *array.shape[1:]), dtype=array.dtype, meta=meta
         )
-        for part in np.array_split(rows, max(1, -(-len(rows) // BLOCK_ROWS)))
+        for part in np.split(rows, range(BLOCK_ROWS, len(rows), BLOCK_ROWS))  # equal blocks: regular zarr chunks
     ]
     return da.concatenate(blocks)
 
