@@ -2,9 +2,6 @@
 
 ``anndata:load`` and ``anndata:write`` read and write zarr (or ``.h5ad``) stores with zarrs' codec pipeline;
 ``anndata:select``, ``anndata:sort`` and ``anndata:concat`` make a new AnnData.
-
-Each step's implementation is named after the library it calls; other packages add theirs under their own prefix
-(``implementation(add_pca, name="rapids:gpu", ...)``).
 """
 
 from annchain_anndata._fitted import add_pca, add_whitening, add_zscore

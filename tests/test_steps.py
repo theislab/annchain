@@ -55,25 +55,19 @@ BOUND = {
     "a field of no slot": ("anndata:add_pca", PCA | {"use": ["foo", "x"]}, ValueError, "not an AnnData field"),
     "out of materialized not one field": (
         "anndata:add_materialized",
-        {"use": X, "out": ["layers"], "form": "annchain:scipy-csr"},
+        {"use": X, "out": ["layers"]},
         ValueError,
         "out is one field",
     ),
-    "a materialized form not in memory": (
-        "anndata:add_materialized",
-        {"use": X, "out": ["layers", "m"], "form": "x:y"},
-        ValueError,
-        r"form is one of \('annchain:numpy'",
-    ),
     "a materialized column": (
         "anndata:add_materialized",
-        {"use": ["obs", "a"], "out": ["obs", "m"], "form": "annchain:numpy"},
+        {"use": ["obs", "a"], "out": ["obs", "m"]},
         ValueError,
         "out is one field of obsm or varm or obsp or varp or layers",
     ),
     "a materialized layer of obsm": (
         "anndata:add_materialized",
-        {"use": ["obsm", "p"], "out": ["layers", "m"], "form": "annchain:numpy"},
+        {"use": ["obsm", "p"], "out": ["layers", "m"]},
         ValueError,
         "out in layers needs use in layers",
     ),

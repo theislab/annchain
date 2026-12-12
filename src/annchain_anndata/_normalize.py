@@ -4,10 +4,10 @@ from typing import Any
 
 import anndata as ad
 import numpy as np
-from annchain import implementation, step
+from annchain import step
 from annchain.fields import Field
 
-from annchain_anndata._fields import ARRAY_FORMS_IN_MEMORY, HANDLER, check_out_fits_use, field_in, ref
+from annchain_anndata._fields import HANDLER, check_out_fits_use, field_in, in_memory, ref
 
 
 def _check_normalized(p) -> None:
@@ -18,10 +18,10 @@ def _check_normalized(p) -> None:
 
 @step(
     "anndata:add_normalized",
-    default="scanpy",
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
     validate_params=_check_normalized,
+    check=in_memory("use"),
 )
 def add_normalized(
     adata: ad.AnnData,
@@ -32,15 +32,6 @@ def add_normalized(
     log1p: bool = True,
 ):
     """Each row scaled to ``target_sum`` total counts, then ``log1p``, as float32; sparse stays sparse, in its format."""
-
-
-@implementation(
-    add_normalized,
-    name="scanpy",
-    accepts={"adata": {"use": ARRAY_FORMS_IN_MEMORY}},
-    produces=lambda p, inputs: {"adata": {"out": inputs["adata"].get(p["use"]) or ARRAY_FORMS_IN_MEMORY}},
-)
-def _add_normalized(adata, *, use, out, target_sum, log1p):
     import scanpy as sc
 
     x = adata[ref(use)]

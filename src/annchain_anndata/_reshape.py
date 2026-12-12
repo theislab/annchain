@@ -8,10 +8,12 @@ from typing import Any
 import anndata as ad
 import numpy as np
 import pandas as pd
-from annchain import implementation, step
+from annchain import step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
+from annchain.fields.utils import format_field
+from fast_array_utils import types as fau
 
-from annchain_anndata._fields import ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, ARRAY_SLOTS, field_in, in_memory
+from annchain_anndata._fields import field_in
 from annchain_anndata._fields import mask as as_mask
 
 
@@ -25,9 +27,12 @@ def _check_select(p) -> None:
     field_in(p, "mask", (p["axis"],))
 
 
+def _select_axis(adata: ad.AnnData, axis: str, indexer) -> ad.AnnData:
+    return (adata[indexer] if axis == "obs" else adata[:, indexer]).to_memory(copy=True)
+
+
 @step(
     "anndata:select",
-    default="anndata",
     reads={"adata": [ALL_FIELDS, "mask"]},
     outputs={"selected": same_fields_as("adata")},
     validate_params=_check_select,
@@ -46,14 +51,6 @@ def select(
     order, so inputs selected with one list line up. ``rename`` then renames some of them. Without ``names`` and
     ``mask``, everything is kept (a pure rename). The result is in memory: lazy and backed fields are read.
     """
-
-
-def _select_axis(adata: ad.AnnData, axis: str, indexer) -> ad.AnnData:
-    return (adata[indexer] if axis == "obs" else adata[:, indexer]).to_memory(copy=True)
-
-
-@implementation(select, name="anndata", accepts={}, produces=in_memory("adata", "selected"))
-def _select(adata, *, axis, names, mask: Field | None, rename):
     index: pd.Index = getattr(adata, f"{axis}_names")
     keep: Any
     if mask is not None:
@@ -90,17 +87,12 @@ def _check_sort(p) -> None:
 
 @step(
     "anndata:sort",
-    default="pandas",
     reads={"adata": [ALL_FIELDS, "by"]},
     outputs={"sorted": same_fields_as("adata")},
     validate_params=_check_sort,
 )
 def sort(adata: ad.AnnData, *, by: list[Field]):
     """Stably order cells by obs columns, or features by var columns, keeping ties in input order; in memory."""
-
-
-@implementation(sort, name="pandas", accepts={}, produces=in_memory("adata", "sorted"))
-def _sort(adata, *, by):
     axis = by[0][0]
     frame = getattr(adata, axis).reset_index(drop=True)
     order = frame.sort_values([f[1] for f in by], kind="stable").index.to_numpy()
@@ -112,12 +104,17 @@ def _check_concat(p) -> None:
         raise ValueError(f"join is inner or outer, not {p['join']!r}")
 
 
+def _not_backed(p, inputs) -> None:
+    if backed := [format_field(f) for f, x in inputs["parts"].items() if isinstance(x, fau.CSDataset | fau.ZarrArray)]:
+        raise TypeError(f"{backed} are backed; concat takes members in memory or lazy")
+
+
 @step(
     "anndata:concat",
-    default="anndata",
     reads={"parts": [ALL_FIELDS]},
     outputs={"adata": (ad.AnnData, [ALL_FIELDS])},
     validate_params=_check_concat,
+    check=_not_backed,
 )
 def concat(parts: dict[str, ad.AnnData], *, label: str = "part", join: str = "inner", index_unique: str | None = None):
     """The members stacked along obs, ``obs[label]`` naming each row's member.
@@ -126,17 +123,6 @@ def concat(parts: dict[str, ad.AnnData], *, label: str = "part", join: str = "in
     a row's name and its member's key to make the names unique. Without it, names repeated across members are refused.
     Arrays are in memory or lazy: backed members are refused.
     """
-
-
-@implementation(
-    concat,
-    name="anndata",
-    accepts={
-        "parts": {(slot,): (*ARRAY_FORMS_IN_MEMORY, *ARRAY_FORMS_LAZY, "anndata:dataframe") for slot in ARRAY_SLOTS}
-    },
-    produces={},
-)
-def _concat(parts, *, label, join, index_unique):
     names = pd.Index(np.concatenate([p.obs_names for p in parts.values()]))
     if index_unique is None and not names.is_unique:
         repeated = list(names[names.duplicated()].unique()[:3])

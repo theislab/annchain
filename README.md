@@ -22,9 +22,6 @@ steps:
 
 A later plan reads `[cells.zarr, pca.zarr]` as one AnnData.
 
-Each implementation is named after the library it calls. Another package can add one under its own prefix, for
-example `implementation(add_pca, name="rapids:gpu", ...)`, and a plan selects it with `impl:`.
-
 ## Fields
 
 - A field is a JSON list `[slot, key]`: `slot` one of `obs`, `var`, `obsm`, `varm`, `obsp`, `varp`, `layers`, `uns`,
@@ -38,8 +35,6 @@ example `implementation(add_pca, name="rapids:gpu", ...)`, and a plan selects it
   **metadata element**.
 - A mask is an `obs` or `var` field of numpy dtype `bool`. A step taking one refuses anything else, pandas' nullable
   `boolean` included; the planner does not check it.
-- The forms `anndata:csr-dataset` and `anndata:csc-dataset` are anndata's backed sparse datasets, and
-  `anndata:series` and `anndata:dataframe` pandas columns and frames.
 
 ## Bases and stores
 
@@ -50,22 +45,14 @@ holds the obs and var names, so it can also be read as a base.
   `AnnDataPaths`, which plain paths become: its handler lists each field's store and encoding from metadata, without
   reading obs or var names, and refuses a store of another shape than its base or a field in two stores.
 - Each field is read into memory, or `lazy` (a dask array from `anndata.experimental.read_elem_lazy`), or `backed`
-  (left on disk: a zarr array or a sparse dataset). The form follows from the field's encoding, so the planner checks
-  it against each reader before anything runs:
-
-  | encoding   | in memory            | `lazy`                    | `backed`              |
-  | ---------- | -------------------- | ------------------------- | --------------------- |
-  | array      | `annchain:numpy`     | `annchain:dask-numpy`     | `annchain:zarr-array` |
-  | csr_matrix | `annchain:scipy-csr` | `annchain:dask-scipy-csr` | `anndata:csr-dataset` |
-  | csc_matrix | `annchain:scipy-csc` | `annchain:dask-scipy-csc` | `anndata:csc-dataset` |
-
-  `obs` and `var` columns are `anndata:series`.
+  (left on disk: a zarr array or a sparse dataset). `obs` and `var` columns are pandas Series.
 - Only arrays in zarr files can be lazy or backed: not `obs`, `var` or `uns` fields, and nothing of an `.h5ad` file.
   A field in both `lazy` and `backed`, or in either but not in `fields`, is refused.
 - `anndata:write` writes the fields it reads, with the obs and var names, to a new zarr store, as anndata writes it.
   A field may be in only one of a base's stores.
-- `anndata:select` and `anndata:sort` make their output in memory: a backed or lazy field is read into memory, and the
-  planner knows its form.
+- `anndata:select` and `anndata:sort` make their output in memory: a backed or lazy field is read into memory.
+- A step that takes only some kinds of element refuses the others with its `check`: before anything runs for an
+  in-memory input, and otherwise just before the step runs.
 
 ## Steps
 
@@ -75,7 +62,7 @@ default is required. `annchain bind STEP --set KEY=VALUE ...` shows what a step 
 
 ### Load and write
 
-`anndata:load`: input `source`, the paths `[base, *stores]`; new output `adata`. Implementation `anndata`.
+`anndata:load`: input `source`, the paths `[base, *stores]`; new output `adata`.
 
 - `fields` (default `[[]]`, every field): the fields to read.
 - `lazy` (default `[]`): fields read as dask arrays.
@@ -86,14 +73,14 @@ in another order is not detected.
 
 Only arrays in zarr stores can be lazy or backed.
 
-`anndata:write`: input `adata`. Implementation `anndata`.
+`anndata:write`: input `adata`.
 
 - `target`: the zarr store to write; it must not exist, and it is not an `.h5ad` file.
 - `fields` (default `[[]]`, every field): the fields to write, with the obs and var names.
 
 ### Reshape
 
-`anndata:select`: input `adata`; new output `selected`, in memory. Implementation `anndata`.
+`anndata:select`: input `adata`; new output `selected`, in memory.
 
 - `axis` (default `obs`): `obs` selects rows, `var` columns.
 - `names` (default none): the names to keep, in this order.
@@ -101,27 +88,27 @@ Only arrays in zarr stores can be lazy or backed.
   neither, everything is kept.
 - `rename` (default none): `{old: new}` names, applied after selecting.
 
-`anndata:sort`: input `adata`; new output `sorted`, in memory. Implementation `pandas`.
+`anndata:sort`: input `adata`; new output `sorted`, in memory.
 
 - `by`: columns of one axis, such as `[[obs, batch], [obs, time]]`: obs columns order the cells, var columns the
   features. Ties keep their input order.
 
-`anndata:concat`: input `parts`, a dict of AnnData; new output `adata`. Implementation `anndata`.
+`anndata:concat`: input `parts`, a dict of AnnData; new output `adata`.
 
 - `label` (default `part`): the obs column naming each row's member.
 - `join` (default `inner`): `inner` keeps what every member has, `outer` everything.
 - `index_unique` (default none): a separator joining a row's name and its member's key. Without it, names repeated
   across members are refused.
+- Members' arrays are in memory or lazy; backed members are refused.
 
-`anndata:add_materialized`: input `adata`. Implementation `anndata`.
+`anndata:add_materialized`: input `adata`.
 
 - `use`: a lazy or backed field.
 - `out`: the new array field.
-- `form`: `annchain:numpy`, `annchain:scipy-csr` or `annchain:scipy-csc`, matching `use`'s layout.
 
 ### Labels and masks
 
-`anndata:add_split_labels`: input `adata`. Implementation `numpy`. Writes `train`, `val`, `test` or `all` per row into
+`anndata:add_split_labels`: input `adata`. Writes `train`, `val`, `test` or `all` per row into
 an obs column (whose categories also include `none`).
 
 - `out`: the obs column to write.
@@ -134,7 +121,7 @@ an obs column (whose categories also include `none`).
 - `test_frac` (default `0.2`), `val_frac` (default `0.1`): fractions of groups (or rows) drawn at random.
 - `seed` (default `0`): the random seed.
 
-`anndata:add_mask`: input `adata`. Implementation `numpy`.
+`anndata:add_mask`: input `adata`.
 
 - `use`: an obs or var column.
 - `values`: a list of values; the mask is true where `use` is one of them.
@@ -142,13 +129,13 @@ an obs column (whose categories also include `none`).
 
 ### Analysis
 
-`anndata:add_normalized`: input `adata`. Implementation `scanpy`.
+`anndata:add_normalized`: input `adata`.
 
-- `use`, `out`: the field to read and the one to write.
+- `use`, `out`: the field to read, in memory, and the one to write.
 - `target_sum` (default `10000`): the total each row is scaled to.
 - `log1p` (default `true`): take `log1p` afterwards.
 
-`anndata:add_pca`: input `adata`. Implementation `scanpy`. Fits on the `mask_obs` rows and projects every row.
+`anndata:add_pca`: input `adata`. Fits on the `mask_obs` rows and projects every row.
 
 - `use`: X or a layer.
 - `out`: an obsm field for the projection; the loadings go to `[varm, key]` and the mean and variance ratio to
@@ -157,15 +144,15 @@ an obs column (whose categories also include `none`).
 - `mask_var` (default none): a boolean var column; fit on these columns only.
 - `mask_obs` (default none): a boolean obs column; fit on these rows only.
 
-`anndata:add_zscore`: input `adata`. Implementation `sklearn`.
+`anndata:add_zscore`: input `adata`.
 
-- `use`: the field to scale.
+- `use`: the field to scale, in memory.
 - `out`: a layers or obsm field; the mean and std go to `[uns, key]`.
 - `mask_obs` (default none): a boolean obs column; fit on these rows only.
 
-`anndata:add_whitening`: input `adata`. Implementation `numpy`.
+`anndata:add_whitening`: input `adata`.
 
-- `use`: the field to whiten.
+- `use`: the field to whiten, in memory.
 - `out`: a layers or obsm field; the method, mean, matrix and its inverse go to `[uns, key]`.
 - `method` (default `zca`): `zca`, `pca` or `cholesky`.
 - `mask_obs` (default none): a boolean obs column; fit on these rows only.

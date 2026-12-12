@@ -14,7 +14,7 @@ from typing import Any
 import anndata as ad
 import numpy as np
 import pandas as pd
-from annchain import register_form, register_type
+from annchain import register_type
 from annchain.fields import ALL_FIELDS, CollectionHandler, Field
 from annchain.fields.utils import field_is_under_any, format_field
 from anndata.acc import A
@@ -23,34 +23,22 @@ from fast_array_utils import types as fau
 SLOTS = ("obs", "var", "obsm", "varm", "obsp", "varp", "layers", "uns")
 RAW_ERROR = "Whole-object reads do not support AnnData.raw. Explicitly remove .raw from a copy to continue."
 
-register_form("anndata:csr-dataset", lambda value: isinstance(value, ad.abc.CSRDataset))
-register_form("anndata:csc-dataset", lambda value: isinstance(value, ad.abc.CSCDataset))
-register_form("anndata:series", lambda value: isinstance(value, pd.Series))
-register_form("anndata:dataframe", lambda value: isinstance(value, pd.DataFrame))
-READ_FORMS = {
-    "array": ("annchain:numpy", "annchain:dask-numpy", "annchain:zarr-array"),
-    "csr_matrix": ("annchain:scipy-csr", "annchain:dask-scipy-csr", "anndata:csr-dataset"),
-    "csc_matrix": ("annchain:scipy-csc", "annchain:dask-scipy-csc", "anndata:csc-dataset"),
-}
-"""Encoding -> its form read into memory, lazy and backed."""
-ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, _ = zip(*READ_FORMS.values(), strict=True)
 ARRAY_SLOTS = SLOTS[2:-1]
 
 
-def in_memory(input_: str, output: str) -> Any:
-    """``produces`` of an implementation whose new ``output`` has the fields of ``input_`` read into memory."""
-    to_memory = {form: forms[0] for forms in READ_FORMS.values() for form in forms} | {
-        f: f for f in ("anndata:series", "anndata:dataframe")
-    }
+def in_memory(*names: str) -> Any:
+    """A step's ``check``: the fields of parameters ``names`` are in memory, a numpy array or a SciPy sparse matrix."""
 
-    def produces(p, inputs) -> dict[str, dict[Field, tuple[str, ...]]]:
-        out = {}
-        for f, forms in inputs[input_].items():
-            if forms and all(i in to_memory for i in forms):  # else unknown until it runs
-                out[f] = tuple(dict.fromkeys(to_memory[i] for i in forms))
-        return {output: out}
+    def check(p, inputs) -> None:
+        for name in names:
+            x = inputs["adata"].get(p[name])  # None: made by an earlier step, checked again when this one runs
+            if x is not None and not isinstance(x, np.ndarray | fau.CSBase):
+                raise TypeError(
+                    f"{name} {format_field(p[name])} is a {type(x).__name__}; this step takes it in memory "
+                    "(read it with anndata:add_materialized)"
+                )
 
-    return produces
+    return check
 
 
 def ref(f: Field) -> Any:

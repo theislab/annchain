@@ -11,7 +11,7 @@ requires-python = ">=3.13"
 dynamic = [ "version" ]
 dependencies = [
   "anndata>=0.14",
-  "annchain>=0.2",
+  "annchain @ git+https://github.com/theislab/annchain@d68e86f3a856405668597280a6a018e597b8a79c", # theislab/annchain#46; annchain>=0.3 once released
   "dask[array]>=2026.11",
   "fast-array-utils>=1.5.1",
   "h5py",
@@ -35,6 +35,9 @@ entry-points."annchain.steps"."anndata:select" = "annchain_anndata"
 entry-points."annchain.steps"."anndata:sort" = "annchain_anndata"
 entry-points."annchain.steps"."anndata:write" = "annchain_anndata"
 entry-points."annchain.types"."anndata:anndata" = "annchain_anndata"
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [dependency-groups]
 test = [ "pytest" ]

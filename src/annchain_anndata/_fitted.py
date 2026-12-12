@@ -9,16 +9,15 @@ from __future__ import annotations
 import anndata as ad
 import numpy as np
 import scipy.sparse as sp
-from annchain import implementation, step
+from annchain import step
 from annchain.fields import Field
 from fast_array_utils import types as fau
 
 from annchain_anndata._fields import (
-    ARRAY_FORMS_IN_MEMORY,
-    ARRAY_FORMS_LAZY,
     HANDLER,
     check_out_fits_use,
     field_in,
+    in_memory,
     mask,
     ref,
 )
@@ -63,7 +62,6 @@ def _rows(adata, mask_obs: Field | None) -> np.ndarray:
 
 @step(
     "anndata:add_pca",
-    default="scanpy",
     reads={"adata": ["use", "mask_var", "mask_obs"]},
     writes={"adata": ["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]]},
     validate_params=_check_pca,
@@ -86,17 +84,6 @@ def add_pca(
     of dask's ``array.chunk-size`` (128 MiB by default) per worker. Dask CSC blocks and an AnnData sparse dataset
     handle are loaded into memory for the selected columns.
     """
-
-
-@implementation(
-    add_pca,
-    name="scanpy",
-    accepts={
-        "adata": {"use": (*ARRAY_FORMS_IN_MEMORY, *ARRAY_FORMS_LAZY, "anndata:csr-dataset", "anndata:csc-dataset")}
-    },
-    produces={"adata": {"out": "annchain:numpy"}},
-)
-def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs):
     import scanpy as sc
     from fast_array_utils.stats import mean as col_mean
 
@@ -145,10 +132,10 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs):
 
 @step(
     "anndata:add_zscore",
-    default="sklearn",
     reads={"adata": ["use", "mask_obs"]},
     writes={"adata": ["out", ["uns", "{out[1]}"]]},
     validate_params=_check_fit_in_shape,
+    check=in_memory("use"),
 )
 def add_zscore(adata: ad.AnnData, *, use: Field, out: Field, mask_obs: Field | None = None):
     """``(x - mean) / std`` per column, fitted on the ``mask_obs`` rows.
@@ -156,15 +143,6 @@ def add_zscore(adata: ad.AnnData, *, use: Field, out: Field, mask_obs: Field | N
     scikit-learn's ``StandardScaler``; a constant column keeps a scale of 1. ``uns`` keeps the mean and std, what
     ``StandardScaler.inverse_transform`` needs. Densifies ``use``.
     """
-
-
-@implementation(
-    add_zscore,
-    name="sklearn",
-    accepts={"adata": {"use": ARRAY_FORMS_IN_MEMORY}},
-    produces={"adata": {"out": "annchain:numpy"}},
-)
-def _add_zscore(adata, *, use, out, mask_obs):
     from sklearn.preprocessing import StandardScaler
 
     x, rows = _dense(adata, use), _rows(adata, mask_obs)
@@ -181,10 +159,10 @@ def _check_whitening(p) -> None:
 
 @step(
     "anndata:add_whitening",
-    default="numpy",
     reads={"adata": ["use", "mask_obs"]},
     writes={"adata": ["out", ["uns", "{out[1]}"]]},
     validate_params=_check_whitening,
+    check=in_memory("use"),
 )
 def add_whitening(
     adata: ad.AnnData,
@@ -200,15 +178,6 @@ def add_whitening(
     Decorrelated columns with unit variance, from the ``mask_obs`` rows' covariance: ``zca``, ``pca`` or
     ``cholesky``. ``uns`` keeps the method, mean, matrix ``W`` (``(x - mean) @ W``) and its inverse.
     """
-
-
-@implementation(
-    add_whitening,
-    name="numpy",
-    accepts={"adata": {"use": ARRAY_FORMS_IN_MEMORY}},
-    produces={"adata": {"out": "annchain:numpy"}},
-)
-def _add_whitening(adata, *, use, out, method, mask_obs, epsilon):
     x, rows = _dense(adata, use), _rows(adata, mask_obs)
     fit = x[rows]
     mean = fit.mean(0)

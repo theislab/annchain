@@ -6,7 +6,7 @@ from typing import Any
 import anndata as ad
 import numpy as np
 import pandas as pd
-from annchain import implementation, step
+from annchain import step
 from annchain.fields import Field
 from annchain.fields.utils import format_field
 
@@ -44,7 +44,6 @@ def _check_split(p) -> None:
 
 @step(
     "anndata:add_split_labels",
-    default="numpy",
     reads={"adata": ["group_by", "shared"]},
     writes={"adata": ["out"]},
     validate_params=_check_split,
@@ -68,10 +67,6 @@ def add_split_labels(
     Rows where the obs mask ``shared`` is true get ``all``: usable by every split, e.g. controls (make the mask with
     ``anndata:add_mask``).
     """
-
-
-@implementation(add_split_labels, name="numpy", accepts={}, produces={})
-def _add_split_labels(adata, *, out, group_by, shared, test, val, test_frac, val_frac, seed):
     is_shared = np.zeros(adata.n_obs, dtype=bool) if shared is None else mask(adata, shared)
     if len(group_by) > 0:
         cols = adata.obs[[f[1] for f in group_by]]
@@ -105,17 +100,12 @@ def _check_mask(p) -> None:
 
 @step(
     "anndata:add_mask",
-    default="numpy",
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
     validate_params=_check_mask,
 )
 def add_mask(adata: ad.AnnData, *, use: Field, values: Collection, out: Field):
     """A boolean obs or var field: where ``use`` (a column of the same axis) is one of ``values``."""
-
-
-@implementation(add_mask, name="numpy", accepts={}, produces={})
-def _add_mask(adata, *, use, values, out):
     column = pd.Series(adata[ref(use)], copy=False)  # an accessor gives the column's array, not a Series
     possible = column.cat.categories if isinstance(column.dtype, pd.CategoricalDtype) else column.unique()
     values = pd.Index(list(values))
