@@ -21,6 +21,7 @@ from annchain import InputPaths, OutputPath, register_type, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 from annchain.fields.utils import field_is_under, field_is_under_any, fields_under_none, format_field
 from anndata.experimental import read_elem_lazy
+from fast_array_utils import types as fau
 
 from annchain_anndata._fields import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS
 
@@ -81,8 +82,11 @@ class Stored(NamedTuple):
 
 
 def _nbytes(elem: Any) -> int:
-    """The bytes an element takes in memory, from metadata: its arrays' sizes summed (a sparse matrix's data, indices
-    and indptr; a categorical's codes and categories). Variable-length strings count as their pointers only."""
+    """The bytes an element takes in memory, from metadata.
+
+    Its arrays' sizes summed (a sparse matrix's data, indices and indptr; a categorical's codes and categories).
+    Variable-length strings count as their pointers only.
+    """
     if hasattr(elem, "nbytes"):  # a zarr array or an h5py dataset
         return int(elem.nbytes)
     return sum(_nbytes(elem[k]) for k in elem)
@@ -105,7 +109,7 @@ class _Stores:
                 )
             for f, e in _elements(g).items():
                 if f in self.where:
-                    raise ValueError(f"{format_field(f)} is in both {self.where[f][0]} and {s}")
+                    raise ValueError(f"{format_field(f)} is in both {self.where[f].path} and {s}")
                 self.where[f] = Stored(s, e.attrs.get("encoding-type"))
 
     @functools.cached_property
@@ -121,7 +125,7 @@ class _Stores:
         return {f: w for f, w in self.where.items() if field_is_under_any(f, fields)}
 
 
-def _mode(f: Field, lazy: tuple[Field, ...], backed: tuple[Field, ...]) -> str | None:
+def _mode(f: Field, lazy: Iterable[Field], backed: Iterable[Field]) -> str | None:
     return "lazy" if field_is_under_any(f, lazy) else "backed" if field_is_under_any(f, backed) else None
 
 
@@ -172,8 +176,9 @@ def memory_size(
     listed = AnnDataPaths(source).listed
     if len(missing := [format_field(f) for f in fields if len(listed.selected([f])) == 0]) > 0:
         raise KeyError(f"{source} has no {', '.join(missing)}")
-    _readable({"lazy": lazy, "backed": backed}, {"source": listed.selected(fields)})  # raises as the load would
-    read = [(f, w.path) for f, w in listed.selected(fields).items() if _mode(f, lazy, backed) is None]
+    selected = listed.selected(fields)
+    _readable({"lazy": lazy, "backed": backed}, {"source": selected})  # raises as the load would
+    read = [(f, w.path) for f, w in selected.items() if _mode(f, lazy, backed) is None]
     total = 0
     for path in {p for _, p in read}:
         with _open(path) as g:
@@ -198,17 +203,15 @@ def _readable(p, inputs) -> None:
 
 def _check_load(p) -> None:
     for name in ("lazy", "backed"):
-        if extra := [format_field(f) for f in fields_under_none(p[name], p["fields"])]:
+        if len(extra := [format_field(f) for f in fields_under_none(p[name], p["fields"])]) > 0:
             raise ValueError(f"{name} names {extra}, which are not among the fields loaded")
-    if both := [
-        format_field(f) for f in p["lazy"] if any(field_is_under(f, b) or field_is_under(b, f) for b in p["backed"])
-    ]:
-        raise ValueError(f"{both} are both lazy and backed")
-    for name in ("lazy", "backed"):
-        if frames := [format_field(f) for f in p[name] if not f or f[0] not in ARRAY_SLOTS]:
+        if len(frames := [format_field(f) for f in p[name] if len(f) == 0 or f[0] not in ARRAY_SLOTS]) > 0:
             raise ValueError(
                 f"{name} names {frames}; only arrays (X, layers, obsm, varm, obsp, varp) can be read {name}"
             )
+    overlap = [f for f in p["lazy"] if any(field_is_under(f, b) or field_is_under(b, f) for b in p["backed"])]
+    if len(overlap) > 0:
+        raise ValueError(f"{[format_field(f) for f in overlap]} are both lazy and backed")
 
 
 @step(
@@ -242,26 +245,26 @@ def load(
                 for f in fs:
                     elem = g["X"] if f == ("layers", None) else g[f[0]][f[1]]
                     mode = _mode(f, lazy, backed)
+                    value: Any
                     if mode == "lazy":
                         value = read_elem_lazy(elem)
                     elif mode == "backed":
                         value = elem
-                        if not isinstance(elem, zarr.Array):
+                        if not isinstance(elem, fau.ZarrArray):
                             value = ad.io.sparse_dataset(elem)
                             # anndata opens its arrays at the first read: read nothing along the major axis, under zarrs
-                            if isinstance(value, ad.abc.CSRDataset):
+                            if isinstance(value, fau.CSRDataset):
                                 value[:0]
                             else:
                                 value[:, :0]
                     else:
                         value = ad.io.read_elem(elem)
                     values[f] = value
-    adata = ad.AnnData(  # columns at once: one by one fragments a wide frame
-        **{
-            df: pd.DataFrame({f[1]: v for f, v in values.items() if f[0] == df}, index=names)
-            for df, names in stores.names.items()
-        }
+    obs, var = (  # columns at once: one by one fragments a wide frame
+        pd.DataFrame({f[1]: v for f, v in values.items() if f[0] == df}, index=stores.names[df])
+        for df in ("obs", "var")
     )
+    adata = ad.AnnData(obs=obs, var=var)
     for f, value in values.items():
         if f[0] not in ("obs", "var"):
             HANDLER.put(adata, f, value)

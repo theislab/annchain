@@ -1,3 +1,5 @@
+from typing import Any
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -329,7 +331,7 @@ def with_raw(adata):
     return adata
 
 
-FIT = {"use": X, "mask_obs": ["obs", "first"], "out": ["obsm", "f"]}
+FIT: dict[str, Any] = {"use": X, "mask_obs": ["obs", "first"], "out": ["obsm", "f"]}
 TWO_ROWS = r"mask_obs \['obs', 'first'\] selects 1 rows; a fit needs at least 2"
 
 WRONG_DATA = {

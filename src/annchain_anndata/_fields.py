@@ -15,7 +15,6 @@ from typing import Any
 import anndata as ad
 import numpy as np
 import pandas as pd
-import zarr
 from annchain import register_type
 from annchain.fields import ALL_FIELDS, CollectionHandler, Field
 from annchain.fields.utils import field_is_under_any, format_field
@@ -32,7 +31,7 @@ ARRAY_SLOTS = SLOTS[2:-1]
 
 def is_backed(x: Any) -> bool:
     """Whether ``x`` is an array left on disk: a zarr array or an AnnData sparse dataset."""
-    return isinstance(x, zarr.Array | ad.abc.CSRDataset | ad.abc.CSCDataset)
+    return isinstance(x, fau.ZarrArray | fau.CSDataset)
 
 
 def in_memory(*names: str) -> Any:
@@ -106,13 +105,11 @@ class AnnDataFieldHandler:
     def parse(self, f: Any) -> Field:
         if isinstance(f, AdRef | RefAcc):
             try:
-                f = A.to_json(f)
+                f = A.to_json(f)  # type: ignore[arg-type]
             except TypeError:  # a whole slot, such as A.obs
                 raise TypeError(f"an anndata.acc field is one field, such as A.X or A.obs['c']; got {f!r}") from None
             if f[0] == "uns" and len(f) == 2:  # its key path, ["uns", ["k"]]
                 f = ["uns", *f[1]]
-        if isinstance(f, str):
-            raise TypeError(f"fields are JSON lists, e.g. [obsm, pca] or [layers, null] for X; got the string {f!r}")
         if not isinstance(f, list | tuple):
             raise TypeError(f"fields are JSON lists, e.g. [obsm, pca] or [layers, null] for X, or A.X; got {f!r}")
         f = tuple(f)

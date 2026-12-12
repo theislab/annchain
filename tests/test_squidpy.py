@@ -34,7 +34,7 @@ MODES_OF_NEIGHBORS = pytest.mark.parametrize(
 )
 
 
-def _alone(adata: ad.AnnData, rows: np.ndarray, builder: str, kwargs: dict) -> tuple[sp.csr_matrix, sp.csr_matrix]:
+def _alone(adata: ad.AnnData, rows: np.ndarray, builder: str, kwargs: dict) -> tuple[sp.csr_matrix, ...]:
     """``rows``' connectivities and distances built by squidpy on those cells alone, as n_obs x n_obs matrices."""
     import squidpy as sq
 

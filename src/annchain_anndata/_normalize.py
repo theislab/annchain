@@ -34,7 +34,7 @@ def add_normalized(
     """Each row scaled to ``target_sum`` total counts, then ``log1p``, as float32; sparse stays sparse, in its format."""
     import scanpy as sc
 
-    x = adata[ref(use)]
+    x: Any = adata[ref(use)]
     tmp = ad.AnnData(x.astype(np.float32))  # scanpy works in place, on this copy
     sc.pp.normalize_total(tmp, target_sum=target_sum)
     if log1p:

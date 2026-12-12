@@ -47,16 +47,22 @@ holds the obs and var names, so it can also be read as a base.
 - `anndata:load` reads a base and the stores written for it, `[base, *stores]`, as one AnnData. Its `source` is an
   `AnnDataPaths`, which plain paths become: its handler lists each field's store and encoding from metadata, without
   reading obs or var names, and refuses a store of another shape than its base or a field in two stores.
+
 - Each field is read into memory, or `lazy` (a dask array from `anndata.experimental.read_elem_lazy`), or `backed`
   (left on disk: a zarr array or a sparse dataset). `obs` and `var` columns are pandas Series.
+
 - Only arrays in zarr files can be lazy or backed: not `obs`, `var` or `uns` fields, and nothing of an `.h5ad` file.
   A field in both `lazy` and `backed`, or in either but not in `fields`, is refused.
+
 - `anndata:write` writes the fields it reads, with the obs and var names, to a new zarr store, as anndata writes it.
   A field may be in only one of a base's stores.
+
 - `anndata:select` and `anndata:sort` make their output in memory: a backed or lazy field is read into memory.
   `anndata:sort` with a `target` instead streams the sorted cells into a zarr store and reads it back backed.
+
 - A step that takes only some kinds of element refuses the others with its `check`: before anything runs for an
   in-memory input, and otherwise just before the step runs.
+
 - `memory_size(source, fields, lazy=, backed=)` gives the bytes such a load reads into memory, from metadata only, so a
   project can decide before anything runs, e.g. to give `anndata:sort` a `target` above a limit.
 
@@ -179,7 +185,7 @@ an obs column (whose categories also include `none`).
 ### Spatial (`squidpy` extra)
 
 `squidpy:add_spatial_neighbors_knn`, `squidpy:add_spatial_neighbors_radius` and
-`squidpy:add_spatial_neighbors_delaunay`: input `adata`. Each calls squidpy's
+`squidpy:add_spatial_neighbors_delaunay`: input `adata`. Each calls squidpy’s
 `spatial_neighbors_knn`, `_radius` and `_delaunay`. Each writes `[obsp, {key}_connectivities]` and
 `[obsp, {key}_distances]`.
 

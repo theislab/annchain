@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import math
 import numbers
 from typing import Any
 
@@ -31,7 +32,7 @@ def _check_spatial_neighbors(p) -> None:
         raise ValueError(f"library repeats a column: {[list(f) for f in p['library']]}")
     radius = p.get("radius")
     if radius is not None and (
-        isinstance(radius, bool) or not isinstance(radius, numbers.Real) or not np.isfinite(radius) or radius <= 0
+        isinstance(radius, bool) or not isinstance(radius, numbers.Real) or not math.isfinite(radius) or radius <= 0
     ):
         raise ValueError(f"radius is a positive number, got {radius!r}")
     n = p.get("n_neighs", 1)
@@ -54,10 +55,12 @@ def _coordinates(p, inputs) -> None:
 def _cells(
     adata: ad.AnnData, use: Field, library: list[Field], mask_obs: Field | None
 ) -> tuple[np.ndarray, np.ndarray, ad.AnnData]:
-    """The rows to connect (in ``mask_obs``, with every ``library`` value), a code per combination of their
-    ``library`` values, and an AnnData of their coordinates with those codes as ``obs["library"]``."""
+    """The rows to connect, a code per combination of their ``library`` values, and an AnnData of their coordinates.
+
+    The rows are those in ``mask_obs`` with every ``library`` value; the AnnData has their codes as ``obs["library"]``.
+    """
     keep = np.ones(adata.n_obs, dtype=bool) if mask_obs is None else mask(adata, mask_obs)
-    columns = adata.obs[[f[1] for f in library]]
+    columns: pd.DataFrame = adata.obs[[f[1] for f in library]]  # type: ignore[assignment]  # in memory
     rows = np.flatnonzero(keep & ~columns.isna().any(axis=1).to_numpy())
     codes = np.zeros(rows.size, dtype=int)
     if len(library) > 0:
@@ -146,8 +149,10 @@ def add_spatial_neighbors_delaunay(
     library: list[Field] = [],  # noqa: B006
     mask_obs: Field | None = None,
 ) -> None:
-    """Delaunay neighbours, edges longer than ``radius`` dropped if it is given; each library needs cells that span
-    the coordinates' dimensions (in 2D, not all on a line)."""
+    """Delaunay neighbours, edges longer than ``radius`` dropped if it is given.
+
+    Each library needs cells that span the coordinates' dimensions (in 2D, not all on a line).
+    """
     import squidpy as sq
 
     rows, codes, cells = _cells(adata, use, library, mask_obs)
@@ -156,11 +161,13 @@ def add_spatial_neighbors_delaunay(
         if rows.size > 0:
             graphs = sq.gr.spatial_neighbors_delaunay(cells, library_key="library", copy=True, radius=radius)
     except QhullError as err:  # a library's cells on a line or a point, or fewer than dims + 1 of them
-        coords, dims = cells.obsm["spatial"], cells.obsm["spatial"].shape[1]
+        coords = np.asarray(cells.obsm["spatial"])
+        dims = coords.shape[1]
         flat = (c for c in np.unique(codes) if np.linalg.matrix_rank(coords[codes == c] - coords[codes == c][0]) < dims)
         if (c := next(flat, None)) is None:
             raise
-        values = adata.obs[[f[1] for f in library]].iloc[rows[codes == c][0]].tolist()
+        columns: pd.DataFrame = adata.obs[[f[1] for f in library]]  # type: ignore[assignment]  # in memory
+        values = columns.iloc[rows[codes == c][0]].tolist()
         where = f" of library {values}" if len(library) > 0 else ""
         raise ValueError(f"Delaunay needs cells that span {dims} dimensions; the cells{where} do not") from err
     _put(adata, key, rows, graphs)

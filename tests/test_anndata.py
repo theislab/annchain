@@ -1,6 +1,7 @@
 import itertools
 import subprocess
 import sys
+from typing import Any
 
 import anndata as ad
 import dask.array as da
@@ -284,7 +285,8 @@ def test_a_mask_selects_by_position_when_names_repeat(adata):
 def test_a_step_cannot_change_what_it_read(adata):
     @step("tests:scale_in_place", reads={"adata": [("layers", None)]})
     def scale_in_place(adata: ad.AnnData):
-        adata.X.data *= 2
+        x: Any = adata.X
+        x.data *= 2
 
     before = adata.X.copy()
     with pytest.raises(ValueError, match="read-only"):

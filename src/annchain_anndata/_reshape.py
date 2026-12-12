@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Literal
 
 import anndata as ad
 import dask
@@ -11,7 +11,6 @@ import dask.array as da
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
-import zarr
 from annchain import OutputPath, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 from annchain.fields.utils import format_field
@@ -120,7 +119,7 @@ def _streamable(p, inputs) -> None:
         return
     for f, x in inputs["adata"].items():
         if f[:1] in (("layers",), ("obsm",), ("obsp",)) and (
-            isinstance(x, fau.DaskArray | ad.abc.CSCDataset) or (f[0] == "obsp" and is_backed(x))
+            isinstance(x, fau.DaskArray | fau.CSCDataset) or (f[0] == "obsp" and is_backed(x))
         ):
             raise TypeError(
                 f"{format_field(f)} is a {type(x).__name__}; a sort into a target copies X, layers and obsm in memory "
@@ -162,18 +161,18 @@ def sort(
 
 def _read_rows(array: Any, rows: np.ndarray) -> Any:
     """``array``'s ``rows``, in that order."""
-    return array.oindex[rows] if isinstance(array, zarr.Array) else array[rows]
+    return array.oindex[rows] if isinstance(array, fau.ZarrArray) else array[rows]
 
 
 def _take(array: Any, rows: np.ndarray, block_rows: int) -> Any:
-    """``array``'s ``rows``: indexed in memory, or, if backed, a dask array of ``block_rows`` blocks read when it is
-    written."""
+    """``array``'s ``rows``.
+
+    Indexed in memory, or, if backed, a dask array of ``block_rows`` blocks read when it is written.
+    """
     if not is_backed(array):
         return array.iloc[rows] if isinstance(array, pd.DataFrame) else array[rows]
-    if isinstance(array, zarr.Array):
-        meta = np.empty((0,) * len(array.shape), dtype=array.dtype)
-    else:
-        meta = sp.csr_matrix((0, 0), dtype=array.dtype)
+    dense = isinstance(array, fau.ZarrArray)
+    meta = np.empty((0,) * len(array.shape), dtype=array.dtype) if dense else sp.csr_matrix((0, 0), dtype=array.dtype)
     blocks = [
         da.from_delayed(
             dask.delayed(_read_rows)(array, part), shape=(len(part), *array.shape[1:]), dtype=array.dtype, meta=meta
@@ -192,7 +191,7 @@ def _take_rows(adata: ad.AnnData, rows: np.ndarray, block_rows: int) -> ad.AnnDa
         uns=dict(adata.uns),
         obsm={k: _take(v, rows, block_rows) for k, v in adata.obsm.items()},
         layers={k: _take(v, rows, block_rows) for k, v in adata.layers.items() if k is not None},  # None is X
-        obsp={k: v[rows][:, rows] for k, v in adata.obsp.items()},
+        obsp={k: v[rows][:, rows] for k, v in adata.obsp.items()},  # type: ignore[index, call-overload]
         varm=dict(adata.varm),
         varp=dict(adata.varp),
     )
@@ -215,7 +214,13 @@ def _not_backed(p, inputs) -> None:
     validate_params=_check_concat,
     check=_not_backed,
 )
-def concat(parts: dict[str, ad.AnnData], *, label: str = "part", join: str = "inner", index_unique: str | None = None):
+def concat(
+    parts: dict[str, ad.AnnData],
+    *,
+    label: str = "part",
+    join: Literal["inner", "outer"] = "inner",
+    index_unique: str | None = None,
+):
     """The members stacked along obs, ``obs[label]`` naming each row's member.
 
     ``join="inner"`` keeps the variables and fields every member has, ``"outer"`` all of them; ``index_unique`` joins

@@ -6,11 +6,15 @@ their ``out`` key: what applying them to new rows, or mapping back, needs.
 
 from __future__ import annotations
 
+from typing import Any
+
 import anndata as ad
+import dask.array as da
 import numpy as np
 import scipy.sparse as sp
 from annchain import step
 from annchain.fields import Field
+from fast_array_utils import stats
 from fast_array_utils import types as fau
 
 from annchain_anndata._fields import (
@@ -85,9 +89,9 @@ def add_pca(
     handle are loaded into memory for the selected columns.
     """
     import scanpy as sc
-    from fast_array_utils.stats import mean as col_mean
 
-    x, rows = adata[ref(use)], _rows(adata, mask_obs)
+    x: Any = adata[ref(use)]
+    rows = _rows(adata, mask_obs)
     cols = np.ones(x.shape[1], bool) if mask_var is None else mask(adata, mask_var)
     if not cols.any():
         raise ValueError(f"mask_var {list(mask_var)} selects no columns to fit on")  # type: ignore[arg-type]
@@ -106,15 +110,16 @@ def add_pca(
         return_info=True,
         dtype="float64",
     )
-    mean = np.asarray(col_mean(fit, axis=0, dtype=np.float64)).ravel()
+    mean = np.asarray(stats.mean(fit, axis=0, dtype=np.float64)).ravel()
     ct = components.T
 
     def project(block):  # (x - mean) @ C, without densifying a sparse x
         return np.asarray(block @ ct) - mean @ ct
 
     if isinstance(x, fau.DaskArray):
-        projection = x.map_blocks(
+        projection = da.map_blocks(
             project,
+            x,
             dtype=np.float64,
             chunks=(x.chunks[0], (ct.shape[1],)),
             meta=np.empty((0, 0)),
@@ -185,12 +190,9 @@ def add_whitening(
     if method in ("zca", "pca"):
         vals, vecs = np.linalg.eigh(cov)
         w = vecs / np.sqrt(vals)
-        w = w @ vecs.T if method == "zca" else w
+        if method == "zca":
+            w = w @ vecs.T
     else:
         w = np.linalg.inv(np.linalg.cholesky(cov)).T
     HANDLER.put(adata, out, ((x - mean) @ w).astype(np.float32))
-    HANDLER.put(
-        adata,
-        ("uns", out[1]),
-        {"method": method, "mean": mean, "matrix": w, "inverse": np.linalg.inv(w)},
-    )
+    HANDLER.put(adata, ("uns", out[1]), {"method": method, "mean": mean, "matrix": w, "inverse": np.linalg.inv(w)})
