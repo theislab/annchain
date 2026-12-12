@@ -2,7 +2,8 @@
 
 A field is :mod:`anndata.acc`'s JSON list: ``["obsm", "pca"]``, ``["layers", null]`` for X, ``["obs", "drug"]`` for a
 column, ``["uns", "k"]`` for an uns entry (``["uns", ["k"]]`` in :mod:`anndata.acc`). ``["obsm"]`` is every obsm field
-and ``[]`` the whole object. In Python, a list or a tuple.
+and ``[]`` the whole object. In Python, a list or a tuple, or an :mod:`anndata.acc` reference to one field, such as
+``A.X``, ``A.layers["k"]`` or ``A.obs["c"]``, which a plan holds as its JSON list.
 """
 
 from __future__ import annotations
@@ -14,16 +15,24 @@ from typing import Any
 import anndata as ad
 import numpy as np
 import pandas as pd
+import zarr
 from annchain import register_type
 from annchain.fields import ALL_FIELDS, CollectionHandler, Field
 from annchain.fields.utils import field_is_under_any, format_field
-from anndata.acc import A
+from anndata.acc import A, AdRef, RefAcc
 from fast_array_utils import types as fau
 
 SLOTS = ("obs", "var", "obsm", "varm", "obsp", "varp", "layers", "uns")
 RAW_ERROR = "Whole-object reads do not support AnnData.raw. Explicitly remove .raw from a copy to continue."
 
+ARRAY_ENCODINGS = ("array", "csr_matrix", "csc_matrix")
+"""The encodings of arrays: what a load can read lazy or backed."""
 ARRAY_SLOTS = SLOTS[2:-1]
+
+
+def is_backed(x: Any) -> bool:
+    """Whether ``x`` is an array left on disk: a zarr array or an AnnData sparse dataset."""
+    return isinstance(x, zarr.Array | ad.abc.CSRDataset | ad.abc.CSCDataset)
 
 
 def in_memory(*names: str) -> Any:
@@ -44,6 +53,12 @@ def in_memory(*names: str) -> Any:
 def ref(f: Field) -> Any:
     """The :mod:`anndata.acc` accessor of one field ``[slot, key]``."""
     return A.from_json(["uns", [f[1]]] if f[0] == "uns" else list(f))
+
+
+def check_block_rows(p: dict[str, Any]) -> None:
+    """Raise unless ``block_rows`` is a positive integer."""
+    if isinstance(n := p["block_rows"], bool) or not isinstance(n, int | np.integer) or n <= 0:
+        raise ValueError(f"block_rows is a positive integer, got {n!r}")
 
 
 def field_in(p: dict[str, Any], name: str, slots: tuple[str, ...] = SLOTS) -> None:
@@ -89,10 +104,17 @@ class AnnDataFieldHandler:
     """The :class:`annchain.fields.FieldHandler` of AnnData."""
 
     def parse(self, f: Any) -> Field:
+        if isinstance(f, AdRef | RefAcc):
+            try:
+                f = A.to_json(f)
+            except TypeError:  # a whole slot, such as A.obs
+                raise TypeError(f"an anndata.acc field is one field, such as A.X or A.obs['c']; got {f!r}") from None
+            if f[0] == "uns" and len(f) == 2:  # its key path, ["uns", ["k"]]
+                f = ["uns", *f[1]]
         if isinstance(f, str):
             raise TypeError(f"fields are JSON lists, e.g. [obsm, pca] or [layers, null] for X; got the string {f!r}")
         if not isinstance(f, list | tuple):
-            raise TypeError(f"fields are JSON lists, e.g. [obsm, pca] or [layers, null] for X; got {f!r}")
+            raise TypeError(f"fields are JSON lists, e.g. [obsm, pca] or [layers, null] for X, or A.X; got {f!r}")
         f = tuple(f)
         if (
             len(f) > 2

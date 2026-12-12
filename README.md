@@ -26,8 +26,10 @@ A later plan reads `[cells.zarr, pca.zarr]` as one AnnData.
 
 - A field is a JSON list `[slot, key]`: `slot` one of `obs`, `var`, `obsm`, `varm`, `obsp`, `varp`, `layers`, `uns`,
   and `key` a non-empty string, or `null` with `layers` only, meaning X. `[slot]` is every field of that slot, and `[]`
-  the whole AnnData. A field is a list (a tuple in Python too); a string such as `"obsm.pca"` or an `anndata.acc`
-  reference is refused.
+  the whole AnnData. A field is a list (a tuple in Python too); a string such as `"obsm.pca"` is refused.
+- In Python, a field may also be an `anndata.acc` reference to one field: `A.X`, `A.layers["k"]`, `A.obsm["k"]`,
+  `A.obs["c"]` or `A.uns["k"]`, as in `add_mask(adata, use=A.X, out=A.obs["expressed"])`. A plan holds it as its JSON
+  list.
 - `anndata:list` and `anndata:dict` are lists and dicts of AnnData; a field such as `[obsm, pca]` on one is that field
   of every member.
 - An **array element** is X, a layer, or an `obsm`, `varm`, `obsp` or `varp` entry: numpy, scipy sparse, dask, zarr
@@ -51,6 +53,7 @@ holds the obs and var names, so it can also be read as a base.
 - `anndata:write` writes the fields it reads, with the obs and var names, to a new zarr store, as anndata writes it.
   A field may be in only one of a base's stores.
 - `anndata:select` and `anndata:sort` make their output in memory: a backed or lazy field is read into memory.
+  `anndata:sort` with a `target` instead streams the sorted cells into a zarr store and reads it back backed.
 - A step that takes only some kinds of element refuses the others with its `check`: before anything runs for an
   in-memory input, and otherwise just before the step runs.
 
@@ -83,15 +86,24 @@ Only arrays in zarr stores can be lazy or backed.
 `anndata:select`: input `adata`; new output `selected`, in memory.
 
 - `axis` (default `obs`): `obs` selects rows, `var` columns.
-- `names` (default none): the names to keep, in this order.
+- `names` (default none): the names to keep, in this order, after `rename`.
 - `mask` (default none): a boolean field of `axis` that picks what to keep. Give `names` or `mask`, not both; with
   neither, everything is kept.
-- `rename` (default none): `{old: new}` names, applied after selecting.
+- `rename` (default none): `{old: new}` names, applied before selecting.
 
-`anndata:sort`: input `adata`; new output `sorted`, in memory.
+`anndata:sort`: input `adata`; new output `sorted`, in memory, or backed from `target`.
 
 - `by`: columns of one axis, such as `[[obs, batch], [obs, time]]`: obs columns order the cells, var columns the
-  features. Ties keep their input order.
+  features. Ties keep their input order; categorical columns sort in category order, missing values last.
+- `mask` (default none): a boolean column of the same axis; only its true rows (columns) are kept, as `anndata:select`
+  then `anndata:sort` would.
+- `target` (default none): a new zarr store, for data larger than memory; `by` are then obs columns. Only obs is
+  sorted in memory: X, the layers and obsm, in memory or backed (dense or CSR), are written into the store with zarrs'
+  codec pipeline `block_rows` rows at a time. A backed field is read a block of rows at a time, so it is never in
+  memory whole. obsp, which must be in memory, is permuted in memory. The output is the store loaded with its arrays
+  backed. Lazy X, layers and obsm are refused: load them backed.
+- `block_rows` (default 65536): with a `target`, the cells copied, and the rows of a backed field read, at a time. A
+  dense block takes `block_rows` × columns × item size bytes, once per dask thread.
 
 `anndata:concat`: input `parts`, a dict of AnnData; new output `adata`.
 
@@ -123,9 +135,12 @@ an obs column (whose categories also include `none`).
 
 `anndata:add_mask`: input `adata`.
 
-- `use`: an obs or var column.
-- `values`: a list of values; the mask is true where `use` is one of them.
-- `out`: the boolean column to write, on the same axis.
+- `use`: an obs or var column; without `values`, X, a layer, or an obsm or obsp field (varm or varp for a var `out`),
+  in memory, lazy, or backed dense or CSR (read `block_rows` rows at a time).
+- `values` (default none): a list of values; the mask is true where `use` is one of them. Without it, the mask is
+  true where the row (column) of `use` has a non-zero entry.
+- `out`: the boolean column to write, on the same axis as `use`.
+- `block_rows` (default 65536): rows of a backed `use` read at a time.
 
 ### Analysis
 

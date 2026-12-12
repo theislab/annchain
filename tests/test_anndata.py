@@ -11,6 +11,7 @@ import scipy.sparse as sp
 import zarr
 from annchain import Chain, InputPaths, OutputPath, Plan, PlanError, step
 from annchain.fields import ALL_FIELDS, Field
+from zarrs import ZarrsCodecPipeline
 
 from annchain_anndata import add_materialized, concat, select, sort
 from annchain_anndata import load as load_step
@@ -251,8 +252,8 @@ def test_a_materialized_field_is_a_writeable_copy_in_memory(adata, tmp_path, den
     np.testing.assert_array_equal(sp.csr_matrix(m).toarray(), sp.csr_matrix(adata.X).toarray() * 2)
 
 
-def test_select_by_names_reorders_and_renames(adata):
-    out = select(adata, axis="var", names=["m3", "m0", "m1"], rename={"m0": "CD41"})
+def test_select_renames_then_reorders_by_the_new_names(adata):
+    out = select(adata, axis="var", names=["m3", "CD41", "m1"], rename={"m0": "CD41", "m2": "x"})
     assert list(out.var_names) == ["m3", "CD41", "m1"]
     assert adata.n_vars == 6  # the input is untouched
     np.testing.assert_array_equal(out.X.toarray()[:, 1], adata.X.toarray()[:, 0])
@@ -263,6 +264,14 @@ def test_select_by_names_reorders_and_renames(adata):
         "m5",
     ]
     assert list(select(adata, axis="var", rename={"m0": "CD41"}).var_names) == ["CD41", *adata.var_names[1:]]
+
+
+@pytest.mark.filterwarnings("ignore:Variable names are not unique")
+def test_rename_keeps_names_that_already_repeat_and_refuses_new_repeats(adata):
+    adata.var_names = ["m0", "m0", *adata.var_names[2:]]
+    assert list(select(adata, axis="var", rename={"m2": "CD41"}).var_names[:3]) == ["m0", "m0", "CD41"]
+    with pytest.raises(ValueError, match=r"rename makes var names repeat: \['m0'\]"):
+        select(adata, axis="var", rename={"m2": "m0"})
 
 
 @pytest.mark.filterwarnings("ignore:Observation names are not unique")
@@ -320,7 +329,7 @@ def test_concat_keeps_what_every_member_has(make):
 
 @pytest.mark.parametrize("name", ["out.h5ad", "out.h5"])
 def test_a_write_to_an_h5ad_target_is_refused(base, tmp_path, name):
-    with pytest.raises(PlanError, match="writes a zarr store"):
+    with pytest.raises(PlanError, match="is a zarr store, not"):
         Plan(
             {"cells": InputPaths(base)}, [load(fields=[("layers", None)]), write(tmp_path / name, [("layers", None)])]
         ).check()
@@ -374,3 +383,159 @@ def test_the_write_never_replaces_an_existing_path(adata, tmp_path):
     with pytest.raises(FileExistsError):
         write_step.fn(adata, target=OutputPath(store), fields=[ALL_FIELDS])
     assert [p.name for p in store.iterdir()] == ["theirs"]
+
+
+def test_a_sort_with_a_mask_that_keeps_nothing_raises(adata):
+    adata.obs["keep"] = False
+    with pytest.raises(ValueError, match="nothing selected along obs"):
+        sort(adata, by=[["obs", "drug"]], mask=["obs", "keep"])
+
+
+def test_sort_with_a_mask_is_select_then_sort(adata):
+    adata.obs["keep"] = np.arange(adata.n_obs) % 3 != 0
+    expected = sort(select(adata, mask=["obs", "keep"]), by=[["obs", "drug"]])
+    got = sort(adata, by=[["obs", "drug"]], mask=["obs", "keep"])
+    assert (got.obs_names == expected.obs_names).all() and (got.X != expected.X).nnz == 0
+
+
+def test_sort_of_no_cells_is_empty(adata):
+    assert sort(adata[:0].copy(), by=[["obs", "drug"]]).n_obs == 0
+
+
+@pytest.mark.parametrize(("target", "cls"), [(False, sp.csr_matrix), (True, ad.abc.CSRDataset)])
+def test_a_sort_is_in_memory_or_backed_from_its_target(base, tmp_path, target, cls):
+    read, seen = reader(object)
+    sort_ = {"step": "anndata:sort", "inputs": {"adata": "adata"}, "by": [["obs", "drug"]]}
+    sort_ |= {"target": str(tmp_path / "s.zarr")} if target else {}
+    Plan(
+        {"cells": InputPaths(base)}, [load(backed=[("layers", None)]), sort_, read | {"inputs": {"adata": "sorted"}}]
+    ).run()
+    assert isinstance(seen[0], cls)
+
+
+X = ("layers", None)
+BY = [["obs", "split"], ["obs", "sample"]]
+
+
+@pytest.mark.parametrize(
+    ("step", "params"),
+    [("anndata:add_mask", {"use": X, "out": ["obs", "e"]}), ("anndata:sort", {"by": BY, "target": "s.zarr"})],
+)
+def test_a_backed_csc_matrix_is_refused(tmp_path, make_tissue, step, params):
+    adata = make_tissue()
+    adata.X = adata.X.tocsc()
+    adata.write_zarr(tmp_path / "t.zarr")
+    steps = [
+        {"step": "anndata:load", "inputs": {"source": "t"}, "backed": [X]},
+        {"step": step, "inputs": {"adata": "adata"}, **params},
+    ]
+    with pytest.raises(TypeError, match=r"\[layers, null\] is a \w*CSCDataset"):
+        Plan({"t": InputPaths(tmp_path / "t.zarr")}, steps).run()
+
+
+@pytest.mark.parametrize("fmt", ["csr", "csc"])
+def test_a_backed_sparse_field_is_opened_under_zarrs_reading_nothing(tmp_path, make_tissue, reads, fmt):
+    """Its arrays are opened at load, so a later step's reads go through zarrs whichever step reads it first."""
+    adata = make_tissue()
+    adata.X = adata.X.asformat(fmt)
+    adata.write_zarr(store := tmp_path / "t.zarr")
+    reads.clear()
+    x = load_step(InputPaths(store), fields=[X], backed=[X]).X
+    assert [n for p, n in reads if p in ("X/data", "X/indices")] == [0, 0]
+    for part in (x._indices, x._data):  # anndata has no public accessor for them; indptr is a numpy array
+        assert isinstance(part.async_array.codec_pipeline, ZarrsCodecPipeline)
+
+
+def _chain(source: str, target=None, **load) -> list[dict]:
+    """Drop empty cells, sort: in memory, or streamed into ``target``, 97 rows at a time (many blocks, the last one
+    short)."""
+    mask = {"use": X, "out": ["obs", "expressed"], "block_rows": 97}
+    return [
+        {"step": "anndata:load", "inputs": {"source": source}, **load},
+        {"step": "anndata:add_mask", "inputs": {"adata": "adata"}, **mask},
+        {
+            "step": "anndata:sort",
+            "inputs": {"adata": "adata"},
+            "by": BY,
+            "mask": ["obs", "expressed"],
+            "target": target,
+            "block_rows": 97,
+        },
+    ]
+
+
+def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, make_tissue, reads):
+    adata = make_tissue()
+    adata.layers["counts"] = adata.X.copy()
+    adata.obsm["meta"] = pd.DataFrame({"depth": np.arange(adata.n_obs)}, index=adata.obs_names)
+    adata.varm["pca"] = np.arange(adata.n_vars * 2.0).reshape(-1, 2)
+    adata.uns["note"] = "kept"
+    adata.uns["features"] = np.arange(3.0)  # an array outside X, layers and obsm stays in memory
+    adata.obsp["graph"] = sp.random(adata.n_obs, adata.n_obs, density=0.01, format="csr", random_state=0)
+    adata.write_zarr(store := tmp_path / "t.zarr")
+    memory = Plan({"t": InputPaths(store)}, _chain("t")).run()["sorted"]
+    target = tmp_path / "sorted.zarr"
+    reads.clear()
+    streamed = Plan({"t": InputPaths(store)}, _chain("t", str(target), backed=[X, ["layers", "counts"]])).run()[
+        "sorted"
+    ]
+    assert isinstance(streamed.X, ad.abc.CSRDataset)
+    for path in ("X/data", "layers/counts/data"):  # a block at a time, never all of it
+        assert 0 < max(n for p, n in reads if p == path) < adata.X.nnz
+    assert (streamed.obs_names == memory.obs_names).all()
+    pd.testing.assert_frame_equal(streamed.obs, memory.obs, check_index_type=False)
+    assert (streamed.X.to_memory() != memory.X).nnz == 0
+    assert (streamed.layers["counts"].to_memory() != memory.layers["counts"]).nnz == 0
+    np.testing.assert_array_equal(streamed.obsm["spatial"][...], memory.obsm["spatial"])
+    np.testing.assert_array_equal(streamed.obsm["meta"]["depth"], memory.obsm["meta"]["depth"])
+    np.testing.assert_array_equal(streamed.varm["pca"][...], adata.varm["pca"])
+    assert streamed.uns["note"] == "kept"
+    np.testing.assert_array_equal(streamed.uns["features"], adata.uns["features"])
+    graph = streamed.obsp["graph"].to_memory()
+    assert graph.nnz > 0 and (graph != memory.obsp["graph"]).nnz == 0
+    keys = memory.obs["split"].astype(str) + "/" + memory.obs["sample"].astype(str)
+    assert (keys != keys.shift()).sum() == keys.nunique()  # each (split, sample) is one run of rows
+    assert memory.obs["expressed"].all() and memory.n_obs == (np.diff(adata.X.indptr) > 0).sum()
+
+
+@pytest.mark.parametrize(
+    ("mode", "message"),
+    [
+        ({"lazy": [X]}, r"\[layers, null\] is a Array"),
+        ({"backed": [["obsp", "g"]]}, r"\[obsp, g\] is a \w*CSRDataset"),
+    ],
+    ids=["lazy-X", "backed-obsp"],
+)
+def test_a_sort_into_a_target_refuses_lazy_fields_and_backed_obsp(tmp_path, make_tissue, mode, message):
+    adata = make_tissue()
+    adata.obsp["g"] = sp.random(adata.n_obs, adata.n_obs, density=0.01, format="csr", random_state=0)
+    adata.write_zarr(store := tmp_path / "t.zarr")
+    steps = [
+        {"step": "anndata:load", "inputs": {"source": "t"}, **mode},
+        {"step": "anndata:sort", "inputs": {"adata": "adata"}, "by": BY, "target": str(tmp_path / "s.zarr")},
+    ]
+    with pytest.raises(TypeError, match=message):
+        Plan({"t": InputPaths(store)}, steps).run()
+    assert not (tmp_path / "s.zarr").exists()
+
+
+def test_a_sort_into_a_target_streams_a_dense_backed_array(tmp_path, make_tissue, reads):
+    adata = make_tissue()
+    adata.X = adata.X.toarray()
+    adata.write_zarr(tmp_path / "t.zarr")
+    steps = [
+        {"step": "anndata:load", "inputs": {"source": "t"}, "backed": [X]},
+        {
+            "step": "anndata:sort",
+            "inputs": {"adata": "adata"},
+            "by": BY,
+            "target": str(tmp_path / "s.zarr"),
+            "block_rows": 97,
+        },
+    ]
+    reads.clear()
+    streamed = Plan({"t": InputPaths(tmp_path / "t.zarr")}, steps).run()["sorted"]
+    assert 0 < max(n for p, n in reads if p == "X") < adata.X.size  # a block at a time, never all of it
+    expected = sort(adata, by=BY)
+    np.testing.assert_array_equal(streamed.X[...], expected.X)
+    assert (streamed.obs_names == expected.obs_names).all()

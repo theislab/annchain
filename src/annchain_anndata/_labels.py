@@ -6,11 +6,20 @@ from typing import Any
 import anndata as ad
 import numpy as np
 import pandas as pd
+import scipy.sparse as sp
 from annchain import step
 from annchain.fields import Field
 from annchain.fields.utils import format_field
+from fast_array_utils import stats
 
-from annchain_anndata._fields import HANDLER, field_in, mask, ref
+from annchain_anndata._fields import (
+    HANDLER,
+    check_block_rows,
+    field_in,
+    is_backed,
+    mask,
+    ref,
+)
 
 
 def assign(groups: Collection[Any], *, test=(), val=(), test_frac=0.0, val_frac=0.0, seed=0) -> dict[Any, str]:
@@ -92,10 +101,44 @@ def add_split_labels(
 
 
 def _check_mask(p) -> None:
+    check_block_rows(p)
     if isinstance(p["values"], str):
         raise TypeError(f"values is a list of values, e.g. [{p['values']!r}]")
-    field_in(p, "use", ("obs", "var"))
-    field_in(p, "out", (p["use"][0],))  # a column of the same axis
+    if p["values"] is None:
+        field_in(p, "out", ("obs", "var"))
+        axis = p["out"][0]
+        field_in(p, "use", ("layers", f"{axis}m", f"{axis}p"))
+    else:
+        field_in(p, "use", ("obs", "var"))
+        field_in(p, "out", (p["use"][0],))  # a column of the same axis
+
+
+def _nonzero_entries(block: Any) -> Any:
+    """Where ``block`` is not zero; a sparse one from its stored values (``!=`` would canonicalize it in place)."""
+    if sp.issparse(block):
+        return type(block)((block.data != 0, block.indices, block.indptr), shape=block.shape)
+    return block != 0
+
+
+def _nonzero(x: Any, along: int, block_rows: int) -> np.ndarray:
+    """Whether each row (``along=1``) or column (``along=0``) of ``x`` has a non-zero entry; a backed ``x`` is read
+    ``block_rows`` rows at a time."""
+
+    def count(block) -> np.ndarray:  # per row (column); asarray computes a dask sum
+        return np.asarray(stats.sum(_nonzero_entries(block), axis=along)).ravel()
+
+    if is_backed(x):  # a block of rows at a time
+        blocks = (count(x[i : i + block_rows]) for i in range(0, x.shape[0], block_rows))
+        counts = np.concatenate([np.zeros(0, int), *blocks]) if along == 1 else sum(blocks, np.zeros(x.shape[1], int))
+    else:
+        counts = count(x)
+    return counts > 0
+
+
+def _rows_readable(p, inputs) -> None:
+    """Without values, ``use`` is not a backed CSC matrix, which a read of a block of rows would read whole."""
+    if p["values"] is None and isinstance(x := inputs["adata"].get(p["use"]), ad.abc.CSCDataset):
+        raise TypeError(f"{format_field(p['use'])} is a {type(x).__name__}; load it in memory, lazy, or backed as CSR")
 
 
 @step(
@@ -103,9 +146,19 @@ def _check_mask(p) -> None:
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
     validate_params=_check_mask,
+    check=_rows_readable,
 )
-def add_mask(adata: ad.AnnData, *, use: Field, values: Collection, out: Field):
-    """A boolean obs or var field: where ``use`` (a column of the same axis) is one of ``values``."""
+def add_mask(adata: ad.AnnData, *, use: Field, out: Field, values: Collection | None = None, block_rows: int = 65536):
+    """A boolean obs or var field: where ``use``, a column of the same axis, is one of ``values``.
+
+    Without ``values``, ``use`` is X, a layer, or an obsm or obsp field (varm or varp for a var ``out``), and the mask
+    is true where its row (column) has a non-zero entry: with ``anndata:select``'s ``mask``, it drops cells with no
+    expression. ``use`` is in memory, lazy, or backed as a dense array or CSR (read ``block_rows`` rows at a time).
+    """
+    if values is None:
+        along = 0 if out[0] == "var" and use[0] == "layers" else 1  # varm and varp rows are features
+        HANDLER.put(adata, out, _nonzero(adata[ref(use)], along, block_rows))
+        return
     column = pd.Series(adata[ref(use)], copy=False)  # an accessor gives the column's array, not a Series
     possible = column.cat.categories if isinstance(column.dtype, pd.CategoricalDtype) else column.unique()
     values = pd.Index(list(values))

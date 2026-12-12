@@ -22,14 +22,14 @@ from annchain.fields import ALL_FIELDS, Field, same_fields_as
 from annchain.fields.utils import field_is_under, field_is_under_any, fields_under_none, format_field
 from anndata.experimental import read_elem_lazy
 
-from annchain_anndata._fields import ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS
+from annchain_anndata._fields import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS
 
 H5 = (".h5ad", ".h5")
 
 
 @contextmanager
 def zarrs() -> Iterator[None]:
-    """Zarrs' codec pipeline, for the reads and writes inside the block (lazy and backed arrays read later use zarr's)."""
+    """Zarrs' codec pipeline, for the arrays opened inside the block (lazy arrays, opened when computed, use zarr's)."""
     with zarr.config.set({"codec_pipeline.path": "zarrs.ZarrsCodecPipeline"}):
         yield
 
@@ -153,7 +153,7 @@ def _readable(p, inputs) -> None:
         if mode is None or stored is None:  # None: in a store an earlier plan writes
             continue
         in_h5ad = stored.path.suffix in H5
-        if in_h5ad or stored.encoding not in ("array", "csr_matrix", "csc_matrix"):
+        if in_h5ad or stored.encoding not in ARRAY_ENCODINGS:
             raise ValueError(
                 f"{format_field(f)} is a {stored.encoding} in {'an h5ad file' if in_h5ad else 'a zarr store'}; "
                 f"only arrays in zarr stores can be read {mode}"
@@ -209,7 +209,14 @@ def load(
                     if mode == "lazy":
                         value = read_elem_lazy(elem)
                     elif mode == "backed":
-                        value = elem if isinstance(elem, zarr.Array) else ad.io.sparse_dataset(elem)
+                        value = elem
+                        if not isinstance(elem, zarr.Array):
+                            value = ad.io.sparse_dataset(elem)
+                            # anndata opens its arrays at the first read: read nothing along the major axis, under zarrs
+                            if isinstance(value, ad.abc.CSRDataset):
+                                value[:0]
+                            else:
+                                value[:, :0]
                     else:
                         value = ad.io.read_elem(elem)
                     values[f] = value
@@ -227,7 +234,7 @@ def load(
 
 def _check_write(p) -> None:
     if Path(p["target"]).suffix in H5:
-        raise ValueError(f"anndata:write writes a zarr store, not {Path(p['target']).suffix}: {p['target']}")
+        raise ValueError(f"the target is a zarr store, not {Path(p['target']).suffix}: {p['target']}")
 
 
 @step("anndata:write", reads={"adata": ["fields"]}, validate_params=_check_write)
