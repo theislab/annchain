@@ -39,16 +39,15 @@ ARRAY_SLOTS = SLOTS[2:-1]
 
 def in_memory(input_: str, output: str) -> Any:
     """``produces`` of an implementation whose new ``output`` has the fields of ``input_`` read into memory."""
-
-    # a form -> that read into memory, as AnnData.to_memory reads it
-    memory = {form: forms[0] for forms in READ_FORMS.values() for form in forms}
-    memory |= {"anndata:series": "anndata:series", "anndata:dataframe": "anndata:dataframe"}
+    to_memory = {form: forms[0] for forms in READ_FORMS.values() for form in forms} | {
+        f: f for f in ("anndata:series", "anndata:dataframe")
+    }
 
     def produces(p, inputs) -> dict[str, dict[Field, tuple[str, ...]]]:
         out = {}
         for f, forms in inputs[input_].items():
-            if forms and all(i in memory for i in forms):  # else unknown until it runs
-                out[f] = tuple(dict.fromkeys(memory[i] for i in forms))
+            if forms and all(i in to_memory for i in forms):  # else unknown until it runs
+                out[f] = tuple(dict.fromkeys(to_memory[i] for i in forms))
         return {output: out}
 
     return produces
@@ -68,8 +67,7 @@ def field_in(p: dict[str, Any], name: str, slots: tuple[str, ...] = SLOTS) -> No
 
 
 def check_out_fits_use(p: dict[str, Any], use: str, out: str) -> None:
-    """Raise unless a result of the shape of ``use`` fits where ``out`` is: an obsm field has a row per cell and any
-    columns, so layers, obsm and obsp fit it; varm takes varm and varp; any other slot, its own."""
+    """Raise unless a result of the shape of ``use`` fits where ``out`` is."""
     fits = {"obsm": ("layers", "obsm", "obsp"), "varm": ("varm", "varp")}.get(p[out][0], (p[out][0],))
     if p[use][0] not in fits:
         raise ValueError(f"{out} in {p[out][0]} needs {use} in {' or '.join(fits)}, so it fits; got {list(p[use])}")
