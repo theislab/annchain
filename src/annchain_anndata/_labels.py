@@ -12,8 +12,6 @@ from annchain.fields.utils import format_field
 
 from annchain_anndata._fields import HANDLER, field_in, mask, ref
 
-LABELS = ["train", "val", "test", "all", "none"]
-
 
 def assign(groups: Collection[Any], *, test=(), val=(), test_frac=0.0, val_frac=0.0, seed=0) -> dict[Any, str]:
     """Group -> label. Explicit ``test`` / ``val`` groups win; otherwise whole groups are drawn at random."""
@@ -95,7 +93,7 @@ def _add_split_labels(adata, *, out, group_by, shared, test, val, test_frac, val
             np.where(draw < test_frac + val_frac, "val", "train"),
         )
     labels = np.where(is_shared, "all", labels)
-    HANDLER.put(adata, out, pd.Categorical(labels, categories=LABELS))
+    HANDLER.put(adata, out, pd.Categorical(labels, categories=["train", "val", "test", "all", "none"]))
 
 
 def _check_mask(p) -> None:

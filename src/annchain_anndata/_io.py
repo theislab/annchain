@@ -25,8 +25,6 @@ from anndata.experimental import read_elem_lazy
 from annchain_anndata._fields import ARRAY_SLOTS, HANDLER, RAW_ERROR, READ_FORMS, SLOTS
 
 H5 = (".h5ad", ".h5")
-MODES = (None, "lazy", "backed")
-"""How a field is read, in the order of the forms in ``READ_FORMS``."""
 
 
 @contextmanager
@@ -163,7 +161,7 @@ def _read_forms(p, inputs) -> dict[str, dict[Field, str]]:
                     f"only arrays in zarr stores can be read {mode}"
                 )
             if stored.encoding in READ_FORMS:
-                out[f] = READ_FORMS[stored.encoding][MODES.index(mode)]
+                out[f] = READ_FORMS[stored.encoding][(None, "lazy", "backed").index(mode)]  # READ_FORMS' order
     return {"adata": out}
 
 

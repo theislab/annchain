@@ -35,21 +35,20 @@ READ_FORMS = {
 """Encoding -> its form read into memory, lazy and backed."""
 ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, _ = zip(*READ_FORMS.values(), strict=True)
 ARRAY_SLOTS = SLOTS[2:-1]
-IN_MEMORY = {form: forms[0] for forms in READ_FORMS.values() for form in forms} | {
-    "anndata:series": "anndata:series",
-    "anndata:dataframe": "anndata:dataframe",
-}
-"""A form -> that read into memory, as ``AnnData.to_memory`` reads it."""
 
 
 def in_memory(input_: str, output: str) -> Any:
     """``produces`` of an implementation whose new ``output`` has the fields of ``input_`` read into memory."""
 
+    # a form -> that read into memory, as AnnData.to_memory reads it
+    memory = {form: forms[0] for forms in READ_FORMS.values() for form in forms}
+    memory |= {"anndata:series": "anndata:series", "anndata:dataframe": "anndata:dataframe"}
+
     def produces(p, inputs) -> dict[str, dict[Field, tuple[str, ...]]]:
         out = {}
         for f, forms in inputs[input_].items():
-            if forms and all(i in IN_MEMORY for i in forms):  # else unknown until it runs
-                out[f] = tuple(dict.fromkeys(IN_MEMORY[i] for i in forms))
+            if forms and all(i in memory for i in forms):  # else unknown until it runs
+                out[f] = tuple(dict.fromkeys(memory[i] for i in forms))
         return {output: out}
 
     return produces
@@ -68,13 +67,11 @@ def field_in(p: dict[str, Any], name: str, slots: tuple[str, ...] = SLOTS) -> No
         raise ValueError(f"{name} is one field{of}, [slot, key]; got {list(f)}")
 
 
-FITS = {"obsm": ("layers", "obsm", "obsp"), "varm": ("varm", "varp")}
-"""Slot -> the slots whose fields fit it: an obsm field has a row per cell and any columns; any other slot, its own."""
-
-
 def check_out_fits_use(p: dict[str, Any], use: str, out: str) -> None:
-    """Raise unless a result of the shape of ``use`` fits where ``out`` is."""
-    if p[use][0] not in (fits := FITS.get(p[out][0], (p[out][0],))):
+    """Raise unless a result of the shape of ``use`` fits where ``out`` is: an obsm field has a row per cell and any
+    columns, so layers, obsm and obsp fit it; varm takes varm and varp; any other slot, its own."""
+    fits = {"obsm": ("layers", "obsm", "obsp"), "varm": ("varm", "varp")}.get(p[out][0], (p[out][0],))
+    if p[use][0] not in fits:
         raise ValueError(f"{out} in {p[out][0]} needs {use} in {' or '.join(fits)}, so it fits; got {list(p[use])}")
 
 

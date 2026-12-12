@@ -128,13 +128,12 @@ def concat(parts: dict[str, ad.AnnData], *, label: str = "part", join: str = "in
     """
 
 
-IN_MEMORY_OR_LAZY = (*ARRAY_FORMS_IN_MEMORY, *ARRAY_FORMS_LAZY, "anndata:dataframe")
-
-
 @implementation(
     concat,
     name="anndata",
-    accepts={"parts": {(slot,): IN_MEMORY_OR_LAZY for slot in ARRAY_SLOTS}},
+    accepts={
+        "parts": {(slot,): (*ARRAY_FORMS_IN_MEMORY, *ARRAY_FORMS_LAZY, "anndata:dataframe") for slot in ARRAY_SLOTS}
+    },
     produces={},
 )
 def _concat(parts, *, label, join, index_unique):
