@@ -80,6 +80,14 @@ class Stored(NamedTuple):
     encoding: str | None
 
 
+def _nbytes(elem: Any) -> int:
+    """The bytes an element takes in memory, from metadata: its arrays' sizes summed (a sparse matrix's data, indices
+    and indptr; a categorical's codes and categories). Variable-length strings count as their pointers only."""
+    if hasattr(elem, "nbytes"):  # a zarr array or an h5py dataset
+        return int(elem.nbytes)
+    return sum(_nbytes(elem[k]) for k in elem)
+
+
 class _Stores:
     """A base and its stores: each field's store and encoding, from metadata."""
 
@@ -144,6 +152,34 @@ class AnnDataPathsFieldHandler:
 
 
 register_type(AnnDataPaths, name="anndata:paths", handler=AnnDataPathsFieldHandler())
+
+
+def memory_size(
+    source: str | Path | Iterable[str | Path],
+    fields: Iterable[Any] = (ALL_FIELDS,),
+    *,
+    lazy: Iterable[Any] = (),
+    backed: Iterable[Any] = (),
+) -> int:
+    """Bytes that ``anndata:load`` with these ``fields``, ``lazy`` and ``backed`` reads into memory, from metadata.
+
+    ``source`` is the load's: a base and its stores. Fields read lazy or backed count nothing; obs and var names are
+    not counted, and strings count as their pointers only (16 bytes in zarr, 8 in h5ad), so it is a lower
+    bound.
+    """
+    fields, lazy, backed = (tuple(map(HANDLER.parse, fs)) for fs in (fields, lazy, backed))
+    _check_load({"fields": fields, "lazy": lazy, "backed": backed})
+    listed = AnnDataPaths(source).listed
+    if len(missing := [format_field(f) for f in fields if len(listed.selected([f])) == 0]) > 0:
+        raise KeyError(f"{source} has no {', '.join(missing)}")
+    _readable({"lazy": lazy, "backed": backed}, {"source": listed.selected(fields)})  # raises as the load would
+    read = [(f, w.path) for f, w in listed.selected(fields).items() if _mode(f, lazy, backed) is None]
+    total = 0
+    for path in {p for _, p in read}:
+        with _open(path) as g:
+            elements = _elements(g)
+            total += sum(_nbytes(elements[f]) for f, p in read if p == path)
+    return total
 
 
 def _readable(p, inputs) -> None:

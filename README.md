@@ -10,7 +10,8 @@ pip install "annchain-anndata[scanpy]"
 ```
 
 It was released as `annchain-extra` 0.1.0 before it was renamed. The `scanpy` extra adds scanpy and scikit-learn, for
-`add_normalized`, `add_pca` and `add_zscore`.
+`add_normalized`, `add_pca` and `add_zscore`; the `squidpy` extra adds squidpy, for `squidpy:add_spatial_neighbors_knn`,
+`_radius` and `_delaunay`.
 
 ```yaml
 inputs: {cells: cells.zarr}
@@ -56,6 +57,8 @@ holds the obs and var names, so it can also be read as a base.
   `anndata:sort` with a `target` instead streams the sorted cells into a zarr store and reads it back backed.
 - A step that takes only some kinds of element refuses the others with its `check`: before anything runs for an
   in-memory input, and otherwise just before the step runs.
+- `memory_size(source, fields, lazy=, backed=)` gives the bytes such a load reads into memory, from metadata only, so a
+  project can decide before anything runs, e.g. to give `anndata:sort` a `target` above a limit.
 
 ## Steps
 
@@ -172,3 +175,20 @@ an obs column (whose categories also include `none`).
 - `method` (default `zca`): `zca`, `pca` or `cholesky`.
 - `mask_obs` (default none): a boolean obs column; fit on these rows only.
 - `epsilon` (default `1e-8`): added to the covariance's diagonal.
+
+### Spatial (`squidpy` extra)
+
+`squidpy:add_spatial_neighbors_knn`, `squidpy:add_spatial_neighbors_radius` and
+`squidpy:add_spatial_neighbors_delaunay`: input `adata`. Each calls squidpy's
+`spatial_neighbors_knn`, `_radius` and `_delaunay`. Each writes `[obsp, {key}_connectivities]` and
+`[obsp, {key}_distances]`.
+
+- `use`: the obsm field of coordinates, dense (numpy, zarr or dask of numpy blocks).
+- `key` (default `spatial`).
+- `library` (default `[]`): obs columns, each once; neighbours never cross their values (one graph per combination).
+- `mask_obs` (default none): a boolean obs column; only these rows are connected. Rows outside it, or with a `library`
+  value missing, get no neighbours. With no row to connect the graphs are empty.
+- `n_neighs` (kNN, default `6`): the nearest neighbours to connect; each library needs more cells than that.
+- `radius` (radius, required; Delaunay, default none): a positive number; connect every neighbour within it; for
+  Delaunay, drop longer edges.
+- Delaunay needs, in each library, cells that span the coordinates' dimensions (in 2D, not all on a line).

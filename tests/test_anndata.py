@@ -13,7 +13,7 @@ from annchain import Chain, InputPaths, OutputPath, Plan, PlanError, step
 from annchain.fields import ALL_FIELDS, Field
 from zarrs import ZarrsCodecPipeline
 
-from annchain_anndata import add_materialized, concat, select, sort
+from annchain_anndata import add_materialized, concat, memory_size, select, sort
 from annchain_anndata import load as load_step
 from annchain_anndata import write as write_step
 
@@ -356,10 +356,10 @@ def test_concat_takes_in_memory_and_lazy_members_not_backed_ones(base):
     assert concat(frames, index_unique="-").obsm["df"].shape == (440, 1)
 
 
-def test_loading_and_writing_need_neither_scanpy_nor_scikit_learn(tmp_path):
+def test_loading_and_writing_need_neither_scanpy_scikit_learn_nor_squidpy(tmp_path):
     code = f"""
 import sys
-sys.modules["scanpy"] = sys.modules["sklearn"] = None
+sys.modules["scanpy"] = sys.modules["sklearn"] = sys.modules["squidpy"] = None
 import anndata as ad, numpy as np, annchain_anndata
 annchain_anndata.write(ad.AnnData(np.ones((2, 2))), target={str(tmp_path / "a.zarr")!r})
 """
@@ -539,3 +539,41 @@ def test_a_sort_into_a_target_streams_a_dense_backed_array(tmp_path, make_tissue
     expected = sort(adata, by=BY)
     np.testing.assert_array_equal(streamed.X[...], expected.X)
     assert (streamed.obs_names == expected.obs_names).all()
+
+
+@pytest.mark.parametrize("suffix", ["zarr", "h5ad"])
+def test_memory_size_counts_what_a_load_reads_into_memory(tmp_path, make_tissue, suffix):
+    adata = make_tissue()
+    getattr(adata, f"write_{suffix}")(store := tmp_path / f"t.{suffix}")
+    x = adata.X.data.nbytes + adata.X.indices.nbytes + adata.X.indptr.nbytes
+    assert memory_size(store, [X]) == x
+    assert memory_size(store, [X, ["obsm", "spatial"]]) == x + adata.obsm["spatial"].nbytes
+    pointer = {"zarr": np.dtypes.StringDType(), "h5ad": np.dtype(object)}[suffix].itemsize  # a string counts as one
+    categories = len(adata.obs["split"].cat.categories) * pointer
+    assert memory_size(store, [["obs", "split"]]) == adata.obs["split"].cat.codes.nbytes + categories
+    if suffix == "zarr":
+        assert memory_size(store, [X, ["obsm", "spatial"]], lazy=[X]) == adata.obsm["spatial"].nbytes
+        assert memory_size(store, [X, ["obsm", "spatial"]], backed=[X]) == adata.obsm["spatial"].nbytes
+
+
+def test_memory_size_of_a_base_and_its_stores_counts_each_field_once(base, store, adata):
+    x = adata.X.data.nbytes + adata.X.indices.nbytes + adata.X.indptr.nbytes
+    assert memory_size([base, store], [X, ["obs", "picked"]]) == x + adata.n_obs  # picked: a bool per cell
+
+
+@pytest.mark.parametrize(
+    ("suffix", "fields", "kw", "error"),
+    [
+        ("zarr", [["obsm", "nope"]], {}, KeyError),
+        ("zarr", [["obs", "split"]], {"lazy": [["obs", "split"]]}, ValueError),
+        ("zarr", [["obsm", "meta"]], {"lazy": [["obsm", "meta"]]}, ValueError),
+        ("h5ad", [X], {"lazy": [X]}, ValueError),
+    ],
+    ids=["missing", "lazy-column", "lazy-dataframe", "lazy-h5ad"],
+)
+def test_memory_size_refuses_what_a_load_refuses(tmp_path, make_tissue, suffix, fields, kw, error):
+    adata = make_tissue()
+    adata.obsm["meta"] = pd.DataFrame({"depth": np.arange(adata.n_obs)}, index=adata.obs_names)
+    getattr(adata, f"write_{suffix}")(path := tmp_path / f"t.{suffix}")
+    with pytest.raises(error):
+        memory_size(path, fields, **kw)

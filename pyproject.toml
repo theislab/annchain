@@ -22,6 +22,7 @@ dependencies = [
   "zarrs",
 ]
 optional-dependencies.scanpy = [ "scanpy>=1.11", "scikit-learn>=1.9.1" ] # add_normalized, add_pca, add_zscore
+optional-dependencies.squidpy = [ "squidpy>=1.8.4" ] # squidpy:add_spatial_neighbors_*
 entry-points."annchain.steps"."anndata:add_mask" = "annchain_anndata"
 entry-points."annchain.steps"."anndata:add_materialized" = "annchain_anndata"
 entry-points."annchain.steps"."anndata:add_normalized" = "annchain_anndata"
@@ -34,6 +35,9 @@ entry-points."annchain.steps"."anndata:load" = "annchain_anndata"
 entry-points."annchain.steps"."anndata:select" = "annchain_anndata"
 entry-points."annchain.steps"."anndata:sort" = "annchain_anndata"
 entry-points."annchain.steps"."anndata:write" = "annchain_anndata"
+entry-points."annchain.steps"."squidpy:add_spatial_neighbors_delaunay" = "annchain_anndata"
+entry-points."annchain.steps"."squidpy:add_spatial_neighbors_knn" = "annchain_anndata"
+entry-points."annchain.steps"."squidpy:add_spatial_neighbors_radius" = "annchain_anndata"
 entry-points."annchain.types"."anndata:anndata" = "annchain_anndata"
 
 [tool.hatch.metadata]
@@ -44,12 +48,15 @@ test = [ "pytest" ]
 
 [tool.hatch]
 envs.hatch-test.dependency-groups = [ "test" ]
-envs.hatch-test.features = [ "scanpy" ]
+envs.hatch-test.features = [ "scanpy", "squidpy" ]
 version.source = "vcs"
 
 [tool.pytest.ini_options]
 testpaths = [ "tests" ]
-filterwarnings = [ "error" ]
+filterwarnings = [
+  "error",
+  "ignore:Import from `scanpy.io`:FutureWarning",  # squidpy imports from scanpy; scverse/squidpy#1345 drops that
+]
 
 [tool.ruff]
 line-length = 120
