@@ -1,15 +1,15 @@
 """Where AnnData enters and leaves a plan: ``anndata:load`` and ``anndata:write``.
 
 A load reads a base (zarr or ``.h5ad``) and the stores written for it as one AnnData. Each field is read into memory,
-``lazy`` (a dask array) or ``backed`` (left on disk: a zarr array or a sparse dataset), and the planner checks that
-form against each reader before anything runs. A write writes the fields it reads, with the obs and var names, to a new
+``lazy`` (a dask array) or ``backed`` (left on disk: a zarr array or a sparse dataset); the load refuses, before
+anything runs, to read lazy or backed what is not an array in a zarr store. A write writes the fields it reads, with the obs and var names, to a new
 zarr store: a later load takes it after its base.
 """
 
 from __future__ import annotations
 
 import functools
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -17,27 +17,26 @@ from typing import Any, NamedTuple
 import anndata as ad
 import pandas as pd
 import zarr
-from annchain import InputPaths, OutputPath, implementation, register_type, step
-from annchain.fields import ALL_FIELDS, Field, same_fields_as
+from annchain import InputPaths, OutputPath, register_type, step
+from annchain.fields import Field, SameFieldsAs
 from annchain.fields.utils import field_is_under, field_is_under_any, fields_under_none, format_field
 from anndata.experimental import read_elem_lazy
+from fast_array_utils import types as fau
 
-from annchain_anndata._fields import ARRAY_SLOTS, HANDLER, RAW_ERROR, READ_FORMS, SLOTS
+from annchain_anndata._fields import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS
 
 H5 = (".h5ad", ".h5")
-MODES = (None, "lazy", "backed")
-"""How a field is read, in the order of the forms in ``READ_FORMS``."""
 
 
 @contextmanager
-def zarrs() -> Iterator[None]:
-    """Zarrs' codec pipeline, for the reads and writes inside the block (lazy and backed arrays read later use zarr's)."""
+def zarrs() -> Generator[None]:
+    """Zarrs' codec pipeline, for the arrays opened inside the block (lazy arrays, opened when computed, use zarr's)."""
     with zarr.config.set({"codec_pipeline.path": "zarrs.ZarrsCodecPipeline"}):
         yield
 
 
 @contextmanager
-def _open(path: Path) -> Iterator[Any]:
+def _open(path: Path) -> Generator[Any]:
     """The root group of a store: zarr, or an h5py file for ``.h5ad``."""
     if path.suffix not in H5:
         yield zarr.open_group(path, mode="r")
@@ -99,7 +98,7 @@ class _Stores:
                 )
             for f, e in _elements(g).items():
                 if f in self.where:
-                    raise ValueError(f"{format_field(f)} is in both {self.where[f][0]} and {s}")
+                    raise ValueError(f"{format_field(f)} is in both {self.where[f].path} and {s}")
                 self.where[f] = Stored(s, e.attrs.get("encoding-type"))
 
     @functools.cached_property
@@ -108,14 +107,17 @@ class _Stores:
         with _open(self.base) as g:
             return {df: _names(g, df) for df in ("obs", "var")}
 
-    def selected(self, fields: Iterable[Field]) -> dict[Field, Stored]:
+    def selected(self, fields: Iterable[Field] | None) -> dict[Field, Stored]:
+        """The fields under ``fields`` (``None``: every field), with their store and encoding."""
+        if fields is None:
+            if self.has_raw:
+                raise ValueError(RAW_ERROR)
+            return dict(self.where)
         fields = tuple(fields)
-        if ALL_FIELDS in fields and self.has_raw:
-            raise ValueError(RAW_ERROR)
         return {f: w for f, w in self.where.items() if field_is_under_any(f, fields)}
 
 
-def _mode(f: Field, lazy: tuple[Field, ...], backed: tuple[Field, ...]) -> str | None:
+def _mode(f: Field, lazy: Iterable[Field], backed: Iterable[Field]) -> str | None:
     return "lazy" if field_is_under_any(f, lazy) else "backed" if field_is_under_any(f, backed) else None
 
 
@@ -140,7 +142,7 @@ class AnnDataPathsFieldHandler:
     def fields(self, paths: AnnDataPaths) -> dict[Field, Stored]:
         return paths.listed.where
 
-    def select(self, paths: AnnDataPaths, fields: Iterable[Field]) -> AnnDataPaths:
+    def select(self, paths: AnnDataPaths, fields: Iterable[Field] | None) -> AnnDataPaths:
         paths.listed.selected(fields)
         return paths
 
@@ -148,68 +150,48 @@ class AnnDataPathsFieldHandler:
 register_type(AnnDataPaths, name="anndata:paths", handler=AnnDataPathsFieldHandler())
 
 
-def _read_forms(p, inputs) -> dict[str, dict[Field, str]]:
-    """The loaded fields' forms, from their encodings (a column is a Series); lazy or backed is an array in zarr."""
-    out = {}
-    for f, stored in inputs["source"].items():
-        mode = _mode(f, p["lazy"], p["backed"])
-        if f[0] in ("obs", "var"):
-            out[f] = "anndata:series"
-        elif stored is not None:  # a Stored; None in a store an earlier plan writes
-            in_h5ad = stored.path.suffix in H5
-            if mode and (in_h5ad or stored.encoding not in READ_FORMS):
-                raise ValueError(
-                    f"{format_field(f)} is a {stored.encoding} in {'an h5ad file' if in_h5ad else 'a zarr store'}; "
-                    f"only arrays in zarr stores can be read {mode}"
-                )
-            if stored.encoding in READ_FORMS:
-                out[f] = READ_FORMS[stored.encoding][MODES.index(mode)]
-    return {"adata": out}
-
-
-def _check_load(p) -> None:
-    for name in ("lazy", "backed"):
-        if extra := [format_field(f) for f in fields_under_none(p[name], p["fields"])]:
+def _check_load(fields: list[Field] | None, lazy: list[Field], backed: list[Field]) -> None:
+    for name, given in (("lazy", lazy), ("backed", backed)):
+        if fields is not None and len(extra := [format_field(f) for f in fields_under_none(given, fields)]) > 0:
             raise ValueError(f"{name} names {extra}, which are not among the fields loaded")
-    if both := [
-        format_field(f) for f in p["lazy"] if any(field_is_under(f, b) or field_is_under(b, f) for b in p["backed"])
-    ]:
-        raise ValueError(f"{both} are both lazy and backed")
-    for name in ("lazy", "backed"):
-        if frames := [format_field(f) for f in p[name] if not f or f[0] not in ARRAY_SLOTS]:
+        if len(frames := [format_field(f) for f in given if f[0] not in ARRAY_SLOTS]) > 0:
             raise ValueError(
                 f"{name} names {frames}; only arrays (X, layers, obsm, varm, obsp, varp) can be read {name}"
             )
+    overlap = [f for f in lazy if any(field_is_under(f, b) or field_is_under(b, f) for b in backed)]
+    if len(overlap) > 0:
+        raise ValueError(f"{[format_field(f) for f in overlap]} are both lazy and backed")
 
 
 @step(
     "anndata:load",
-    default="anndata",
     reads={"source": ["fields"]},
-    outputs={"adata": (ad.AnnData, same_fields_as("source"))},
+    outputs={"adata": (ad.AnnData, SameFieldsAs("source"))},
     validate_params=_check_load,
 )
 def load(
     source: AnnDataPaths,
     *,
-    fields: list[Field] = [ALL_FIELDS],  # noqa: B006
+    fields: list[Field] | None = None,
     lazy: list[Field] = [],  # noqa: B006
     backed: list[Field] = [],  # noqa: B006
 ):
-    """``fields`` of a base and its stores (``source``: ``[base, *stores]``) as one AnnData.
+    """``fields`` (``None``: every field) of a base and its stores (``source``: ``[base, *stores]``) as one AnnData.
 
     Each field is read into memory, or ``lazy`` as a dask array, or ``backed``: left on disk as a zarr array or a
     sparse dataset. Lazy and backed fields are arrays of zarr stores (not of an ``.h5ad`` file). Checking a plan
     compares each store's shape with the base's, from metadata; the names are not compared.
     """
-
-
-@implementation(load, name="anndata", accepts={}, produces=_read_forms)
-def _load(source, *, fields, lazy, backed):
     stores = source.listed
     values: dict[Field, Any] = {}
     by_path: dict[Path, list[Field]] = {}
-    for f, (path, _) in stores.selected(fields).items():
+    for f, (path, encoding) in stores.selected(fields).items():  # refused before anything is read
+        mode = _mode(f, lazy, backed)
+        if mode is not None and (path.suffix in H5 or encoding not in ARRAY_ENCODINGS):
+            where = "an h5ad file" if path.suffix in H5 else "a zarr store"
+            raise ValueError(
+                f"{format_field(f)} is encoded as {encoding} in {where}; only arrays in zarr stores can be read {mode}"
+            )
         by_path.setdefault(path, []).append(f)
     with zarrs():
         for path, fs in by_path.items():
@@ -217,37 +199,40 @@ def _load(source, *, fields, lazy, backed):
                 for f in fs:
                     elem = g["X"] if f == ("layers", None) else g[f[0]][f[1]]
                     mode = _mode(f, lazy, backed)
+                    value: Any
                     if mode == "lazy":
                         value = read_elem_lazy(elem)
                     elif mode == "backed":
-                        value = elem if isinstance(elem, zarr.Array) else ad.io.sparse_dataset(elem)
+                        value = elem
+                        if not isinstance(elem, fau.ZarrArray):
+                            value = ad.io.sparse_dataset(elem)
+                            # anndata opens its arrays at the first read: read nothing along the major axis, under zarrs
+                            if isinstance(value, fau.CSRDataset):
+                                value[:0]
+                            else:
+                                value[:, :0]
                     else:
                         value = ad.io.read_elem(elem)
                     values[f] = value
-    adata = ad.AnnData(  # columns at once: one by one fragments a wide frame
-        **{
-            df: pd.DataFrame({f[1]: v for f, v in values.items() if f[0] == df}, index=names)
-            for df, names in stores.names.items()
-        }
+    obs, var = (  # columns at once: one by one fragments a wide frame
+        pd.DataFrame({f[1]: v for f, v in values.items() if f[0] == df}, index=stores.names[df])
+        for df in ("obs", "var")
     )
+    adata = ad.AnnData(obs=obs, var=var)
     for f, value in values.items():
         if f[0] not in ("obs", "var"):
             HANDLER.put(adata, f, value)
     return adata
 
 
-def _check_write(p) -> None:
-    if Path(p["target"]).suffix in H5:
-        raise ValueError(f"anndata:write writes a zarr store, not {Path(p['target']).suffix}: {p['target']}")
+def _check_write(target: Path) -> None:
+    if target.suffix in H5:
+        raise ValueError(f"the target is a zarr store, not {target.suffix}: {target}")
 
 
-@step("anndata:write", default="anndata", reads={"adata": ["fields"]}, validate_params=_check_write)
-def write(adata: ad.AnnData, *, target: OutputPath, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
-    """``fields`` of ``adata``, with its obs and var names, as a zarr store: a later load takes it after its base."""
-
-
-@implementation(write, name="anndata", accepts={}, produces={})
-def _write(adata, *, target, fields):
+@step("anndata:write", reads={"adata": ["fields"]}, validate_params=_check_write)
+def write(adata: ad.AnnData, *, target: OutputPath, fields: list[Field] | None = None):
+    """``fields`` (``None``: every field) of ``adata``, with its obs and var names, as a zarr store: a later load takes it after its base."""
     target.path.mkdir()  # fails if the path exists: a target is never replaced
     with zarrs(), ad.settings.override(auto_shard_zarr_v3=True):
         adata.write_zarr(target.path, convert_strings_to_categoricals=False)  # converting changes adata in place

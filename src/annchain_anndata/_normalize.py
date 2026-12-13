@@ -4,21 +4,20 @@ from typing import Any
 
 import anndata as ad
 import numpy as np
-from annchain import implementation, step
+from annchain import step
 from annchain.fields import Field
 
-from annchain_anndata._fields import ARRAY_FORMS_IN_MEMORY, HANDLER, check_out_fits_use, field_in, ref
+from annchain_anndata._fields import HANDLER, check_out_fits_use, field_in, ref, require_in_memory
 
 
-def _check_normalized(p) -> None:
-    field_in(p, "use")
-    field_in(p, "out")
-    check_out_fits_use(p, "use", "out")
+def _check_normalized(use: Field, out: Field) -> None:
+    field_in("use", use)
+    field_in("out", out)
+    check_out_fits_use(use, out)
 
 
 @step(
     "anndata:add_normalized",
-    default="scanpy",
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
     validate_params=_check_normalized,
@@ -32,18 +31,10 @@ def add_normalized(
     log1p: bool = True,
 ):
     """Each row scaled to ``target_sum`` total counts, then ``log1p``, as float32; sparse stays sparse, in its format."""
-
-
-@implementation(
-    add_normalized,
-    name="scanpy",
-    accepts={"adata": {"use": ARRAY_FORMS_IN_MEMORY}},
-    produces=lambda p, inputs: {"adata": {"out": inputs["adata"].get(p["use"]) or ARRAY_FORMS_IN_MEMORY}},
-)
-def _add_normalized(adata, *, use, out, target_sum, log1p):
     import scanpy as sc
 
-    x = adata[ref(use)]
+    x: Any = adata[ref(use)]
+    require_in_memory(x, "use", use)
     tmp = ad.AnnData(x.astype(np.float32))  # scanpy works in place, on this copy
     sc.pp.normalize_total(tmp, target_sum=target_sum)
     if log1p:

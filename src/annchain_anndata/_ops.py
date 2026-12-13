@@ -3,42 +3,27 @@
 from __future__ import annotations
 
 import anndata as ad
-from annchain import implementation, step
+from annchain import step
 from annchain.fields import Field
 from fast_array_utils import types as fau
 
-from annchain_anndata._fields import ARRAY_SLOTS, HANDLER, READ_FORMS, check_out_fits_use, field_in, ref
-
-FORMS = {forms[0]: forms for forms in READ_FORMS.values()}
-"""A form in memory -> the forms it is read from: itself, lazy and backed."""
+from annchain_anndata._fields import ARRAY_SLOTS, HANDLER, check_out_fits_use, field_in, ref
 
 
-def _check_materialized(p) -> None:
-    field_in(p, "use")
-    field_in(p, "out", ARRAY_SLOTS)
-    check_out_fits_use(p, "use", "out")
-    if p["form"] not in FORMS:
-        raise ValueError(f"form is one of {tuple(FORMS)}, not {p['form']!r}")
+def _check_materialized(use: Field, out: Field) -> None:
+    field_in("use", use)
+    field_in("out", out, ARRAY_SLOTS)
+    check_out_fits_use(use, out)
 
 
 @step(
     "anndata:add_materialized",
-    default="anndata",
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
     validate_params=_check_materialized,
 )
-def add_materialized(adata: ad.AnnData, *, use: Field, out: Field, form: str):
-    """``use`` read into memory as ``out``, in ``form``: the same layout and dtype."""
-
-
-@implementation(
-    add_materialized,
-    name="anndata",
-    accepts=lambda p: {"adata": {"use": FORMS[p["form"]]}},
-    produces=lambda p, inputs: {"adata": {"out": p["form"]}},
-)
-def _add_materialized(adata, *, use, out, form):
+def add_materialized(adata: ad.AnnData, *, use: Field, out: Field):
+    """``use`` read into memory as ``out``: the same layout and dtype."""
     value = adata[ref(use)]
     if isinstance(value, fau.DaskArray):
         value = value.compute()
