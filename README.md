@@ -30,8 +30,9 @@ A later plan reads `[cells.zarr, pca.zarr]` as one AnnData.
 - In Python, a field may also be an `anndata.acc` reference to one field: `A.X`, `A.layers["k"]`, `A.obsm["k"]`,
   `A.obs["c"]` or `A.uns["k"]`, as in `add_mask(adata, use=A.X, out=A.obs["expressed"])`. A plan holds it as its JSON
   list.
-- `anndata:list` and `anndata:dict` are lists and dicts of AnnData; a field such as `[obsm, pca]` on one is that field
-  of every member.
+- An input of several AnnData, such as `anndata:concat`'s `parts`, is annotated `dict[str, ad.AnnData]`. A plan
+  binds it to `{member: object}`, as in `inputs: {parts: {plate1: p1, plate2: p2}}`; in Python, call the step with a
+  dict. A field the step reads, such as `[obsm, pca]`, is read of every member.
 - An **array element** is X, a layer, or an `obsm`, `varm`, `obsp` or `varp` entry: numpy, scipy sparse, dask, zarr
   or a sparse dataset. Every other element (`obs` and `var` columns, `uns` entries, DataFrames under `obsm`) is a
   **metadata element**.

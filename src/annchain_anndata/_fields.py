@@ -16,7 +16,7 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 from annchain import register_type
-from annchain.fields import CollectionHandler, Field
+from annchain.fields import Field
 from annchain.fields.utils import field_is_under_any, format_field
 from anndata.acc import A, AdRef, RefAcc
 from fast_array_utils import types as fau
@@ -152,5 +152,3 @@ class AnnDataFieldHandler:
 HANDLER = AnnDataFieldHandler()
 """The one way to add a field to an AnnData."""
 register_type(ad.AnnData, name="anndata:anndata", handler=HANDLER)
-register_type(list[ad.AnnData], name="anndata:list", handler=CollectionHandler(list, ad.AnnData))
-register_type(dict[str, ad.AnnData], name="anndata:dict", handler=CollectionHandler(dict, ad.AnnData))
