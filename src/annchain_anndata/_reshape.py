@@ -19,9 +19,11 @@ from fast_array_utils import types as fau
 from annchain_anndata._fields import (
     ARRAY_ENCODINGS,
     ARRAY_SLOTS,
+    HANDLER,
     check_block_rows,
     field_in,
     is_backed,
+    kind,
 )
 from annchain_anndata._fields import mask as as_mask
 from annchain_anndata._io import AnnDataPaths, _check_write, load, write
@@ -113,26 +115,11 @@ def _order(adata: ad.AnnData, by: list[Field], mask: Field | None) -> np.ndarray
     return frame.sort_values([f[1] for f in by], kind="stable").index.to_numpy()
 
 
-def _streamable(p, inputs) -> None:
-    """With a target: X, layers and obsm in memory or backed dense or CSR, obsp in memory."""
-    if p["target"] is None:
-        return
-    for f, x in inputs["adata"].items():
-        if f[:1] in (("layers",), ("obsm",), ("obsp",)) and (
-            isinstance(x, fau.DaskArray | fau.CSCDataset) or (f[0] == "obsp" and is_backed(x))
-        ):
-            raise TypeError(
-                f"{format_field(f)} is a {type(x).__name__}; a sort into a target copies X, layers and obsm in memory "
-                "or backed as a dense array or CSR, and obsp in memory"
-            )
-
-
 @step(
     "anndata:sort",
     reads={"adata": [ALL_FIELDS, "by", "mask"]},
     outputs={"sorted": same_fields_as("adata")},
     validate_params=_check_sort,
-    check=_streamable,
 )
 def sort(
     adata: ad.AnnData,
@@ -150,6 +137,15 @@ def sort(
     or CSR), are copied ``block_rows`` cells at a time. Lazy X, layers and obsm are then refused (load them backed);
     obsp must be in memory.
     """
+    if target is not None:
+        for f, x in HANDLER.fields(adata).items():
+            if f[0] in ("layers", "obsm", "obsp") and (
+                isinstance(x, fau.DaskArray | fau.CSCDataset) or (f[0] == "obsp" and is_backed(x))
+            ):
+                raise TypeError(
+                    f"{format_field(f)} is {kind(x)}; a sort into a target copies X, layers and obsm in memory "
+                    "or backed as a dense array or CSR, and obsp in memory"
+                )
     rows = _order(adata, by, mask)
     if target is None:
         return _select_axis(adata, by[0][0], rows)
@@ -202,17 +198,11 @@ def _check_concat(p) -> None:
         raise ValueError(f"join is inner or outer, not {p['join']!r}")
 
 
-def _not_backed(p, inputs) -> None:
-    if backed := [format_field(f) for f, x in inputs["parts"].items() if is_backed(x)]:
-        raise TypeError(f"{backed} are backed; concat takes members in memory or lazy")
-
-
 @step(
     "anndata:concat",
     reads={"parts": [ALL_FIELDS]},
     outputs={"adata": (ad.AnnData, [ALL_FIELDS])},
     validate_params=_check_concat,
-    check=_not_backed,
 )
 def concat(
     parts: dict[str, ad.AnnData],
@@ -227,6 +217,9 @@ def concat(
     a row's name and its member's key to make the names unique. Without it, names repeated across members are refused.
     Arrays are in memory or lazy: backed members are refused.
     """
+    backed = [format_field((k, *f)) for k, p in parts.items() for f, x in HANDLER.fields(p).items() if is_backed(x)]
+    if len(backed) > 0:
+        raise TypeError(f"{backed} are backed; concat takes members in memory or lazy")
     names = pd.Index(np.concatenate([p.obs_names for p in parts.values()]))
     if index_unique is None and not names.is_unique:
         repeated = list(names[names.duplicated()].unique()[:3])

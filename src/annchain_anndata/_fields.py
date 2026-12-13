@@ -34,19 +34,19 @@ def is_backed(x: Any) -> bool:
     return isinstance(x, fau.ZarrArray | fau.CSDataset)
 
 
-def in_memory(*names: str) -> Any:
-    """A step's ``check``: the fields of parameters ``names`` are in memory, a numpy array or a SciPy sparse matrix."""
+def kind(x: Any) -> str:
+    """What ``x`` is, for a message: a dask array and a zarr array are both called ``Array``."""
+    if isinstance(x, fau.DaskArray):
+        return f"lazy, a dask array of {type(x._meta).__name__} blocks"
+    return f"backed, a {type(x).__name__}" if is_backed(x) else f"a {type(x).__name__}"
 
-    def check(p, inputs) -> None:
-        for name in names:
-            x = inputs["adata"].get(p[name])  # None: made by an earlier step, checked again when this one runs
-            if x is not None and not isinstance(x, np.ndarray | fau.CSBase):
-                raise TypeError(
-                    f"{name} {format_field(p[name])} is a {type(x).__name__}; this step takes it in memory "
-                    "(read it with anndata:add_materialized)"
-                )
 
-    return check
+def require_in_memory(x: Any, name: str, f: Field) -> None:
+    """Raise unless ``x``, the element of parameter ``name``, field ``f``, is a numpy array or a SciPy sparse matrix."""
+    if not isinstance(x, np.ndarray | fau.CSBase):
+        raise TypeError(
+            f"{name} {format_field(f)} is {kind(x)}; this step takes it in memory (read it with anndata:add_materialized)"
+        )
 
 
 def ref(f: Field) -> Any:

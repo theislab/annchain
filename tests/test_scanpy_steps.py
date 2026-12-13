@@ -1,7 +1,7 @@
 import dask.array as da
 import numpy as np
 import pytest
-from annchain import InputPaths, Plan, PlanError
+from annchain import InputPaths, Plan
 
 from annchain_anndata import add_mask, add_normalized, add_pca, add_split_labels, add_whitening, add_zscore, load
 
@@ -78,11 +78,13 @@ def test_normalized_keeps_the_sparse_format_as_float32(adata, fmt):
     assert adata.layers["n"].format == fmt and adata.layers["n"].dtype == np.float32
 
 
-def test_normalized_refuses_a_lazy_input_before_anything_runs(adata):
+def test_normalized_refuses_a_lazy_input(adata):
     adata.X = da.from_array(adata.X.toarray())
     step = {"step": "anndata:add_normalized", "inputs": {"adata": "a"}, "use": ["layers", None], "out": ["layers", "n"]}
-    with pytest.raises(PlanError, match=r"use \[layers, null\] is a Array; this step takes it in memory"):
-        Plan({"a": adata}, [step]).check()
+    with pytest.raises(
+        TypeError, match=r"use \[layers, null\] is lazy, a dask array of \w+ blocks; this step takes it in memory"
+    ):
+        Plan({"a": adata}, [step]).run()
 
 
 @pytest.mark.parametrize(

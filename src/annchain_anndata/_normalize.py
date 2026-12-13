@@ -7,7 +7,7 @@ import numpy as np
 from annchain import step
 from annchain.fields import Field
 
-from annchain_anndata._fields import HANDLER, check_out_fits_use, field_in, in_memory, ref
+from annchain_anndata._fields import HANDLER, check_out_fits_use, field_in, ref, require_in_memory
 
 
 def _check_normalized(p) -> None:
@@ -21,7 +21,6 @@ def _check_normalized(p) -> None:
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
     validate_params=_check_normalized,
-    check=in_memory("use"),
 )
 def add_normalized(
     adata: ad.AnnData,
@@ -35,6 +34,7 @@ def add_normalized(
     import scanpy as sc
 
     x: Any = adata[ref(use)]
+    require_in_memory(x, "use", use)
     tmp = ad.AnnData(x.astype(np.float32))  # scanpy works in place, on this copy
     sc.pp.normalize_total(tmp, target_sum=target_sum)
     if log1p:

@@ -59,8 +59,7 @@ holds the obs and var names, so it can also be read as a base.
 - `anndata:select` and `anndata:sort` make their output in memory: a backed or lazy field is read into memory.
   `anndata:sort` with a `target` instead streams the sorted cells into a zarr store and reads it back backed.
 
-- A step that takes only some kinds of element refuses the others with its `check`: before anything runs for an
-  in-memory input, and otherwise just before the step runs.
+- A step that takes only some kinds of element refuses the others when it runs, before it computes anything.
 
 ## Steps
 

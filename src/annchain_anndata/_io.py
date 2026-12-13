@@ -9,7 +9,7 @@ zarr store: a later load takes it after its base.
 from __future__ import annotations
 
 import functools
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -29,14 +29,14 @@ H5 = (".h5ad", ".h5")
 
 
 @contextmanager
-def zarrs() -> Iterator[None]:
+def zarrs() -> Generator[None]:
     """Zarrs' codec pipeline, for the arrays opened inside the block (lazy arrays, opened when computed, use zarr's)."""
     with zarr.config.set({"codec_pipeline.path": "zarrs.ZarrsCodecPipeline"}):
         yield
 
 
 @contextmanager
-def _open(path: Path) -> Iterator[Any]:
+def _open(path: Path) -> Generator[Any]:
     """The root group of a store: zarr, or an h5py file for ``.h5ad``."""
     if path.suffix not in H5:
         yield zarr.open_group(path, mode="r")
@@ -147,20 +147,6 @@ class AnnDataPathsFieldHandler:
 register_type(AnnDataPaths, name="anndata:paths", handler=AnnDataPathsFieldHandler())
 
 
-def _readable(p, inputs) -> None:
-    """Lazy or backed fields are arrays in zarr stores, from their encodings."""
-    for f, stored in inputs["source"].items():
-        mode = _mode(f, p["lazy"], p["backed"])
-        if mode is None or stored is None:  # None: in a store an earlier plan writes
-            continue
-        in_h5ad = stored.path.suffix in H5
-        if in_h5ad or stored.encoding not in ARRAY_ENCODINGS:
-            raise ValueError(
-                f"{format_field(f)} is a {stored.encoding} in {'an h5ad file' if in_h5ad else 'a zarr store'}; "
-                f"only arrays in zarr stores can be read {mode}"
-            )
-
-
 def _check_load(p) -> None:
     for name in ("lazy", "backed"):
         if len(extra := [format_field(f) for f in fields_under_none(p[name], p["fields"])]) > 0:
@@ -179,7 +165,6 @@ def _check_load(p) -> None:
     reads={"source": ["fields"]},
     outputs={"adata": (ad.AnnData, same_fields_as("source"))},
     validate_params=_check_load,
-    check=_readable,
 )
 def load(
     source: AnnDataPaths,
@@ -197,7 +182,13 @@ def load(
     stores = source.listed
     values: dict[Field, Any] = {}
     by_path: dict[Path, list[Field]] = {}
-    for f, (path, _) in stores.selected(fields).items():
+    for f, (path, encoding) in stores.selected(fields).items():  # refused before anything is read
+        mode = _mode(f, lazy, backed)
+        if mode is not None and (path.suffix in H5 or encoding not in ARRAY_ENCODINGS):
+            where = "an h5ad file" if path.suffix in H5 else "a zarr store"
+            raise ValueError(
+                f"{format_field(f)} is encoded as {encoding} in {where}; only arrays in zarr stores can be read {mode}"
+            )
         by_path.setdefault(path, []).append(f)
     with zarrs():
         for path, fs in by_path.items():

@@ -21,9 +21,9 @@ from annchain_anndata._fields import (
     HANDLER,
     check_out_fits_use,
     field_in,
-    in_memory,
     mask,
     ref,
+    require_in_memory,
 )
 
 # ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit
@@ -31,6 +31,7 @@ from annchain_anndata._fields import (
 
 def _dense(adata, use: Field) -> np.ndarray:
     x = adata[ref(use)]
+    require_in_memory(x, "use", use)
     return np.asarray(x.toarray() if hasattr(x, "toarray") else x, dtype=np.float64)
 
 
@@ -140,7 +141,6 @@ def add_pca(
     reads={"adata": ["use", "mask_obs"]},
     writes={"adata": ["out", ["uns", "{out[1]}"]]},
     validate_params=_check_fit_in_shape,
-    check=in_memory("use"),
 )
 def add_zscore(adata: ad.AnnData, *, use: Field, out: Field, mask_obs: Field | None = None):
     """``(x - mean) / std`` per column, fitted on the ``mask_obs`` rows.
@@ -167,7 +167,6 @@ def _check_whitening(p) -> None:
     reads={"adata": ["use", "mask_obs"]},
     writes={"adata": ["out", ["uns", "{out[1]}"]]},
     validate_params=_check_whitening,
-    check=in_memory("use"),
 )
 def add_whitening(
     adata: ad.AnnData,

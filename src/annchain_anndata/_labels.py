@@ -17,6 +17,7 @@ from annchain_anndata._fields import (
     check_block_rows,
     field_in,
     is_backed,
+    kind,
     mask,
     ref,
 )
@@ -119,18 +120,11 @@ def _nonzero(x: Any, along: Literal[0, 1], block_rows: int) -> np.ndarray:
     return counts > 0
 
 
-def _rows_readable(p, inputs) -> None:
-    """Without values, ``use`` is not a backed CSC matrix, which a read of a block of rows would read whole."""
-    if p["values"] is None and isinstance(x := inputs["adata"].get(p["use"]), fau.CSCDataset):
-        raise TypeError(f"{format_field(p['use'])} is a {type(x).__name__}; load it in memory, lazy, or backed as CSR")
-
-
 @step(
     "anndata:add_mask",
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
     validate_params=_check_mask,
-    check=_rows_readable,
 )
 def add_mask(adata: ad.AnnData, *, use: Field, out: Field, values: Collection | None = None, block_rows: int = 65536):
     """A boolean obs or var field: where ``use``, a column of the same axis, is one of ``values``.
@@ -141,7 +135,9 @@ def add_mask(adata: ad.AnnData, *, use: Field, out: Field, values: Collection | 
     """
     if values is None:
         along: Literal[0, 1] = 0 if out[0] == "var" and use[0] == "layers" else 1  # varm and varp rows are features
-        HANDLER.put(adata, out, _nonzero(adata[ref(use)], along, block_rows))
+        if isinstance(x := adata[ref(use)], fau.CSCDataset):  # a block of rows would read it whole
+            raise TypeError(f"{format_field(use)} is {kind(x)}; load it in memory, lazy, or backed as CSR")
+        HANDLER.put(adata, out, _nonzero(x, along, block_rows))
         return
     column = pd.Series(adata[ref(use)], copy=False)  # an accessor gives the column's array, not a Series
     possible = column.cat.categories if isinstance(column.dtype, pd.CategoricalDtype) else column.unique()

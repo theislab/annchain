@@ -45,16 +45,11 @@ def mask(out="picked", obj="adata"):
 READERS = itertools.count()
 
 
-def reader(*types):
-    """A step reading X, refusing it unless it is one of ``types``, and recording what it got."""
+def reader():
+    """A step reading X, recording what it got."""
     seen = []
 
-    def check(p, inputs):
-        x = inputs["adata"][("layers", None)]
-        if x is not None and not isinstance(x, types):
-            raise TypeError(f"X is a {type(x).__name__}")
-
-    @step(f"tests:reads_x_{next(READERS)}", reads={"adata": [("layers", None)]}, check=check)
+    @step(f"tests:reads_x_{next(READERS)}", reads={"adata": [("layers", None)]})
     def reads_x(adata: ad.AnnData):
         seen.append(adata.X)
 
@@ -80,28 +75,17 @@ def test_a_wide_obs_loads_without_fragmenting(adata, tmp_path):
         ({}, sp.csr_matrix),
         ({"lazy": [("layers", None)]}, da.Array),
         ({"backed": [("layers", None)]}, ad.abc.CSRDataset),
+        ({"backed": [("layers", None)], "dense": True}, zarr.Array),
     ],
 )
 def test_each_field_is_read_eagerly_lazily_or_backed(base, mode, cls):
-    read, seen = reader(object)
+    if mode.pop("dense", False):
+        a = ad.read_zarr(base)
+        a.X = a.X.toarray()
+        a.write_zarr(base := base.parent / "dense.zarr")
+    read, seen = reader()
     Plan({"cells": InputPaths(base)}, [load(fields=[("layers", None)], **mode), read]).run()
     assert isinstance(seen[0], cls)
-
-
-def test_a_check_refuses_what_a_load_gives_before_the_reader_runs(base):
-    read, seen = reader(np.ndarray)
-    plan = Plan({"cells": InputPaths(base)}, [load(fields=[("layers", None)]), read])
-    plan.check()  # what a load gives is not known before it runs
-    with pytest.raises(TypeError, match="X is a csr_matrix"):
-        plan.run()
-    assert seen == []
-    read, seen = reader(zarr.Array)
-    dense = base.parent / "dense.zarr"
-    a = ad.read_zarr(base)
-    a.X = a.X.toarray()
-    a.write_zarr(dense)
-    Plan({"cells": InputPaths(dense)}, [load(fields=[("layers", None)], backed=[("layers", None)]), read]).run()
-    assert isinstance(seen[0], zarr.Array)
 
 
 @pytest.mark.parametrize(
@@ -134,10 +118,10 @@ def test_an_h5ad_is_read_into_memory_only(adata, tmp_path):
     adata.write_h5ad(path := tmp_path / "cells.h5ad")
     assert Plan({"cells": InputPaths(path)}, [load(fields=[("layers", None)])]).run()["adata"].shape == adata.shape
     with pytest.raises(
-        PlanError,
-        match=r"\[layers, null\] is a csr_matrix in an h5ad file; only arrays in zarr stores can be read backed",
+        ValueError,
+        match=r"\[layers, null\] is encoded as csr_matrix in an h5ad file; only arrays in zarr stores can be read backed",
     ):
-        Plan({"cells": InputPaths(path)}, [load(fields=[("layers", None)], backed=[("layers", None)])]).check()
+        Plan({"cells": InputPaths(path)}, [load(fields=[("layers", None)], backed=[("layers", None)])]).run()
 
 
 @pytest.fixture
@@ -350,7 +334,7 @@ def test_concat_takes_in_memory_and_lazy_members_not_backed_ones(base):
 
     lazy = {"a": part(lazy=[("layers", None)]), "b": part(lazy=[("layers", None)])}
     assert isinstance(concat(lazy, index_unique="-").X, da.Array)
-    with pytest.raises(PlanError, match=r"\['\[a, layers, null\]'\] are backed"):
+    with pytest.raises(TypeError, match=r"\['\[a, layers, null\]'\] are backed"):
         concat({"a": part(backed=[("layers", None)]), "b": part()}, index_unique="-")
     frames = {"a": part(), "b": part()}
     for m in frames.values():
@@ -406,7 +390,7 @@ def test_sort_of_no_cells_is_empty(adata):
 
 @pytest.mark.parametrize(("target", "cls"), [(False, sp.csr_matrix), (True, ad.abc.CSRDataset)])
 def test_a_sort_is_in_memory_or_backed_from_its_target(base, tmp_path, target, cls):
-    read, seen = reader(object)
+    read, seen = reader()
     sort_ = {"step": "anndata:sort", "inputs": {"adata": "adata"}, "by": [["obs", "drug"]]}
     sort_ |= {"target": str(tmp_path / "s.zarr")} if target else {}
     Plan(
@@ -431,7 +415,7 @@ def test_a_backed_csc_matrix_is_refused(tmp_path, make_tissue, step, params):
         {"step": "anndata:load", "inputs": {"source": "t"}, "backed": [X]},
         {"step": step, "inputs": {"adata": "adata"}, **params},
     ]
-    with pytest.raises(TypeError, match=r"\[layers, null\] is a \w*CSCDataset"):
+    with pytest.raises(TypeError, match=r"\[layers, null\] is backed, a \w*CSCDataset"):
         Plan({"t": InputPaths(tmp_path / "t.zarr")}, steps).run()
 
 
@@ -503,8 +487,8 @@ def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, mak
 @pytest.mark.parametrize(
     ("mode", "message"),
     [
-        ({"lazy": [X]}, r"\[layers, null\] is a Array"),
-        ({"backed": [["obsp", "g"]]}, r"\[obsp, g\] is a \w*CSRDataset"),
+        ({"lazy": [X]}, r"\[layers, null\] is lazy, a dask array"),
+        ({"backed": [["obsp", "g"]]}, r"\[obsp, g\] is backed, a \w*CSRDataset"),
     ],
     ids=["lazy-X", "backed-obsp"],
 )
