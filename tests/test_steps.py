@@ -1,5 +1,3 @@
-from typing import Any
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -51,18 +49,25 @@ def test_split_fractions_round_to_the_nearest_group(adata):
         add_split_labels(groups[:3].copy(), group_by=[["obs", "g"]], test_frac=0.5, val_frac=0.49, out=["obs", "s2"])
 
 
-X = ("layers", None)
-PCA = {"use": X, "out": ["obsm", "p"]}
-
 BOUND = {
     "a field as a number": ("anndata:add_pca", {"use": 3, "out": ["obsm", "p"]}, TypeError, "fields are JSON lists"),
-    "a field of no slot": ("anndata:add_pca", PCA | {"use": ["foo", "x"]}, ValueError, "not an AnnData field"),
-    "a reference to a column": ("anndata:add_pca", PCA | {"use": A.obsm["p"][:, 0]}, ValueError, "not an AnnData"),
+    "a field of no slot": (
+        "anndata:add_pca",
+        {"use": ["foo", "x"], "out": ["obsm", "p"]},
+        ValueError,
+        "not an AnnData field",
+    ),
+    "a reference to a column": (
+        "anndata:add_pca",
+        {"use": A.obsm["p"][:, 0], "out": ["obsm", "p"]},
+        ValueError,
+        "not an AnnData",
+    ),
     "a whole slot": ("anndata:load", {"fields": [A.obs]}, TypeError, r"one field, such as A.X"),
     "a nested uns key": ("anndata:load", {"fields": [A.uns["a"]["b"]]}, ValueError, "not an AnnData"),
     "out of materialized not one field": (
         "anndata:add_materialized",
-        {"use": X, "out": ["layers"]},
+        {"use": ["layers", None], "out": ["layers"]},
         ValueError,
         "out is one field",
     ),
@@ -78,13 +83,28 @@ BOUND = {
         ValueError,
         "out in layers needs use in layers",
     ),
-    "pca out in layers": ("anndata:add_pca", PCA | {"out": ["layers", "p"]}, ValueError, "out is one field of obsm,"),
-    "pca out not one field": ("anndata:add_pca", PCA | {"out": []}, ValueError, "out is one field"),
-    "pca of obsm": ("anndata:add_pca", PCA | {"use": ["obsm", "e"]}, ValueError, "use is one field of layers,"),
-    "no components": ("anndata:add_pca", PCA | {"n_comps": 0}, ValueError, "n_comps is positive"),
+    "pca out in layers": (
+        "anndata:add_pca",
+        {"use": ["layers", None], "out": ["layers", "p"]},
+        ValueError,
+        "out is one field of obsm,",
+    ),
+    "pca out not one field": ("anndata:add_pca", {"use": ["layers", None], "out": []}, ValueError, "out is one field"),
+    "pca of obsm": (
+        "anndata:add_pca",
+        {"use": ["obsm", "e"], "out": ["obsm", "p"]},
+        ValueError,
+        "use is one field of layers,",
+    ),
+    "no components": (
+        "anndata:add_pca",
+        {"use": ["layers", None], "out": ["obsm", "p"], "n_comps": 0},
+        ValueError,
+        "n_comps is positive",
+    ),
     "no rows a block": (
         "anndata:add_mask",
-        {"use": X, "out": ["obs", "m"], "block_rows": 0},
+        {"use": ["layers", None], "out": ["obs", "m"], "block_rows": 0},
         ValueError,
         "block_rows is a positive integer, got 0",
     ),
@@ -98,20 +118,20 @@ BOUND = {
     "a budget in metres": ("anndata:sort", {"by": [["obs", "a"]], "budget": "3 m"}, ValueError, "budget is a size"),
     "a mask of the other axis": (
         "anndata:add_pca",
-        PCA | {"mask_obs": ["var", "shared"]},
+        {"use": ["layers", None], "out": ["obsm", "p"], "mask_obs": ["var", "shared"]},
         ValueError,
         r"mask_obs is one field of obs, \[slot, key\]; got \['var', 'shared'\]",
     ),
-    "zscore into X": ("anndata:add_zscore", {"use": X, "out": X}, ValueError, "not X"),
+    "zscore into X": ("anndata:add_zscore", {"use": ["layers", None], "out": ["layers", None]}, ValueError, "not X"),
     "zscore into obs": (
         "anndata:add_zscore",
-        {"use": X, "out": ["obs", "z"]},
+        {"use": ["layers", None], "out": ["obs", "z"]},
         ValueError,
         "out is one field of layers or obsm",
     ),
     "zscore into varm": (
         "anndata:add_zscore",
-        {"use": X, "out": ["varm", "z"]},
+        {"use": ["layers", None], "out": ["varm", "z"]},
         ValueError,
         "out is one field of layers or obsm",
     ),
@@ -121,7 +141,12 @@ BOUND = {
         ValueError,
         "out in layers needs use in layers",
     ),
-    "whitening into obsp": ("anndata:add_whitening", {"use": X, "out": ["obsp", "w"]}, ValueError, "layers or obsm"),
+    "whitening into obsp": (
+        "anndata:add_whitening",
+        {"use": ["layers", None], "out": ["obsp", "w"]},
+        ValueError,
+        "layers or obsm",
+    ),
     "whitening of obsm into layers": (
         "anndata:add_whitening",
         {"use": ["obsm", "p"], "out": ["layers", "w"]},
@@ -130,13 +155,13 @@ BOUND = {
     ),
     "an unknown whitening": (
         "anndata:add_whitening",
-        {"use": X, "out": ["layers", "w"], "method": "svd"},
+        {"use": ["layers", None], "out": ["layers", "w"], "method": "svd"},
         ValueError,
         "method is zca, pca or cholesky, not 'svd'",
     ),
     "normalized obs of a layer": (
         "anndata:add_normalized",
-        {"use": X, "out": ["obs", "n"]},
+        {"use": ["layers", None], "out": ["obs", "n"]},
         ValueError,
         "out in obs needs use in obs",
     ),
@@ -239,7 +264,12 @@ BOUND = {
         ValueError,
         "use is one field of",
     ),
-    "non-zero mask into a layer": ("anndata:add_mask", {"use": X, "out": ["layers", "e"]}, ValueError, "out is one"),
+    "non-zero mask into a layer": (
+        "anndata:add_mask",
+        {"use": ["layers", None], "out": ["layers", "e"]},
+        ValueError,
+        "out is one",
+    ),
     "a left join": ("anndata:concat", {"join": "left"}, ValueError, "join is inner or outer"),
 }
 
@@ -270,7 +300,9 @@ def test_a_step_called_with_references_writes_what_it_does_with_fields(adata):
     assert adata.obs["by_ref"].any() and (adata.obs["by_ref"] == adata.obs["by_list"]).all()
 
 
-MODES = pytest.mark.parametrize("mode", [{}, {"lazy": [X]}, {"backed": [X]}], ids=["memory", "lazy", "backed"])
+MODES = pytest.mark.parametrize(
+    "mode", [{}, {"lazy": [["layers", None]]}, {"backed": [["layers", None]]}], ids=["memory", "lazy", "backed"]
+)
 
 
 @MODES
@@ -293,9 +325,11 @@ def test_nonzero_mask_marks_rows_and_columns_with_an_entry(tmp_path, make_tissue
         assert expected[3] and not expected[5]
     else:
         assert expected[6] and not expected[7]
-    got = load_step(InputPaths(tmp_path / "t.zarr"), fields=[X], **mode)
+    got = load_step(InputPaths(tmp_path / "t.zarr"), fields=[["layers", None]], **mode)
     reads.clear()
-    add_mask(got, use=X, out=[axis, "expressed"], block_rows=7)  # many blocks of rows, the last one short
+    add_mask(
+        got, use=["layers", None], out=[axis, "expressed"], block_rows=7
+    )  # many blocks of rows, the last one short
     if "backed" in mode:  # a block at a time, never all of it
         assert 0 < max(n for p, n in reads if p in ("X/data", "X/indices")) < x.nnz
     assert getattr(got, axis)["expressed"].dtype == bool
@@ -305,8 +339,8 @@ def test_nonzero_mask_marks_rows_and_columns_with_an_entry(tmp_path, make_tissue
 @MODES
 def test_nonzero_mask_of_no_rows(tmp_path, make_tissue, mode):
     make_tissue()[:0].copy().write_zarr(tmp_path / "t.zarr")
-    adata = load_step(InputPaths(tmp_path / "t.zarr"), fields=[X], **mode)
-    add_mask(adata, use=X, out=["obs", "expressed"])
+    adata = load_step(InputPaths(tmp_path / "t.zarr"), fields=[["layers", None]], **mode)
+    add_mask(adata, use=["layers", None], out=["obs", "expressed"])
     assert adata.obs["expressed"].shape == (0,)
 
 
@@ -333,18 +367,31 @@ def with_raw(adata):
     return adata
 
 
-FIT: dict[str, Any] = {"use": X, "mask_obs": ["obs", "first"], "out": ["obsm", "f"]}
 TWO_ROWS = r"mask_obs \['obs', 'first'\] selects 1 rows; a fit needs at least 2"
 
 WRONG_DATA = {
     "pca of no columns": (
-        lambda a: add_pca(col(a, "var", "none", False), use=X, mask_var=["var", "none"], out=["obsm", "pca"]),
+        lambda a: add_pca(
+            col(a, "var", "none", False), use=["layers", None], mask_var=["var", "none"], out=["obsm", "pca"]
+        ),
         ValueError,
         r"mask_var \['var', 'none'\] selects no columns",
     ),
-    "pca of one row": (lambda a: add_pca(first(a, 1), **FIT), ValueError, TWO_ROWS),
-    "zscore of one row": (lambda a: add_zscore(first(a, 1), **FIT), ValueError, TWO_ROWS),
-    "whitening of one row": (lambda a: add_whitening(first(a, 1), **FIT), ValueError, TWO_ROWS),
+    "pca of one row": (
+        lambda a: add_pca(first(a, 1), use=["layers", None], mask_obs=["obs", "first"], out=["obsm", "f"]),
+        ValueError,
+        TWO_ROWS,
+    ),
+    "zscore of one row": (
+        lambda a: add_zscore(first(a, 1), use=["layers", None], mask_obs=["obs", "first"], out=["obsm", "f"]),
+        ValueError,
+        TWO_ROWS,
+    ),
+    "whitening of one row": (
+        lambda a: add_whitening(first(a, 1), use=["layers", None], mask_obs=["obs", "first"], out=["obsm", "f"]),
+        ValueError,
+        TWO_ROWS,
+    ),
     "a mask value of another type": (
         lambda a: add_mask(
             col(a, "obs", "dose", np.repeat(np.arange(11), 20)), use=["obs", "dose"], values=["0"], out=["obs", "m"]

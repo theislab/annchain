@@ -429,20 +429,19 @@ def test_a_sort_is_in_memory_or_backed_from_its_target(base, tmp_path, target, c
     assert isinstance(seen[0], cls)
 
 
-X = ("layers", None)
-BY = [["obs", "split"], ["obs", "sample"]]
-
-
 @pytest.mark.parametrize(
     ("step", "params"),
-    [("anndata:add_mask", {"use": X, "out": ["obs", "e"]}), ("anndata:sort", {"by": BY, "target": "s.zarr"})],
+    [
+        ("anndata:add_mask", {"use": ["layers", None], "out": ["obs", "e"]}),
+        ("anndata:sort", {"by": [["obs", "split"], ["obs", "sample"]], "target": "s.zarr"}),
+    ],
 )
 def test_a_backed_csc_matrix_is_refused(tmp_path, make_tissue, step, params):
     adata = make_tissue()
     adata.X = adata.X.tocsc()
     adata.write_zarr(tmp_path / "t.zarr")
     steps = [
-        {"step": "anndata:load", "inputs": {"source": "t"}, "backed": [X]},
+        {"step": "anndata:load", "inputs": {"source": "t"}, "backed": [["layers", None]]},
         {"step": step, "inputs": {"adata": "adata"}, **params},
     ]
     with pytest.raises(TypeError, match=r"\[layers, null\] is backed, a \w*CSCDataset"):
@@ -456,7 +455,7 @@ def test_a_backed_sparse_field_is_opened_under_zarrs_reading_nothing(tmp_path, m
     adata.X = adata.X.asformat(fmt)
     adata.write_zarr(store := tmp_path / "t.zarr")
     reads.clear()
-    x = load_step(InputPaths(store), fields=[X], backed=[X]).X
+    x = load_step(InputPaths(store), fields=[["layers", None]], backed=[["layers", None]]).X
     assert [n for p, n in reads if p in ("X/data", "X/indices")] == [0, 0]
     for part in (x._indices, x._data):  # anndata has no public accessor for them; indptr is a numpy array
         assert isinstance(part.async_array.codec_pipeline, ZarrsCodecPipeline)
@@ -464,14 +463,14 @@ def test_a_backed_sparse_field_is_opened_under_zarrs_reading_nothing(tmp_path, m
 
 def _chain(source: str, target=None, **load) -> list[dict]:
     """Drop empty cells, sort: in memory, or streamed into ``target`` in blocks of 4 KiB (many, the last one short)."""
-    mask = {"use": X, "out": ["obs", "expressed"], "block_rows": 97}
+    mask = {"use": ["layers", None], "out": ["obs", "expressed"], "block_rows": 97}
     return [
         {"step": "anndata:load", "inputs": {"source": source}, **load},
         {"step": "anndata:add_mask", "inputs": {"adata": "adata"}, **mask},
         {
             "step": "anndata:sort",
             "inputs": {"adata": "adata"},
-            "by": BY,
+            "by": [["obs", "split"], ["obs", "sample"]],
             "mask": ["obs", "expressed"],
             "target": target,
             "budget": "4 KiB",
@@ -491,9 +490,9 @@ def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, mak
     memory = Plan({"t": InputPaths(store)}, _chain("t")).run()["sorted"]
     target = tmp_path / "sorted.zarr"
     reads.clear()
-    streamed = Plan({"t": InputPaths(store)}, _chain("t", str(target), backed=[X, ["layers", "counts"]])).run()[
-        "sorted"
-    ]
+    streamed = Plan(
+        {"t": InputPaths(store)}, _chain("t", str(target), backed=[["layers", None], ["layers", "counts"]])
+    ).run()["sorted"]
     assert isinstance(streamed.X, ad.abc.CSRDataset)
     for path in ("X/data", "layers/counts/data"):  # a block at a time, never all of it
         assert 0 < max(n for p, n in reads if p == path) < adata.X.nnz
@@ -516,7 +515,7 @@ def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, mak
 @pytest.mark.parametrize(
     ("mode", "message"),
     [
-        ({"lazy": [X]}, r"\[layers, null\] is lazy, a dask array"),
+        ({"lazy": [["layers", None]]}, r"\[layers, null\] is lazy, a dask array"),
         ({"backed": [["obsp", "g"]]}, r"\[obsp, g\] is backed, a \w*CSRDataset"),
     ],
     ids=["lazy-X", "backed-obsp"],
@@ -527,7 +526,12 @@ def test_a_sort_into_a_target_refuses_lazy_fields_and_backed_obsp(tmp_path, make
     adata.write_zarr(store := tmp_path / "t.zarr")
     steps = [
         {"step": "anndata:load", "inputs": {"source": "t"}, **mode},
-        {"step": "anndata:sort", "inputs": {"adata": "adata"}, "by": BY, "target": str(tmp_path / "s.zarr")},
+        {
+            "step": "anndata:sort",
+            "inputs": {"adata": "adata"},
+            "by": [["obs", "split"], ["obs", "sample"]],
+            "target": str(tmp_path / "s.zarr"),
+        },
     ]
     with pytest.raises(TypeError, match=message):
         Plan({"t": InputPaths(store)}, steps).run()
@@ -539,11 +543,11 @@ def test_a_sort_into_a_target_streams_a_dense_backed_array(tmp_path, make_tissue
     adata.X = adata.X.toarray()
     adata.write_zarr(tmp_path / "t.zarr")
     steps = [
-        {"step": "anndata:load", "inputs": {"source": "t"}, "backed": [X]},
+        {"step": "anndata:load", "inputs": {"source": "t"}, "backed": [["layers", None]]},
         {
             "step": "anndata:sort",
             "inputs": {"adata": "adata"},
-            "by": BY,
+            "by": [["obs", "split"], ["obs", "sample"]],
             "target": str(tmp_path / "s.zarr"),
             "budget": f"{97 * adata.n_vars * adata.X.dtype.itemsize} B",
         },
@@ -551,6 +555,6 @@ def test_a_sort_into_a_target_streams_a_dense_backed_array(tmp_path, make_tissue
     reads.clear()
     streamed = Plan({"t": InputPaths(tmp_path / "t.zarr")}, steps).run()["sorted"]
     assert max(n for p, n in reads if p == "X") == 97 * adata.n_vars  # blocks of 97 rows, as the budget allows
-    expected = sort(adata, by=BY)
+    expected = sort(adata, by=[["obs", "split"], ["obs", "sample"]])
     np.testing.assert_array_equal(streamed.X[...], expected.X)
     assert (streamed.obs_names == expected.obs_names).all()
