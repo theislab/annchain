@@ -10,6 +10,7 @@ import dask
 import dask.array as da
 import numpy as np
 import pandas as pd
+import pint
 import scipy.sparse as sp
 from annchain import OutputPath, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
@@ -20,7 +21,6 @@ from annchain_anndata._fields import (
     ARRAY_ENCODINGS,
     ARRAY_SLOTS,
     HANDLER,
-    check_block_rows,
     field_in,
     is_backed,
     kind,
@@ -91,8 +91,19 @@ def select(
     return out
 
 
+def budget_bytes(budget: Any) -> int:
+    """``budget``, a size with units such as ``"256 MiB"``, in bytes; raises unless it is a positive size."""
+    try:
+        q = pint.Quantity(budget).to_root_units() if isinstance(budget, str) else None
+    except Exception:  # noqa: BLE001  # pint's parser raises several kinds
+        q = None
+    if q is None or q.units != pint.get_application_registry().bit or q.magnitude < 8:
+        raise ValueError(f"budget is a size with units, such as '256 MiB', got {budget!r}")
+    return int(q.magnitude // 8)
+
+
 def _check_sort(p) -> None:
-    check_block_rows(p)
+    budget_bytes(p["budget"])
     by = p["by"]
     if len(by) == 0 or any(len(f) != 2 for f in by):
         raise ValueError("by names columns, such as [[obs, batch]]")
@@ -127,15 +138,16 @@ def sort(
     by: list[Field],
     mask: Field | None = None,
     target: OutputPath | None = None,
-    block_rows: int = 65536,
+    budget: str = "256 MiB",
 ):
     """Stably order cells by obs columns, or features by var columns, keeping ties in input order.
 
     Categorical columns sort in category order, missing values last. Only the rows (or columns) of the boolean ``mask``
     are kept. The result is in memory; with ``target``, the cells are written to that zarr store and read back backed,
     for data larger than memory: only obs is sorted in memory, and X, the layers and obsm, in memory or backed (dense
-    or CSR), are copied ``block_rows`` cells at a time. Lazy X, layers and obsm are then refused (load them backed);
-    obsp must be in memory.
+    or CSR), are copied a block of cells at a time, each block of a backed array about ``budget`` (a size with units,
+    parsed with pint) per dask thread. Lazy X, layers and obsm are then refused (load them backed); obsp must be in
+    memory. Without ``target``, ``budget`` is unused.
     """
     if target is not None:
         for f, x in HANDLER.fields(adata).items():
@@ -149,7 +161,7 @@ def sort(
     rows = _order(adata, by, mask)
     if target is None:
         return _select_axis(adata, by[0][0], rows)
-    write.fn(_take_rows(adata, rows, block_rows), target=target, fields=[ALL_FIELDS])
+    write.fn(_take_rows(adata, rows, budget_bytes(budget)), target=target, fields=[ALL_FIELDS])
     stored = AnnDataPaths(target.path)
     arrays = tuple(f for f, w in stored.listed.where.items() if f[0] in ARRAY_SLOTS and w.encoding in ARRAY_ENCODINGS)
     return load.fn(stored, fields=(ALL_FIELDS,), lazy=(), backed=arrays)
@@ -160,13 +172,24 @@ def _read_rows(array: Any, rows: np.ndarray) -> Any:
     return array.oindex[rows] if isinstance(array, fau.ZarrArray) else array[rows]
 
 
-def _take(array: Any, rows: np.ndarray, block_rows: int) -> Any:
+def _block_rows(array: Any, budget: int) -> int:
+    """How many rows of backed ``array``, dense or CSR, take about ``budget`` bytes; at least 1."""
+    if isinstance(array, fau.ZarrArray):
+        row = int(np.prod(array.shape[1:])) * array.dtype.itemsize
+    else:  # stored bytes per row on average: data and indices, from indptr's last entry
+        nnz = int(array.group["indptr"][-1])
+        row = nnz * (array.dtype.itemsize + array.group["indices"].dtype.itemsize) / max(array.shape[0], 1)
+    return max(1, int(budget // row)) if row > 0 else max(1, array.shape[0])
+
+
+def _take(array: Any, rows: np.ndarray, budget: int) -> Any:
     """``array``'s ``rows``.
 
-    Indexed in memory, or, if backed, a dask array of ``block_rows`` blocks read when it is written.
+    Indexed in memory, or, if backed, a dask array of blocks of about ``budget`` bytes, read when it is written.
     """
     if not is_backed(array):
         return array.iloc[rows] if isinstance(array, pd.DataFrame) else array[rows]
+    block_rows = _block_rows(array, budget)
     dense = isinstance(array, fau.ZarrArray)
     meta = np.empty((0,) * len(array.shape), dtype=array.dtype) if dense else sp.csr_matrix((0, 0), dtype=array.dtype)
     blocks = [
@@ -178,15 +201,15 @@ def _take(array: Any, rows: np.ndarray, block_rows: int) -> Any:
     return da.concatenate(blocks)
 
 
-def _take_rows(adata: ad.AnnData, rows: np.ndarray, block_rows: int) -> ad.AnnData:
+def _take_rows(adata: ad.AnnData, rows: np.ndarray, budget: int) -> ad.AnnData:
     """``adata``'s ``rows``, in that order; backed arrays become dask arrays read a block at a time when written."""
     return ad.AnnData(
-        X=None if adata.X is None else _take(adata.X, rows, block_rows),
+        X=None if adata.X is None else _take(adata.X, rows, budget),
         obs=adata.obs.iloc[rows],
         var=adata.var,
         uns=dict(adata.uns),
-        obsm={k: _take(v, rows, block_rows) for k, v in adata.obsm.items()},
-        layers={k: _take(v, rows, block_rows) for k, v in adata.layers.items() if k is not None},  # None is X
+        obsm={k: _take(v, rows, budget) for k, v in adata.obsm.items()},
+        layers={k: _take(v, rows, budget) for k, v in adata.layers.items() if k is not None},  # None is X
         obsp={k: v[rows][:, rows] for k, v in adata.obsp.items()},  # type: ignore[index, call-overload]
         varm=dict(adata.varm),
         varp=dict(adata.varp),

@@ -433,8 +433,7 @@ def test_a_backed_sparse_field_is_opened_under_zarrs_reading_nothing(tmp_path, m
 
 
 def _chain(source: str, target=None, **load) -> list[dict]:
-    """Drop empty cells, sort: in memory, or streamed into ``target``, 97 rows at a time (many blocks, the last one
-    short)."""
+    """Drop empty cells, sort: in memory, or streamed into ``target`` in blocks of 4 KiB (many, the last one short)."""
     mask = {"use": X, "out": ["obs", "expressed"], "block_rows": 97}
     return [
         {"step": "anndata:load", "inputs": {"source": source}, **load},
@@ -445,7 +444,7 @@ def _chain(source: str, target=None, **load) -> list[dict]:
             "by": BY,
             "mask": ["obs", "expressed"],
             "target": target,
-            "block_rows": 97,
+            "budget": "4 KiB",
         },
     ]
 
@@ -516,12 +515,12 @@ def test_a_sort_into_a_target_streams_a_dense_backed_array(tmp_path, make_tissue
             "inputs": {"adata": "adata"},
             "by": BY,
             "target": str(tmp_path / "s.zarr"),
-            "block_rows": 97,
+            "budget": f"{97 * adata.n_vars * adata.X.dtype.itemsize} B",
         },
     ]
     reads.clear()
     streamed = Plan({"t": InputPaths(tmp_path / "t.zarr")}, steps).run()["sorted"]
-    assert 0 < max(n for p, n in reads if p == "X") < adata.X.size  # a block at a time, never all of it
+    assert max(n for p, n in reads if p == "X") == 97 * adata.n_vars  # blocks of 97 rows, as the budget allows
     expected = sort(adata, by=BY)
     np.testing.assert_array_equal(streamed.X[...], expected.X)
     assert (streamed.obs_names == expected.obs_names).all()

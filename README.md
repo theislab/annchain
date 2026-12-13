@@ -103,11 +103,12 @@ Only arrays in zarr stores can be lazy or backed.
   then `anndata:sort` would.
 - `target` (default none): a new zarr store, for data larger than memory; `by` are then obs columns. Only obs is
   sorted in memory: X, the layers and obsm, in memory or backed (dense or CSR), are written into the store with zarrs'
-  codec pipeline `block_rows` rows at a time. A backed field is read a block of rows at a time, so it is never in
+  codec pipeline a block of rows at a time. A backed field is read a block of rows at a time, so it is never in
   memory whole. obsp, which must be in memory, is permuted in memory. The output is the store loaded with its arrays
   backed. Lazy X, layers and obsm are refused: load them backed.
-- `block_rows` (default 65536): with a `target`, the cells copied, and the rows of a backed field read, at a time. A
-  dense block takes `block_rows` × columns × item size bytes, once per dask thread.
+- `budget` (default `256 MiB`): with a `target`, about how many bytes a block of a backed field takes, once per dask
+  thread: a size with units, parsed with [pint](https://pint.readthedocs.io). A block is `budget` ÷ bytes per row rows,
+  at least 1; a CSR row counts its average stored data and indices. Unused without a `target`.
 
 `anndata:concat`: input `parts`, a dict of AnnData; new output `adata`.
 

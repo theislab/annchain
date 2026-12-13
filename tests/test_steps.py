@@ -88,12 +88,14 @@ BOUND = {
         ValueError,
         "block_rows is a positive integer, got 0",
     ),
-    "block rows not a number": (
+    "a budget without units": (
         "anndata:sort",
-        {"by": [["obs", "a"]], "block_rows": True},
+        {"by": [["obs", "a"]], "budget": "256"},
         ValueError,
-        "block_rows is a positive integer, got True",
+        "budget is a size with units, such as '256 MiB', got '256'",
     ),
+    "a budget of no bytes": ("anndata:sort", {"by": [["obs", "a"]], "budget": "0 MiB"}, ValueError, "budget is a size"),
+    "a budget in metres": ("anndata:sort", {"by": [["obs", "a"]], "budget": "3 m"}, ValueError, "budget is a size"),
     "a mask of the other axis": (
         "anndata:add_pca",
         PCA | {"mask_obs": ["var", "shared"]},
