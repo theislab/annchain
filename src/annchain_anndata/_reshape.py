@@ -14,7 +14,7 @@ import pandas as pd
 import pint
 import scipy.sparse as sp
 from annchain import OutputPath, step
-from annchain.fields import ALL_FIELDS, Field, same_fields_as
+from annchain.fields import Field, same_fields_as
 from annchain.fields.utils import field_is_under_any, format_field
 from fast_array_utils import types as fau
 
@@ -46,7 +46,8 @@ def _select_axis(adata: ad.AnnData, axis: str, indexer) -> ad.AnnData:
 
 @step(
     "anndata:select",
-    reads={"adata": [ALL_FIELDS, "mask"]},
+    reads={"adata": ["mask"]},
+    reads_all=("adata",),
     outputs={"selected": same_fields_as("adata")},
     validate_params=_check_select,
 )
@@ -92,9 +93,7 @@ def select(
     return out
 
 
-def _check_select_fields(keep: list[Field] | None, drop: list[Field] | None) -> None:
-    if drop is None:
-        raise TypeError("drop is a list of fields; [] drops none")
+def _check_select_fields(keep: list[Field] | None, drop: list[Field]) -> None:
     if keep is not None and len(outside := [format_field(f) for f in drop if not field_is_under_any(f, keep)]) > 0:
         raise ValueError(f"drop names {outside}, which keep does not")
 
@@ -149,7 +148,8 @@ def _order(adata: ad.AnnData, by: list[Field], mask: Field | None) -> np.ndarray
 
 @step(
     "anndata:sort",
-    reads={"adata": [ALL_FIELDS, "by", "mask"]},
+    reads={"adata": ["by", "mask"]},
+    reads_all=("adata",),
     outputs={"sorted": same_fields_as("adata")},
     validate_params=_check_sort,
 )
@@ -185,7 +185,7 @@ def sort(
     write.fn(_take_rows(adata, rows, budget_bytes(budget)), target=target)
     stored = AnnDataPaths(target.path)
     arrays = tuple(f for f, w in stored.listed.where.items() if f[0] in ARRAY_SLOTS and w.encoding in ARRAY_ENCODINGS)
-    return load.fn(stored, fields=(ALL_FIELDS,), lazy=(), backed=arrays)
+    return load.fn(stored, fields=None, lazy=(), backed=arrays)
 
 
 def _read_rows(array: Any, rows: np.ndarray) -> Any:
@@ -244,8 +244,7 @@ def _check_concat(join: str) -> None:
 
 @step(
     "anndata:concat",
-    reads={"parts": [ALL_FIELDS]},
-    outputs={"adata": (ad.AnnData, [ALL_FIELDS])},
+    outputs={"adata": ad.AnnData},  # its fields are known once it runs
     validate_params=_check_concat,
 )
 def concat(

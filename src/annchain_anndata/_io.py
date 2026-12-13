@@ -18,7 +18,7 @@ import anndata as ad
 import pandas as pd
 import zarr
 from annchain import InputPaths, OutputPath, register_type, step
-from annchain.fields import ALL_FIELDS, Field, same_fields_as
+from annchain.fields import Field, same_fields_as
 from annchain.fields.utils import field_is_under, field_is_under_any, fields_under_none, format_field
 from anndata.experimental import read_elem_lazy
 from fast_array_utils import types as fau
@@ -107,10 +107,13 @@ class _Stores:
         with _open(self.base) as g:
             return {df: _names(g, df) for df in ("obs", "var")}
 
-    def selected(self, fields: Iterable[Field]) -> dict[Field, Stored]:
+    def selected(self, fields: Iterable[Field] | None) -> dict[Field, Stored]:
+        """The fields under ``fields`` (``None``: every field), with their store and encoding."""
+        if fields is None:
+            if self.has_raw:
+                raise ValueError(RAW_ERROR)
+            return dict(self.where)
         fields = tuple(fields)
-        if ALL_FIELDS in fields and self.has_raw:
-            raise ValueError(RAW_ERROR)
         return {f: w for f, w in self.where.items() if field_is_under_any(f, fields)}
 
 
@@ -139,7 +142,7 @@ class AnnDataPathsFieldHandler:
     def fields(self, paths: AnnDataPaths) -> dict[Field, Stored]:
         return paths.listed.where
 
-    def select(self, paths: AnnDataPaths, fields: Iterable[Field]) -> AnnDataPaths:
+    def select(self, paths: AnnDataPaths, fields: Iterable[Field] | None) -> AnnDataPaths:
         paths.listed.selected(fields)
         return paths
 
@@ -151,7 +154,7 @@ def _check_load(fields: list[Field] | None, lazy: list[Field], backed: list[Fiel
     for name, given in (("lazy", lazy), ("backed", backed)):
         if fields is not None and len(extra := [format_field(f) for f in fields_under_none(given, fields)]) > 0:
             raise ValueError(f"{name} names {extra}, which are not among the fields loaded")
-        if len(frames := [format_field(f) for f in given if len(f) == 0 or f[0] not in ARRAY_SLOTS]) > 0:
+        if len(frames := [format_field(f) for f in given if f[0] not in ARRAY_SLOTS]) > 0:
             raise ValueError(
                 f"{name} names {frames}; only arrays (X, layers, obsm, varm, obsp, varp) can be read {name}"
             )
@@ -182,8 +185,7 @@ def load(
     stores = source.listed
     values: dict[Field, Any] = {}
     by_path: dict[Path, list[Field]] = {}
-    every = [ALL_FIELDS] if fields is None else fields
-    for f, (path, encoding) in stores.selected(every).items():  # refused before anything is read
+    for f, (path, encoding) in stores.selected(fields).items():  # refused before anything is read
         mode = _mode(f, lazy, backed)
         if mode is not None and (path.suffix in H5 or encoding not in ARRAY_ENCODINGS):
             where = "an h5ad file" if path.suffix in H5 else "a zarr store"

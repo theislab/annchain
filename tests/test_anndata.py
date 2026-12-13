@@ -11,7 +11,7 @@ import pytest
 import scipy.sparse as sp
 import zarr
 from annchain import Chain, InputPaths, OutputPath, Plan, PlanError, step
-from annchain.fields import ALL_FIELDS, Field
+from annchain.fields import Field
 from zarrs import ZarrsCodecPipeline
 
 from annchain_anndata import add_materialized, concat, select, select_fields, sort
@@ -104,8 +104,8 @@ def test_each_field_is_read_eagerly_lazily_or_backed(base, mode, cls):
             {"fields": [("layers", None)], "lazy": [("layers", None)], "backed": [("layers", None)]},
             "both lazy and backed",
         ),
-        ({"lazy": [[]]}, r"lazy names .*; only arrays \(X, layers, obsm, varm, obsp, varp\) can be read lazy"),
-        ({"backed": [[]]}, r"backed names .*; only arrays \(X, layers, obsm, varm, obsp, varp\) can be read backed"),
+        ({"lazy": [[]]}, r"not an AnnData field: \[\]"),
+        ({"lazy": None}, r"lazy is a list of fields, got None"),
         ({"fields": [["obsm", "pca"]]}, r"reads \['\[obsm, pca\]'\] of 'cells', which no input"),
         ({"fields": ["X"]}, "fields are JSON lists"),
     ],
@@ -258,7 +258,7 @@ def test_a_plan_ending_in_select_fields_returns_the_fields_it_keeps(base):
     ("params", "message"),
     [
         ({"keep": [["obs"]], "drop": [("layers", None)]}, r"drop names \['\[layers, null\]'\], which keep does not"),
-        ({"drop": None}, r"drop is a list of fields; \[\] drops none"),
+        ({"drop": None}, r"drop is a list of fields, got None"),
     ],
 )
 def test_select_fields_refuses_to_drop_what_it_does_not_keep(base, params, message):
@@ -397,7 +397,7 @@ def test_the_write_never_replaces_an_existing_path(adata, tmp_path):
     (store := tmp_path / "taken.zarr").mkdir()
     (store / "theirs").write_text("x")
     with pytest.raises(FileExistsError):
-        write_step.fn(adata, target=OutputPath(store), fields=[ALL_FIELDS])
+        write_step.fn(adata, target=OutputPath(store))
     assert [p.name for p in store.iterdir()] == ["theirs"]
 
 

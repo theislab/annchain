@@ -89,7 +89,12 @@ BOUND = {
         ValueError,
         "out is one field of obsm,",
     ),
-    "pca out not one field": ("anndata:add_pca", {"use": ["layers", None], "out": []}, ValueError, "out is one field"),
+    "pca out not one field": (
+        "anndata:add_pca",
+        {"use": ["layers", None], "out": []},
+        ValueError,
+        r"not an AnnData field: \[\]",
+    ),
     "pca of obsm": (
         "anndata:add_pca",
         {"use": ["obsm", "e"], "out": ["obsm", "p"]},

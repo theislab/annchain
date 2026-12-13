@@ -25,8 +25,8 @@ A later plan reads `[cells.zarr, pca.zarr]` as one AnnData.
 ## Fields
 
 - A field is a JSON list `[slot, key]`: `slot` one of `obs`, `var`, `obsm`, `varm`, `obsp`, `varp`, `layers`, `uns`,
-  and `key` a non-empty string, or `null` with `layers` only, meaning X. `[slot]` is every field of that slot, and `[]`
-  the whole AnnData. A field is a list (a tuple in Python too); a string such as `"obsm.pca"` is refused.
+  and `key` a non-empty string, or `null` with `layers` only, meaning X. `[slot]` is every field of that slot; every
+  field is `null` (`None`), for a parameter that allows it, such as `anndata:load`'s `fields`. A field is a list (a tuple in Python too); a string such as `"obsm.pca"` is refused.
 - In Python, a field may also be an `anndata.acc` reference to one field: `A.X`, `A.layers["k"]`, `A.obsm["k"]`,
   `A.obs["c"]` or `A.uns["k"]`, as in `add_mask(adata, use=A.X, out=A.obs["expressed"])`. A plan holds it as its JSON
   list.

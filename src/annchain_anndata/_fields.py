@@ -1,8 +1,8 @@
 """AnnData as an annchain type: its fields, selected without copying arrays.
 
 A field is :mod:`anndata.acc`'s JSON list: ``["obsm", "pca"]``, ``["layers", null]`` for X, ``["obs", "drug"]`` for a
-column, ``["uns", "k"]`` for an uns entry (``["uns", ["k"]]`` in :mod:`anndata.acc`). ``["obsm"]`` is every obsm field
-and ``[]`` the whole object. In Python, a list or a tuple, or an :mod:`anndata.acc` reference to one field, such as
+column, ``["uns", "k"]`` for an uns entry (``["uns", ["k"]]`` in :mod:`anndata.acc`). ``["obsm"]`` is every obsm field;
+every field is ``None``, not a field. In Python, a list or a tuple, or an :mod:`anndata.acc` reference to one field, such as
 ``A.X``, ``A.layers["k"]`` or ``A.obs["c"]``, which a plan holds as its JSON list.
 """
 
@@ -16,7 +16,7 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 from annchain import register_type
-from annchain.fields import ALL_FIELDS, CollectionHandler, Field
+from annchain.fields import CollectionHandler, Field
 from annchain.fields.utils import field_is_under_any, format_field
 from anndata.acc import A, AdRef, RefAcc
 from fast_array_utils import types as fau
@@ -113,8 +113,8 @@ class AnnDataFieldHandler:
             raise TypeError(f"fields are JSON lists, e.g. [obsm, pca] or [layers, null] for X, or A.X; got {f!r}")
         f = tuple(f)
         if (
-            len(f) > 2
-            or (f and f[0] not in SLOTS)
+            not 1 <= len(f) <= 2
+            or f[0] not in SLOTS
             or (len(f) == 2 and f != ("layers", None) and not (isinstance(f[1], str) and f[1]))
         ):
             raise ValueError(
@@ -130,19 +130,18 @@ class AnnDataFieldHandler:
             out |= {(slot, k): v for k, v in getattr(adata, slot).items()}
         return out
 
-    def select(self, adata: ad.AnnData, fields: Iterable[Field]) -> ad.AnnData:
-        fields = list(fields)
-        if ALL_FIELDS in fields and adata.raw is not None:
+    def select(self, adata: ad.AnnData, fields: Iterable[Field] | None) -> ad.AnnData:
+        if fields is None and adata.raw is not None:
             raise ValueError(RAW_ERROR)
+        wanted = lambda f: fields is None or field_is_under_any(f, fields)
+        fields = None if fields is None else list(fields)
 
         def frame(df: str) -> pd.DataFrame:  # columns at once: one by one fragments a wide frame
-            return getattr(adata, df)[
-                [c for c in getattr(adata, df).columns if field_is_under_any((df, c), fields)]
-            ].copy()
+            return getattr(adata, df)[[c for c in getattr(adata, df).columns if wanted((df, c))]].copy()
 
         out = ad.AnnData(obs=frame("obs"), var=frame("var"))
         for f, value in self.fields(adata).items():
-            if f[0] not in ("obs", "var") and field_is_under_any(f, fields):
+            if f[0] not in ("obs", "var") and wanted(f):
                 self.put(out, f, _read_only(value))
         return out
 
