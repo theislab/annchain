@@ -14,10 +14,9 @@ from annchain import Chain, InputPaths, OutputPath, Plan, PlanError, step
 from annchain.fields import Field
 from zarrs import ZarrsCodecPipeline
 
-from annchain_anndata import add_materialized, concat, select, select_fields, sort
+from annchain_anndata import HANDLER, add_materialized, concat, select, select_fields, sort
 from annchain_anndata import load as load_step
 from annchain_anndata import write as write_step
-from annchain_anndata._fields import HANDLER
 
 
 def load(source="cells", **params):

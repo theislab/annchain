@@ -85,17 +85,18 @@ src = [ "src" ]
 extend-include = [ "*.ipynb" ]
 format.docstring-code-format = true
 lint.select = [
-  "B",      # flake8-bugbear
-  "BLE",    # flake8-blind-except
-  "C4",     # flake8-comprehensions
-  "D",      # pydocstyle
-  "E",      # Error detected by Pycodestyle
-  "F",      # Errors detected by Pyflakes
-  "I",      # isort
-  "RUF100", # Report unused noqa directives
-  "TID",    # flake8-tidy-imports
-  "UP",     # pyupgrade
-  "W",      # Warning detected by Pycodestyle
+  "B",       # flake8-bugbear
+  "BLE",     # flake8-blind-except
+  "C4",      # flake8-comprehensions
+  "D",       # pydocstyle
+  "E",       # Error detected by Pycodestyle
+  "F",       # Errors detected by Pyflakes
+  "I",       # isort
+  "PLC2701", # Private name import: tests use the public API
+  "RUF100",  # Report unused noqa directives
+  "TID",     # flake8-tidy-imports
+  "UP",      # pyupgrade
+  "W",       # Warning detected by Pycodestyle
 ]
 lint.ignore = [
   "B008", # Errors from function calls in argument defaults. These are fine when the result is immutable.
@@ -112,10 +113,12 @@ lint.ignore = [
   "E731", # Do not assign a lambda expression, use a def -> lambda expression assignments are convenient
   "E741", # allow I, O, l as variable names -> I is the identity matrix
 ]
+lint.explicit-preview-rules = true
 lint.per-file-ignores."*/__init__.py" = [ "F401" ]
 lint.per-file-ignores."docs/*" = [ "I" ]
 lint.per-file-ignores."tests/*" = [ "D" ]
 lint.pydocstyle.convention = "numpy"
+lint.preview = true
 
 [tool.mypy]
 files = [ "src", "tests" ]
