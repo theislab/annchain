@@ -14,9 +14,10 @@ from annchain import Chain, InputPaths, OutputPath, Plan, PlanError, step
 from annchain.fields import ALL_FIELDS, Field
 from zarrs import ZarrsCodecPipeline
 
-from annchain_anndata import add_materialized, concat, select, sort
+from annchain_anndata import add_materialized, concat, select, select_fields, sort
 from annchain_anndata import load as load_step
 from annchain_anndata import write as write_step
+from annchain_anndata._fields import HANDLER
 
 
 def load(source="cells", **params):
@@ -235,6 +236,35 @@ def test_a_materialized_field_is_a_writeable_copy_in_memory(adata, tmp_path, den
     m = loaded.layers["m"]
     (m.data if sp.issparse(m) else m)[...] *= 2
     np.testing.assert_array_equal(sp.csr_matrix(m).toarray(), sp.csr_matrix(adata.X).toarray() * 2)
+
+
+def test_select_fields_keeps_what_keep_names_but_drop_does_not(adata):
+    adata.obsm["pca"] = np.zeros((adata.n_obs, 2))
+    adata.obsm["umap"] = np.zeros((adata.n_obs, 2))
+    out = select_fields(adata, keep=[("layers", None), ["obsm"]], drop=[["obsm", "umap"]])
+    assert set(HANDLER.fields(out)) == {("layers", None), ("obsm", "pca")}
+    assert list(out.obs_names) == list(adata.obs_names)
+    assert np.shares_memory(out.obsm["pca"], adata.obsm["pca"])
+    assert set(HANDLER.fields(select_fields(adata))) == set(HANDLER.fields(adata))
+
+
+def test_a_plan_ending_in_select_fields_returns_the_fields_it_keeps(base):
+    pick = {"step": "anndata:select_fields", "inputs": {"adata": "adata"}, "drop": [("layers", None)]}
+    out = Plan({"cells": InputPaths(base)}, [load(), pick]).run()["selected"]
+    assert set(HANDLER.fields(out)) == {("obs", "drug"), ("var", "shared")}
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        ({"keep": [["obs"]], "drop": [("layers", None)]}, r"drop names \['\[layers, null\]'\], which keep does not"),
+        ({"drop": None}, r"drop is a list of fields; \[\] drops none"),
+    ],
+)
+def test_select_fields_refuses_to_drop_what_it_does_not_keep(base, params, message):
+    pick = {"step": "anndata:select_fields", "inputs": {"adata": "adata"}, **params}
+    with pytest.raises(PlanError, match=message):
+        Plan({"cells": InputPaths(base)}, [load(), pick]).check()
 
 
 def test_select_renames_then_reorders_by_the_new_names(adata):

@@ -147,15 +147,15 @@ class AnnDataPathsFieldHandler:
 register_type(AnnDataPaths, name="anndata:paths", handler=AnnDataPathsFieldHandler())
 
 
-def _check_load(p) -> None:
-    for name in ("lazy", "backed"):
-        if len(extra := [format_field(f) for f in fields_under_none(p[name], p["fields"])]) > 0:
+def _check_load(fields: list[Field] | None, lazy: list[Field], backed: list[Field]) -> None:
+    for name, given in (("lazy", lazy), ("backed", backed)):
+        if fields is not None and len(extra := [format_field(f) for f in fields_under_none(given, fields)]) > 0:
             raise ValueError(f"{name} names {extra}, which are not among the fields loaded")
-        if len(frames := [format_field(f) for f in p[name] if len(f) == 0 or f[0] not in ARRAY_SLOTS]) > 0:
+        if len(frames := [format_field(f) for f in given if len(f) == 0 or f[0] not in ARRAY_SLOTS]) > 0:
             raise ValueError(
                 f"{name} names {frames}; only arrays (X, layers, obsm, varm, obsp, varp) can be read {name}"
             )
-    overlap = [f for f in p["lazy"] if any(field_is_under(f, b) or field_is_under(b, f) for b in p["backed"])]
+    overlap = [f for f in lazy if any(field_is_under(f, b) or field_is_under(b, f) for b in backed)]
     if len(overlap) > 0:
         raise ValueError(f"{[format_field(f) for f in overlap]} are both lazy and backed")
 
@@ -169,11 +169,11 @@ def _check_load(p) -> None:
 def load(
     source: AnnDataPaths,
     *,
-    fields: list[Field] = [ALL_FIELDS],  # noqa: B006
+    fields: list[Field] | None = None,
     lazy: list[Field] = [],  # noqa: B006
     backed: list[Field] = [],  # noqa: B006
 ):
-    """``fields`` of a base and its stores (``source``: ``[base, *stores]``) as one AnnData.
+    """``fields`` (``None``: every field) of a base and its stores (``source``: ``[base, *stores]``) as one AnnData.
 
     Each field is read into memory, or ``lazy`` as a dask array, or ``backed``: left on disk as a zarr array or a
     sparse dataset. Lazy and backed fields are arrays of zarr stores (not of an ``.h5ad`` file). Checking a plan
@@ -182,7 +182,8 @@ def load(
     stores = source.listed
     values: dict[Field, Any] = {}
     by_path: dict[Path, list[Field]] = {}
-    for f, (path, encoding) in stores.selected(fields).items():  # refused before anything is read
+    every = [ALL_FIELDS] if fields is None else fields
+    for f, (path, encoding) in stores.selected(every).items():  # refused before anything is read
         mode = _mode(f, lazy, backed)
         if mode is not None and (path.suffix in H5 or encoding not in ARRAY_ENCODINGS):
             where = "an h5ad file" if path.suffix in H5 else "a zarr store"
@@ -222,14 +223,14 @@ def load(
     return adata
 
 
-def _check_write(p) -> None:
-    if Path(p["target"]).suffix in H5:
-        raise ValueError(f"the target is a zarr store, not {Path(p['target']).suffix}: {p['target']}")
+def _check_write(target: Path) -> None:
+    if target.suffix in H5:
+        raise ValueError(f"the target is a zarr store, not {target.suffix}: {target}")
 
 
 @step("anndata:write", reads={"adata": ["fields"]}, validate_params=_check_write)
-def write(adata: ad.AnnData, *, target: OutputPath, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
-    """``fields`` of ``adata``, with its obs and var names, as a zarr store: a later load takes it after its base."""
+def write(adata: ad.AnnData, *, target: OutputPath, fields: list[Field] | None = None):
+    """``fields`` (``None``: every field) of ``adata``, with its obs and var names, as a zarr store: a later load takes it after its base."""
     target.path.mkdir()  # fails if the path exists: a target is never replaced
     with zarrs(), ad.settings.override(auto_shard_zarr_v3=True):
         adata.write_zarr(target.path, convert_strings_to_categoricals=False)  # converting changes adata in place

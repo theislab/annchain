@@ -35,26 +35,26 @@ def _dense(adata, use: Field) -> np.ndarray:
     return np.asarray(x.toarray() if hasattr(x, "toarray") else x, dtype=np.float64)
 
 
-def _check_fit(p) -> None:
-    field_in(p, "use")
-    field_in(p, "out", ("layers", "obsm"))
-    if p["out"] == ("layers", None):
+def _check_fit(use: Field, out: Field, mask_obs: Field | None) -> None:
+    field_in("use", use)
+    field_in("out", out, ("layers", "obsm"))
+    if out == ("layers", None):
         raise ValueError("out also names what is fitted in uns, so it is not X")
-    field_in(p, "mask_obs", ("obs",))
-    field_in(p, "mask_var", ("var",))
+    field_in("mask_obs", mask_obs, ("obs",))
 
 
-def _check_fit_in_shape(p) -> None:
-    _check_fit(p)
-    check_out_fits_use(p, "use", "out")
+def _check_fit_in_shape(use: Field, out: Field, mask_obs: Field | None) -> None:
+    _check_fit(use, out, mask_obs)
+    check_out_fits_use(use, out)
 
 
-def _check_pca(p) -> None:
-    _check_fit(p)
-    field_in(p, "out", ("obsm",))
-    field_in(p, "use", ("layers",))  # its loadings go to varm
-    if p["n_comps"] <= 0:
-        raise ValueError(f"n_comps is positive, got {p['n_comps']}")
+def _check_pca(use: Field, out: Field, n_comps: int, mask_var: Field | None, mask_obs: Field | None) -> None:
+    _check_fit(use, out, mask_obs)
+    field_in("mask_var", mask_var, ("var",))
+    field_in("out", out, ("obsm",))
+    field_in("use", use, ("layers",))  # its loadings go to varm
+    if n_comps <= 0:
+        raise ValueError(f"n_comps is positive, got {n_comps}")
 
 
 def _rows(adata, mask_obs: Field | None) -> np.ndarray:
@@ -156,10 +156,10 @@ def add_zscore(adata: ad.AnnData, *, use: Field, out: Field, mask_obs: Field | N
     HANDLER.put(adata, ("uns", out[1]), {"mean": scaler.mean_, "std": scaler.scale_})
 
 
-def _check_whitening(p) -> None:
-    _check_fit_in_shape(p)
-    if p["method"] not in ("zca", "pca", "cholesky"):
-        raise ValueError(f"method is zca, pca or cholesky, not {p['method']!r}")
+def _check_whitening(use: Field, out: Field, mask_obs: Field | None, method: str) -> None:
+    _check_fit_in_shape(use, out, mask_obs)
+    if method not in ("zca", "pca", "cholesky"):
+        raise ValueError(f"method is zca, pca or cholesky, not {method!r}")
 
 
 @step(

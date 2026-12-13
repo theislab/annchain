@@ -54,25 +54,24 @@ def ref(f: Field) -> Any:
     return A.from_json(["uns", [f[1]]] if f[0] == "uns" else list(f))
 
 
-def check_block_rows(p: dict[str, Any]) -> None:
+def check_block_rows(block_rows: Any) -> None:
     """Raise unless ``block_rows`` is a positive integer."""
-    if isinstance(n := p["block_rows"], bool) or not isinstance(n, int | np.integer) or n <= 0:
-        raise ValueError(f"block_rows is a positive integer, got {n!r}")
+    if isinstance(block_rows, bool) or not isinstance(block_rows, int | np.integer) or block_rows <= 0:
+        raise ValueError(f"block_rows is a positive integer, got {block_rows!r}")
 
 
-def field_in(p: dict[str, Any], name: str, slots: tuple[str, ...] = SLOTS) -> None:
-    """Raise unless parameter ``name``, if given, is one field, ``[slot, key]``, of one of ``slots``."""
-    f = p.get(name)
+def field_in(name: str, f: Field | None, slots: tuple[str, ...] = SLOTS) -> None:
+    """Raise unless ``f``, parameter ``name``, if given, is one field, ``[slot, key]``, of one of ``slots``."""
     if f is not None and (len(f) != 2 or f[0] not in slots):
         of = "" if slots == SLOTS else f" of {' or '.join(slots)}"
         raise ValueError(f"{name} is one field{of}, [slot, key]; got {list(f)}")
 
 
-def check_out_fits_use(p: dict[str, Any], use: str, out: str) -> None:
+def check_out_fits_use(use: Field, out: Field) -> None:
     """Raise unless a result of the shape of ``use`` fits where ``out`` is."""
-    fits = {"obsm": ("layers", "obsm", "obsp"), "varm": ("varm", "varp")}.get(p[out][0], (p[out][0],))
-    if p[use][0] not in fits:
-        raise ValueError(f"{out} in {p[out][0]} needs {use} in {' or '.join(fits)}, so it fits; got {list(p[use])}")
+    fits = {"obsm": ("layers", "obsm", "obsp"), "varm": ("varm", "varp")}.get(out[0], (out[0],))
+    if use[0] not in fits:
+        raise ValueError(f"out in {out[0]} needs use in {' or '.join(fits)}, so it fits; got {list(use)}")
 
 
 def mask(adata: ad.AnnData, f: Field) -> np.ndarray:

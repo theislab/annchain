@@ -10,10 +10,10 @@ from annchain.fields import Field
 from annchain_anndata._fields import HANDLER, check_out_fits_use, field_in, ref, require_in_memory
 
 
-def _check_normalized(p) -> None:
-    field_in(p, "use")
-    field_in(p, "out")
-    check_out_fits_use(p, "use", "out")
+def _check_normalized(use: Field, out: Field) -> None:
+    field_in("use", use)
+    field_in("out", out)
+    check_out_fits_use(use, out)
 
 
 @step(

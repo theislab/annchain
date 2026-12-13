@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any, Literal
 
 import anndata as ad
@@ -14,7 +15,7 @@ import pint
 import scipy.sparse as sp
 from annchain import OutputPath, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
-from annchain.fields.utils import format_field
+from annchain.fields.utils import field_is_under_any, format_field
 from fast_array_utils import types as fau
 
 from annchain_anndata._fields import (
@@ -29,14 +30,14 @@ from annchain_anndata._fields import mask as as_mask
 from annchain_anndata._io import AnnDataPaths, _check_write, load, write
 
 
-def _check_select(p) -> None:
-    if p["axis"] not in ("obs", "var"):
-        raise ValueError(f"axis is obs or var, not {p['axis']!r}")
-    if isinstance(p["names"], str):
-        raise TypeError(f"names is a list of names, e.g. [{p['names']!r}]")
-    if p["names"] is not None and p["mask"] is not None:
+def _check_select(axis: str, names: Sequence[str] | None, mask: Field | None) -> None:
+    if axis not in ("obs", "var"):
+        raise ValueError(f"axis is obs or var, not {axis!r}")
+    if isinstance(names, str):
+        raise TypeError(f"names is a list of names, e.g. [{names!r}]")
+    if names is not None and mask is not None:
         raise TypeError("give names or mask, not both")
-    field_in(p, "mask", (p["axis"],))
+    field_in("mask", mask, (axis,))
 
 
 def _select_axis(adata: ad.AnnData, axis: str, indexer) -> ad.AnnData:
@@ -91,6 +92,27 @@ def select(
     return out
 
 
+def _check_select_fields(keep: list[Field] | None, drop: list[Field] | None) -> None:
+    if drop is None:
+        raise TypeError("drop is a list of fields; [] drops none")
+    if keep is not None and len(outside := [format_field(f) for f in drop if not field_is_under_any(f, keep)]) > 0:
+        raise ValueError(f"drop names {outside}, which keep does not")
+
+
+@step(
+    "anndata:select_fields",
+    reads={"adata": ["keep"]},
+    outputs={"selected": same_fields_as("adata", drop="drop")},
+    validate_params=_check_select_fields,
+)
+def select_fields(adata: ad.AnnData, *, keep: list[Field] | None = None, drop: list[Field] = []):  # noqa: B006
+    """The fields ``keep`` names (``None``: every field) but ``drop`` does not, sharing ``adata``'s arrays.
+
+    End a plan with it to choose what the plan returns.
+    """
+    return HANDLER.select(adata, [f for f in HANDLER.fields(adata) if not field_is_under_any(f, drop)])
+
+
 def budget_bytes(budget: Any) -> int:
     """``budget``, a size with units such as ``"256 MiB"``, in bytes; raises unless it is a positive size."""
     try:
@@ -102,18 +124,17 @@ def budget_bytes(budget: Any) -> int:
     return int(q.magnitude // 8)
 
 
-def _check_sort(p) -> None:
-    budget_bytes(p["budget"])
-    by = p["by"]
+def _check_sort(by: list[Field], mask: Field | None, target: Path | None, budget: str) -> None:
+    budget_bytes(budget)
     if len(by) == 0 or any(len(f) != 2 for f in by):
         raise ValueError("by names columns, such as [[obs, batch]]")
     if len({f[0] for f in by}) != 1 or by[0][0] not in ("obs", "var"):
         raise ValueError(f"by names columns of one axis, obs or var; got {[list(f) for f in by]}")
-    field_in(p, "mask", (by[0][0],))
-    if p["target"] is not None:
+    field_in("mask", mask, (by[0][0],))
+    if target is not None:
         if by[0][0] != "obs":
             raise ValueError("a sort into a target orders cells: sort by obs columns")
-        _check_write(p)
+        _check_write(target)
 
 
 def _order(adata: ad.AnnData, by: list[Field], mask: Field | None) -> np.ndarray:
@@ -161,7 +182,7 @@ def sort(
     rows = _order(adata, by, mask)
     if target is None:
         return _select_axis(adata, by[0][0], rows)
-    write.fn(_take_rows(adata, rows, budget_bytes(budget)), target=target, fields=[ALL_FIELDS])
+    write.fn(_take_rows(adata, rows, budget_bytes(budget)), target=target)
     stored = AnnDataPaths(target.path)
     arrays = tuple(f for f, w in stored.listed.where.items() if f[0] in ARRAY_SLOTS and w.encoding in ARRAY_ENCODINGS)
     return load.fn(stored, fields=(ALL_FIELDS,), lazy=(), backed=arrays)
@@ -216,9 +237,9 @@ def _take_rows(adata: ad.AnnData, rows: np.ndarray, budget: int) -> ad.AnnData:
     )
 
 
-def _check_concat(p) -> None:
-    if p["join"] not in ("inner", "outer"):
-        raise ValueError(f"join is inner or outer, not {p['join']!r}")
+def _check_concat(join: str) -> None:
+    if join not in ("inner", "outer"):
+        raise ValueError(f"join is inner or outer, not {join!r}")
 
 
 @step(

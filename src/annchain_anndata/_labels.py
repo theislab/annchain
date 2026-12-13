@@ -37,19 +37,27 @@ def assign(groups: Collection[Any], *, test=(), val=(), test_frac=0.0, val_frac=
     return {g: "test" if i < n_test else "val" if i < n_test + n_val else "train" for i, g in enumerate(order)}
 
 
-def _check_split(p) -> None:
-    field_in(p, "out", ("obs",))
-    field_in(p, "shared", ("obs",))
-    if len(outside := [format_field(f) for f in p["group_by"] if len(f) != 2 or f[0] != "obs"]) > 0:
+def _check_split(
+    out: Field,
+    group_by: list[Field],
+    shared: Field | None,
+    test: Collection[str],
+    val: Collection[str],
+    test_frac: float,
+    val_frac: float,
+) -> None:
+    field_in("out", out, ("obs",))
+    field_in("shared", shared, ("obs",))
+    if len(outside := [format_field(f) for f in group_by if len(f) != 2 or f[0] != "obs"]) > 0:
         raise ValueError(f"group_by names obs columns, got {', '.join(outside)}")
-    if (len(p["test"]) > 0 or len(p["val"]) > 0) and len(p["group_by"]) == 0:
+    if (len(test) > 0 or len(val) > 0) and len(group_by) == 0:
         raise ValueError("test and val name groups; give group_by")
-    if len(both := sorted(set(p["test"]) & set(p["val"]), key=str)) > 0:
+    if len(both := sorted(set(test) & set(val), key=str)) > 0:
         raise ValueError(f"{both} are both test and val groups")
-    if p["test_frac"] < 0 or p["val_frac"] < 0:
-        raise ValueError(f"fractions are not negative: test_frac={p['test_frac']}, val_frac={p['val_frac']}")
-    if len(p["test"]) == 0 and len(p["val"]) == 0 and p["test_frac"] + p["val_frac"] >= 1:
-        raise ValueError(f"test_frac + val_frac is {p['test_frac'] + p['val_frac']}, which leaves nothing to train on")
+    if test_frac < 0 or val_frac < 0:
+        raise ValueError(f"fractions are not negative: test_frac={test_frac}, val_frac={val_frac}")
+    if len(test) == 0 and len(val) == 0 and test_frac + val_frac >= 1:
+        raise ValueError(f"test_frac + val_frac is {test_frac + val_frac}, which leaves nothing to train on")
 
 
 @step(
@@ -90,17 +98,16 @@ def add_split_labels(
     HANDLER.put(adata, out, pd.Categorical(labels, categories=["train", "val", "test", "all", "none"]))
 
 
-def _check_mask(p) -> None:
-    check_block_rows(p)
-    if isinstance(p["values"], str):
-        raise TypeError(f"values is a list of values, e.g. [{p['values']!r}]")
-    if p["values"] is None:
-        field_in(p, "out", ("obs", "var"))
-        axis = p["out"][0]
-        field_in(p, "use", ("layers", f"{axis}m", f"{axis}p"))
+def _check_mask(use: Field, out: Field, values: Collection | None, block_rows: int) -> None:
+    check_block_rows(block_rows)
+    if isinstance(values, str):
+        raise TypeError(f"values is a list of values, e.g. [{values!r}]")
+    if values is None:
+        field_in("out", out, ("obs", "var"))
+        field_in("use", use, ("layers", f"{out[0]}m", f"{out[0]}p"))
     else:
-        field_in(p, "use", ("obs", "var"))
-        field_in(p, "out", (p["use"][0],))  # a column of the same axis
+        field_in("use", use, ("obs", "var"))
+        field_in("out", out, (use[0],))  # a column of the same axis
 
 
 def _nonzero(x: Any, along: Literal[0, 1], block_rows: int) -> np.ndarray:

@@ -10,10 +10,10 @@ from fast_array_utils import types as fau
 from annchain_anndata._fields import ARRAY_SLOTS, HANDLER, check_out_fits_use, field_in, ref
 
 
-def _check_materialized(p) -> None:
-    field_in(p, "use")
-    field_in(p, "out", ARRAY_SLOTS)
-    check_out_fits_use(p, "use", "out")
+def _check_materialized(use: Field, out: Field) -> None:
+    field_in("use", use)
+    field_in("out", out, ARRAY_SLOTS)
+    check_out_fits_use(use, out)
 
 
 @step(

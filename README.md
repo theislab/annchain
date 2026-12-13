@@ -71,7 +71,7 @@ default is required. `annchain bind STEP --set KEY=VALUE ...` shows what a step 
 
 `anndata:load`: input `source`, the paths `[base, *stores]`; new output `adata`.
 
-- `fields` (default `[[]]`, every field): the fields to read.
+- `fields` (default none, every field): the fields to read.
 - `lazy` (default `[]`): fields read as dask arrays.
 - `backed` (default `[]`): fields left on disk, as a zarr array or an AnnData sparse dataset.
 
@@ -83,9 +83,15 @@ Only arrays in zarr stores can be lazy or backed.
 `anndata:write`: input `adata`.
 
 - `target`: the zarr store to write; it must not exist, and it is not an `.h5ad` file.
-- `fields` (default `[[]]`, every field): the fields to write, with the obs and var names.
+- `fields` (default none, every field): the fields to write, with the obs and var names.
 
 ### Reshape
+
+`anndata:select_fields`: input `adata`; new output `selected`, sharing the arrays of `adata`. End a plan with it to
+choose what the plan returns.
+
+- `keep` (default none, every field): the fields to keep.
+- `drop` (default `[]`): fields of `keep` to leave out, such as `[[layers, null]]` for all but X.
 
 `anndata:select`: input `adata`; new output `selected`, in memory.
 
