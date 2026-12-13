@@ -14,7 +14,7 @@ import pandas as pd
 import pint
 import scipy.sparse as sp
 from annchain import OutputPath, step
-from annchain.fields import Field, same_fields_as
+from annchain.fields import Field, SameFieldsAs
 from annchain.fields.utils import field_is_under_any, format_field
 from fast_array_utils import types as fau
 
@@ -48,7 +48,7 @@ def _select_axis(adata: ad.AnnData, axis: str, indexer) -> ad.AnnData:
     "anndata:select",
     reads={"adata": ["mask"]},
     reads_all=("adata",),
-    outputs={"selected": same_fields_as("adata")},
+    outputs={"selected": SameFieldsAs("adata")},
     validate_params=_check_select,
 )
 def select(
@@ -101,7 +101,7 @@ def _check_select_fields(keep: list[Field] | None, drop: list[Field]) -> None:
 @step(
     "anndata:select_fields",
     reads={"adata": ["keep"]},
-    outputs={"selected": same_fields_as("adata", drop="drop")},
+    outputs={"selected": SameFieldsAs("adata", drop="drop")},
     validate_params=_check_select_fields,
 )
 def select_fields(adata: ad.AnnData, *, keep: list[Field] | None = None, drop: list[Field] = []):  # noqa: B006
@@ -150,7 +150,7 @@ def _order(adata: ad.AnnData, by: list[Field], mask: Field | None) -> np.ndarray
     "anndata:sort",
     reads={"adata": ["by", "mask"]},
     reads_all=("adata",),
-    outputs={"sorted": same_fields_as("adata")},
+    outputs={"sorted": SameFieldsAs("adata")},
     validate_params=_check_sort,
 )
 def sort(

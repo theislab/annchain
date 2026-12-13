@@ -18,7 +18,7 @@ import anndata as ad
 import pandas as pd
 import zarr
 from annchain import InputPaths, OutputPath, register_type, step
-from annchain.fields import Field, same_fields_as
+from annchain.fields import Field, SameFieldsAs
 from annchain.fields.utils import field_is_under, field_is_under_any, fields_under_none, format_field
 from anndata.experimental import read_elem_lazy
 from fast_array_utils import types as fau
@@ -166,7 +166,7 @@ def _check_load(fields: list[Field] | None, lazy: list[Field], backed: list[Fiel
 @step(
     "anndata:load",
     reads={"source": ["fields"]},
-    outputs={"adata": (ad.AnnData, same_fields_as("source"))},
+    outputs={"adata": (ad.AnnData, SameFieldsAs("source"))},
     validate_params=_check_load,
 )
 def load(

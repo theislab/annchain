@@ -17,7 +17,7 @@ classifiers = [
 ]
 dynamic = [ "version" ]
 dependencies = [
-  "annchain @ git+https://github.com/theislab/annchain@af094f756c958d875fe7f0c701e0475d30b57f10", # theislab/annchain reads-all; annchain>=0.3 once released
+  "annchain @ git+https://github.com/theislab/annchain@fe168438fae475d76c689558405b02329092cf95", # theislab/annchain reads-all; annchain>=0.3 once released
   "anndata>=0.14",
   "dask[array]>=2026.11",
   "fast-array-utils>=1.5.1",
