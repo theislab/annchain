@@ -2,7 +2,8 @@
 
 A field is :mod:`anndata.acc`'s JSON list: ``["obsm", "pca"]``, ``["layers", null]`` for X, ``["obs", "drug"]`` for a
 column, ``["uns", "k"]`` for an uns entry (``["uns", ["k"]]`` in :mod:`anndata.acc`). ``["obsm"]`` is every obsm field
-and ``[]`` the whole object. In Python, a list or a tuple.
+and ``[]`` the whole object. In Python, a list or a tuple, or an :mod:`anndata.acc` reference to one field, such as
+``A.X``, ``A.layers["k"]`` or ``A.obs["c"]``, which a plan holds as its JSON list.
 """
 
 from __future__ import annotations
@@ -14,50 +15,49 @@ from typing import Any
 import anndata as ad
 import numpy as np
 import pandas as pd
-from annchain import register_form, register_type
+from annchain import register_type
 from annchain.fields import ALL_FIELDS, CollectionHandler, Field
 from annchain.fields.utils import field_is_under_any, format_field
-from anndata.acc import A
+from anndata.acc import A, AdRef, RefAcc
 from fast_array_utils import types as fau
 
 SLOTS = ("obs", "var", "obsm", "varm", "obsp", "varp", "layers", "uns")
 RAW_ERROR = "Whole-object reads do not support AnnData.raw. Explicitly remove .raw from a copy to continue."
 
-register_form("anndata:csr-dataset", lambda value: isinstance(value, ad.abc.CSRDataset))
-register_form("anndata:csc-dataset", lambda value: isinstance(value, ad.abc.CSCDataset))
-register_form("anndata:series", lambda value: isinstance(value, pd.Series))
-register_form("anndata:dataframe", lambda value: isinstance(value, pd.DataFrame))
-READ_FORMS = {
-    "array": ("annchain:numpy", "annchain:dask-numpy", "annchain:zarr-array"),
-    "csr_matrix": ("annchain:scipy-csr", "annchain:dask-scipy-csr", "anndata:csr-dataset"),
-    "csc_matrix": ("annchain:scipy-csc", "annchain:dask-scipy-csc", "anndata:csc-dataset"),
-}
-"""Encoding -> its form read into memory, lazy and backed."""
-ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, _ = zip(*READ_FORMS.values(), strict=True)
+ARRAY_ENCODINGS = ("array", "csr_matrix", "csc_matrix")
+"""The encodings of arrays: what a load can read lazy or backed."""
 ARRAY_SLOTS = SLOTS[2:-1]
-IN_MEMORY = {form: forms[0] for forms in READ_FORMS.values() for form in forms} | {
-    "anndata:series": "anndata:series",
-    "anndata:dataframe": "anndata:dataframe",
-}
-"""A form -> that read into memory, as ``AnnData.to_memory`` reads it."""
 
 
-def in_memory(input_: str, output: str) -> Any:
-    """``produces`` of an implementation whose new ``output`` has the fields of ``input_`` read into memory."""
+def is_backed(x: Any) -> bool:
+    """Whether ``x`` is an array left on disk: a zarr array or an AnnData sparse dataset."""
+    return isinstance(x, fau.ZarrArray | fau.CSDataset)
 
-    def produces(p, inputs) -> dict[str, dict[Field, tuple[str, ...]]]:
-        out = {}
-        for f, forms in inputs[input_].items():
-            if forms and all(i in IN_MEMORY for i in forms):  # else unknown until it runs
-                out[f] = tuple(dict.fromkeys(IN_MEMORY[i] for i in forms))
-        return {output: out}
 
-    return produces
+def in_memory(*names: str) -> Any:
+    """A step's ``check``: the fields of parameters ``names`` are in memory, a numpy array or a SciPy sparse matrix."""
+
+    def check(p, inputs) -> None:
+        for name in names:
+            x = inputs["adata"].get(p[name])  # None: made by an earlier step, checked again when this one runs
+            if x is not None and not isinstance(x, np.ndarray | fau.CSBase):
+                raise TypeError(
+                    f"{name} {format_field(p[name])} is a {type(x).__name__}; this step takes it in memory "
+                    "(read it with anndata:add_materialized)"
+                )
+
+    return check
 
 
 def ref(f: Field) -> Any:
     """The :mod:`anndata.acc` accessor of one field ``[slot, key]``."""
     return A.from_json(["uns", [f[1]]] if f[0] == "uns" else list(f))
+
+
+def check_block_rows(p: dict[str, Any]) -> None:
+    """Raise unless ``block_rows`` is a positive integer."""
+    if isinstance(n := p["block_rows"], bool) or not isinstance(n, int | np.integer) or n <= 0:
+        raise ValueError(f"block_rows is a positive integer, got {n!r}")
 
 
 def field_in(p: dict[str, Any], name: str, slots: tuple[str, ...] = SLOTS) -> None:
@@ -68,13 +68,10 @@ def field_in(p: dict[str, Any], name: str, slots: tuple[str, ...] = SLOTS) -> No
         raise ValueError(f"{name} is one field{of}, [slot, key]; got {list(f)}")
 
 
-FITS = {"obsm": ("layers", "obsm", "obsp"), "varm": ("varm", "varp")}
-"""Slot -> the slots whose fields fit it: an obsm field has a row per cell and any columns; any other slot, its own."""
-
-
 def check_out_fits_use(p: dict[str, Any], use: str, out: str) -> None:
     """Raise unless a result of the shape of ``use`` fits where ``out`` is."""
-    if p[use][0] not in (fits := FITS.get(p[out][0], (p[out][0],))):
+    fits = {"obsm": ("layers", "obsm", "obsp"), "varm": ("varm", "varp")}.get(p[out][0], (p[out][0],))
+    if p[use][0] not in fits:
         raise ValueError(f"{out} in {p[out][0]} needs {use} in {' or '.join(fits)}, so it fits; got {list(p[use])}")
 
 
@@ -106,10 +103,15 @@ class AnnDataFieldHandler:
     """The :class:`annchain.fields.FieldHandler` of AnnData."""
 
     def parse(self, f: Any) -> Field:
-        if isinstance(f, str):
-            raise TypeError(f"fields are JSON lists, e.g. [obsm, pca] or [layers, null] for X; got the string {f!r}")
+        if isinstance(f, AdRef | RefAcc):
+            try:
+                f = A.to_json(f)  # type: ignore[arg-type]
+            except TypeError:  # a whole slot, such as A.obs
+                raise TypeError(f"an anndata.acc field is one field, such as A.X or A.obs['c']; got {f!r}") from None
+            if f[0] == "uns" and len(f) == 2:  # its key path, ["uns", ["k"]]
+                f = ["uns", *f[1]]
         if not isinstance(f, list | tuple):
-            raise TypeError(f"fields are JSON lists, e.g. [obsm, pca] or [layers, null] for X; got {f!r}")
+            raise TypeError(f"fields are JSON lists, e.g. [obsm, pca] or [layers, null] for X, or A.X; got {f!r}")
         f = tuple(f)
         if (
             len(f) > 2

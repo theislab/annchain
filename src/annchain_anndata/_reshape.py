@@ -3,16 +3,28 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Literal
 
 import anndata as ad
+import dask
+import dask.array as da
 import numpy as np
 import pandas as pd
-from annchain import implementation, step
+import scipy.sparse as sp
+from annchain import OutputPath, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
+from annchain.fields.utils import format_field
+from fast_array_utils import types as fau
 
-from annchain_anndata._fields import ARRAY_FORMS_IN_MEMORY, ARRAY_FORMS_LAZY, ARRAY_SLOTS, field_in, in_memory
+from annchain_anndata._fields import (
+    ARRAY_ENCODINGS,
+    ARRAY_SLOTS,
+    check_block_rows,
+    field_in,
+    is_backed,
+)
 from annchain_anndata._fields import mask as as_mask
+from annchain_anndata._io import AnnDataPaths, _check_write, load, write
 
 
 def _check_select(p) -> None:
@@ -25,9 +37,12 @@ def _check_select(p) -> None:
     field_in(p, "mask", (p["axis"],))
 
 
+def _select_axis(adata: ad.AnnData, axis: str, indexer) -> ad.AnnData:
+    return (adata[indexer] if axis == "obs" else adata[:, indexer]).to_memory(copy=True)
+
+
 @step(
     "anndata:select",
-    default="anndata",
     reads={"adata": [ALL_FIELDS, "mask"]},
     outputs={"selected": same_fields_as("adata")},
     validate_params=_check_select,
@@ -40,71 +55,146 @@ def select(
     mask: Field | None = None,
     rename: Mapping[str, str] | None = None,
 ):
-    """Select and optionally rename rows or columns.
+    """Optionally rename, then select rows or columns.
 
-    The rows (``axis="obs"``) or columns (``"var"``) a boolean ``mask`` field or a ``names`` list picks, in that
-    order, so inputs selected with one list line up. ``rename`` then renames some of them. Without ``names`` and
-    ``mask``, everything is kept (a pure rename). The result is in memory: lazy and backed fields are read.
+    ``rename`` first renames some rows (``axis="obs"``) or columns (``"var"``); ``names`` then uses the new names.
+    The rows or columns a boolean ``mask`` field or a ``names`` list picks are kept, in that order, so inputs selected
+    with one list line up. Without ``names`` and ``mask``, everything is kept (a pure rename). The result is in
+    memory: lazy and backed fields are read.
     """
-
-
-def _select_axis(adata: ad.AnnData, axis: str, indexer) -> ad.AnnData:
-    return (adata[indexer] if axis == "obs" else adata[:, indexer]).to_memory(copy=True)
-
-
-@implementation(select, name="anndata", accepts={}, produces=in_memory("adata", "selected"))
-def _select(adata, *, axis, names, mask: Field | None, rename):
     index: pd.Index = getattr(adata, f"{axis}_names")
+    if rename is not None and len(rename) > 0:
+        if len(unknown := sorted(set(rename) - set(index))) > 0:
+            raise KeyError(f"rename names {unknown}, which are not {axis} names")
+        index = index.map(lambda n: rename.get(n, n))
+        if len(repeats := sorted(set(index[index.duplicated()]) & set(rename.values()))) > 0:
+            raise ValueError(f"rename makes {axis} names repeat: {repeats}")
     keep: Any
     if mask is not None:
         keep = np.flatnonzero(as_mask(adata, mask))  # positions: names may repeat
     elif names is not None:
-        keep = pd.Index([str(n) for n in names])
-        if len(missing := keep.difference(index)):
+        wanted = pd.Index([str(n) for n in names])
+        if len(missing := wanted.difference(index)) > 0:
             raise KeyError(f"{len(missing)} {axis} names are not there, e.g. {list(missing[:3])}")
-        if keep.has_duplicates:
+        if wanted.has_duplicates:
             raise ValueError("names repeat")
+        keep = index.get_indexer(wanted)
     else:
         keep = np.arange(len(index))
     if len(keep) == 0:
         raise ValueError(f"nothing selected along {axis}")
     out = _select_axis(adata, axis, keep)
     if rename is not None and len(rename) > 0:
-        current = getattr(out, f"{axis}_names")
-        if unknown := sorted(set(rename) - set(current)):
-            raise KeyError(f"rename names {unknown}, which are not selected")
-        new = current.map(lambda n: rename.get(n, n))
-        if new.has_duplicates:
-            raise ValueError(f"rename makes {axis} names repeat: {sorted(new[new.duplicated()])}")
-        setattr(out, f"{axis}_names", new)
+        setattr(out, f"{axis}_names", index[keep])
     return out
 
 
 def _check_sort(p) -> None:
+    check_block_rows(p)
     by = p["by"]
     if len(by) == 0 or any(len(f) != 2 for f in by):
         raise ValueError("by names columns, such as [[obs, batch]]")
     if len({f[0] for f in by}) != 1 or by[0][0] not in ("obs", "var"):
         raise ValueError(f"by names columns of one axis, obs or var; got {[list(f) for f in by]}")
+    field_in(p, "mask", (by[0][0],))
+    if p["target"] is not None:
+        if by[0][0] != "obs":
+            raise ValueError("a sort into a target orders cells: sort by obs columns")
+        _check_write(p)
+
+
+def _order(adata: ad.AnnData, by: list[Field], mask: Field | None) -> np.ndarray:
+    axis = by[0][0]
+    frame = getattr(adata, axis).reset_index(drop=True)
+    if mask is not None:
+        frame = frame[as_mask(adata, mask)]
+        if len(frame) == 0:
+            raise ValueError(f"nothing selected along {axis}")
+    return frame.sort_values([f[1] for f in by], kind="stable").index.to_numpy()
+
+
+def _streamable(p, inputs) -> None:
+    """With a target: X, layers and obsm in memory or backed dense or CSR, obsp in memory."""
+    if p["target"] is None:
+        return
+    for f, x in inputs["adata"].items():
+        if f[:1] in (("layers",), ("obsm",), ("obsp",)) and (
+            isinstance(x, fau.DaskArray | fau.CSCDataset) or (f[0] == "obsp" and is_backed(x))
+        ):
+            raise TypeError(
+                f"{format_field(f)} is a {type(x).__name__}; a sort into a target copies X, layers and obsm in memory "
+                "or backed as a dense array or CSR, and obsp in memory"
+            )
 
 
 @step(
     "anndata:sort",
-    default="pandas",
-    reads={"adata": [ALL_FIELDS, "by"]},
+    reads={"adata": [ALL_FIELDS, "by", "mask"]},
     outputs={"sorted": same_fields_as("adata")},
     validate_params=_check_sort,
+    check=_streamable,
 )
-def sort(adata: ad.AnnData, *, by: list[Field]):
-    """Stably order cells by obs columns, or features by var columns, keeping ties in input order; in memory."""
+def sort(
+    adata: ad.AnnData,
+    *,
+    by: list[Field],
+    mask: Field | None = None,
+    target: OutputPath | None = None,
+    block_rows: int = 65536,
+):
+    """Stably order cells by obs columns, or features by var columns, keeping ties in input order.
+
+    Categorical columns sort in category order, missing values last. Only the rows (or columns) of the boolean ``mask``
+    are kept. The result is in memory; with ``target``, the cells are written to that zarr store and read back backed,
+    for data larger than memory: only obs is sorted in memory, and X, the layers and obsm, in memory or backed (dense
+    or CSR), are copied ``block_rows`` cells at a time. Lazy X, layers and obsm are then refused (load them backed);
+    obsp must be in memory.
+    """
+    rows = _order(adata, by, mask)
+    if target is None:
+        return _select_axis(adata, by[0][0], rows)
+    write.fn(_take_rows(adata, rows, block_rows), target=target, fields=[ALL_FIELDS])
+    stored = AnnDataPaths(target.path)
+    arrays = tuple(f for f, w in stored.listed.where.items() if f[0] in ARRAY_SLOTS and w.encoding in ARRAY_ENCODINGS)
+    return load.fn(stored, fields=(ALL_FIELDS,), lazy=(), backed=arrays)
 
 
-@implementation(sort, name="pandas", accepts={}, produces=in_memory("adata", "sorted"))
-def _sort(adata, *, by):
-    axis = by[0][0]
-    frame = getattr(adata, axis).reset_index(drop=True)
-    order = frame.sort_values([f[1] for f in by], kind="stable").index.to_numpy()
-    return _select_axis(adata, axis, order)
+def _read_rows(array: Any, rows: np.ndarray) -> Any:
+    """``array``'s ``rows``, in that order."""
+    return array.oindex[rows] if isinstance(array, fau.ZarrArray) else array[rows]
+
+
+def _take(array: Any, rows: np.ndarray, block_rows: int) -> Any:
+    """``array``'s ``rows``.
+
+    Indexed in memory, or, if backed, a dask array of ``block_rows`` blocks read when it is written.
+    """
+    if not is_backed(array):
+        return array.iloc[rows] if isinstance(array, pd.DataFrame) else array[rows]
+    dense = isinstance(array, fau.ZarrArray)
+    meta = np.empty((0,) * len(array.shape), dtype=array.dtype) if dense else sp.csr_matrix((0, 0), dtype=array.dtype)
+    blocks = [
+        da.from_delayed(
+            dask.delayed(_read_rows)(array, part), shape=(len(part), *array.shape[1:]), dtype=array.dtype, meta=meta
+        )
+        for part in np.split(rows, range(block_rows, len(rows), block_rows))  # equal blocks: regular zarr chunks
+    ]
+    return da.concatenate(blocks)
+
+
+def _take_rows(adata: ad.AnnData, rows: np.ndarray, block_rows: int) -> ad.AnnData:
+    """``adata``'s ``rows``, in that order; backed arrays become dask arrays read a block at a time when written."""
+    return ad.AnnData(
+        X=None if adata.X is None else _take(adata.X, rows, block_rows),
+        obs=adata.obs.iloc[rows],
+        var=adata.var,
+        uns=dict(adata.uns),
+        obsm={k: _take(v, rows, block_rows) for k, v in adata.obsm.items()},
+        layers={k: _take(v, rows, block_rows) for k, v in adata.layers.items() if k is not None},  # None is X
+        obsp={k: v[rows][:, rows] for k, v in adata.obsp.items()},  # type: ignore[index, call-overload]
+        varm=dict(adata.varm),
+        varp=dict(adata.varp),
+    )
 
 
 def _check_concat(p) -> None:
@@ -112,32 +202,31 @@ def _check_concat(p) -> None:
         raise ValueError(f"join is inner or outer, not {p['join']!r}")
 
 
+def _not_backed(p, inputs) -> None:
+    if backed := [format_field(f) for f, x in inputs["parts"].items() if is_backed(x)]:
+        raise TypeError(f"{backed} are backed; concat takes members in memory or lazy")
+
+
 @step(
     "anndata:concat",
-    default="anndata",
     reads={"parts": [ALL_FIELDS]},
     outputs={"adata": (ad.AnnData, [ALL_FIELDS])},
     validate_params=_check_concat,
+    check=_not_backed,
 )
-def concat(parts: dict[str, ad.AnnData], *, label: str = "part", join: str = "inner", index_unique: str | None = None):
+def concat(
+    parts: dict[str, ad.AnnData],
+    *,
+    label: str = "part",
+    join: Literal["inner", "outer"] = "inner",
+    index_unique: str | None = None,
+):
     """The members stacked along obs, ``obs[label]`` naming each row's member.
 
     ``join="inner"`` keeps the variables and fields every member has, ``"outer"`` all of them; ``index_unique`` joins
     a row's name and its member's key to make the names unique. Without it, names repeated across members are refused.
     Arrays are in memory or lazy: backed members are refused.
     """
-
-
-IN_MEMORY_OR_LAZY = (*ARRAY_FORMS_IN_MEMORY, *ARRAY_FORMS_LAZY, "anndata:dataframe")
-
-
-@implementation(
-    concat,
-    name="anndata",
-    accepts={"parts": {(slot,): IN_MEMORY_OR_LAZY for slot in ARRAY_SLOTS}},
-    produces={},
-)
-def _concat(parts, *, label, join, index_unique):
     names = pd.Index(np.concatenate([p.obs_names for p in parts.values()]))
     if index_unique is None and not names.is_unique:
         repeated = list(names[names.duplicated()].unique()[:3])
