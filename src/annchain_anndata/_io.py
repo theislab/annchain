@@ -188,16 +188,18 @@ def load(
                 lazy_fields=[ref(f) for f in fs if _mode(f, lazy, backed) == "lazy"],
                 ignore_obs_names=path != stores.base,  # a store's are its base's
             )
-    adata = parts.pop(stores.base)
-    for df in ("obs", "var"):  # columns at once: one by one fragments a wide frame
-        if columns := {c: s.array for part in parts.values() for c, s in getattr(part, df).items()}:
-            setattr(adata, df, getattr(adata, df).assign(**columns))
-    for part in parts.values():
+    base = parts.pop(stores.base)
+    obs, var = (  # columns at once: one by one fragments a wide frame
+        getattr(base, df).assign(**{c: s.array for part in parts.values() for c, s in getattr(part, df).items()})
+        for df in ("obs", "var")
+    )
+    adata = ad.AnnData(obs=obs, var=var)  # before the fields: setting obs re-indexes obsm dataframes
+    for part in (base, *parts.values()):
         for f, value in HANDLER.fields(part).items():
             if f[0] in ("obs", "var"):
                 continue
-            if f[0] == "obsm" and isinstance(value, pd.DataFrame):  # indexed by the numbers that stand for obs names
-                value.index = adata.obs_names
+            if part is not base and f[0] == "obsm" and isinstance(value, pd.DataFrame):  # numbered obs names
+                value.index = adata.obs_names.rename(value.index.name)  # with its own index name, as anndata reads it
             HANDLER.put(adata, f, value)
     return adata
 
