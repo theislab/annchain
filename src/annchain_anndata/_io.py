@@ -1,6 +1,7 @@
 """Where AnnData enters and leaves a plan: ``anndata:load`` and ``anndata:write``.
 
-A load reads a base (zarr or ``.h5ad``) and the stores written for it as one AnnData. Each field is read into memory,
+A load reads a base (zarr or ``.h5ad``) and the stores written for it as one AnnData, each with anndata-utils'
+``read_anndata``. Each field is read into memory,
 ``lazy`` (a dask array) or ``backed`` (left on disk: a zarr array or a sparse dataset); the load refuses, before
 anything runs, to read lazy or backed what is not an array in a zarr store. A write writes the fields it reads, with the obs and var names, to a new
 zarr store: a later load takes it after its base.
@@ -20,10 +21,9 @@ import zarr
 from annchain import InputPaths, OutputPath, register_type, step
 from annchain.fields import Field, SameFieldsAs
 from annchain.fields.utils import field_is_under, field_is_under_any, fields_under_none, format_field
-from anndata.experimental import read_elem_lazy
-from fast_array_utils import types as fau
+from anndata_utils import read_anndata
 
-from annchain_anndata._fields import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS
+from annchain_anndata._fields import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS, ref
 
 H5 = (".h5ad", ".h5")
 
@@ -54,14 +54,6 @@ def _elements(g: Any) -> dict[Field, Any]:
     for slot in SLOTS[2:]:
         out |= {(slot, k): g[slot][k] for k in (g[slot].keys() if slot in g else [])}
     return out
-
-
-def _names(g: Any, df: str) -> pd.Index:
-    key = str(g[df].attrs["_index"])
-    with zarrs():
-        names = pd.Index(ad.io.read_elem(g[df][key])).astype(str)  # type: ignore[arg-type]  # an index array
-    names.name = None if key == "_index" else key  # as anndata's reader names it
-    return names
 
 
 def _length(elem: Any) -> int:
@@ -100,12 +92,6 @@ class _Stores:
                 if f in self.where:
                     raise ValueError(f"{format_field(f)} is in both {self.where[f].path} and {s}")
                 self.where[f] = Stored(s, e.attrs.get("encoding-type"))
-
-    @functools.cached_property
-    def names(self) -> dict[str, pd.Index]:
-        """The base's obs and var names, which the loaded AnnData takes."""
-        with _open(self.base) as g:
-            return {df: _names(g, df) for df in ("obs", "var")}
 
     def selected(self, fields: Iterable[Field] | None) -> dict[Field, Stored]:
         """The fields under ``fields`` (``None``: every field), with their store and encoding."""
@@ -183,7 +169,6 @@ def load(
     compares each store's shape with the base's, from metadata; the names are not compared.
     """
     stores = source.listed
-    values: dict[Field, Any] = {}
     by_path: dict[Path, list[Field]] = {}
     for f, (path, encoding) in stores.selected(fields).items():  # refused before anything is read
         mode = _mode(f, lazy, backed)
@@ -193,34 +178,26 @@ def load(
                 f"{format_field(f)} is encoded as {encoding} in {where}; only arrays in zarr stores can be read {mode}"
             )
         by_path.setdefault(path, []).append(f)
-    with zarrs():
-        for path, fs in by_path.items():
-            with _open(path) as g:
-                for f in fs:
-                    elem = g["X"] if f == ("layers", None) else g[f[0]][f[1]]
-                    mode = _mode(f, lazy, backed)
-                    value: Any
-                    if mode == "lazy":
-                        value = read_elem_lazy(elem)
-                    elif mode == "backed":
-                        value = elem
-                        if not isinstance(elem, fau.ZarrArray):
-                            value = ad.io.sparse_dataset(elem)
-                            # anndata opens its arrays at the first read: read nothing along the major axis, under zarrs
-                            if isinstance(value, fau.CSRDataset):
-                                value[:0]
-                            else:
-                                value[:, :0]
-                    else:
-                        value = ad.io.read_elem(elem)
-                    values[f] = value
-    obs, var = (  # columns at once: one by one fragments a wide frame
-        pd.DataFrame({f[1]: v for f, v in values.items() if f[0] == df}, index=stores.names[df])
-        for df in ("obs", "var")
-    )
-    adata = ad.AnnData(obs=obs, var=var)
-    for f, value in values.items():
-        if f[0] not in ("obs", "var"):
+    parts = {}
+    with zarrs():  # read_anndata opens its arrays, backed ones included, under the settings around it
+        for path, fs in {stores.base: [], **by_path}.items():  # the base, whose obs and var names the AnnData takes
+            parts[path] = read_anndata(
+                path,
+                fields=[ref(f) for f in fs],
+                backed_fields=[ref(f) for f in fs if _mode(f, lazy, backed) == "backed"],
+                lazy_fields=[ref(f) for f in fs if _mode(f, lazy, backed) == "lazy"],
+                ignore_obs_names=path != stores.base,  # a store's are its base's
+            )
+    adata = parts.pop(stores.base)
+    for df in ("obs", "var"):  # columns at once: one by one fragments a wide frame
+        if columns := {c: s.array for part in parts.values() for c, s in getattr(part, df).items()}:
+            setattr(adata, df, getattr(adata, df).assign(**columns))
+    for part in parts.values():
+        for f, value in HANDLER.fields(part).items():
+            if f[0] in ("obs", "var"):
+                continue
+            if isinstance(value, pd.DataFrame):  # in obsm or varm, indexed by the store's numbered names
+                value.index = getattr(adata, f"{f[0][:3]}_names")
             HANDLER.put(adata, f, value)
     return adata
 
