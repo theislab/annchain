@@ -196,8 +196,8 @@ def load(
         for f, value in HANDLER.fields(part).items():
             if f[0] in ("obs", "var"):
                 continue
-            if isinstance(value, pd.DataFrame):  # in obsm or varm, indexed by the store's numbered names
-                value.index = getattr(adata, f"{f[0][:3]}_names")
+            if f[0] == "obsm" and isinstance(value, pd.DataFrame):  # indexed by the numbers that stand for obs names
+                value.index = adata.obs_names
             HANDLER.put(adata, f, value)
     return adata
 
