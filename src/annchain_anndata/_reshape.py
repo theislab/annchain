@@ -112,6 +112,23 @@ def select_fields(adata: ad.AnnData, *, keep: list[Field] | None = None, drop: l
     return HANDLER.select(adata, [f for f in HANDLER.fields(adata) if not field_is_under_any(f, drop)])
 
 
+@step(
+    "anndata:collect",
+    reads={"parts": ["keep"]},
+    outputs={"collected": SameFieldsAs("parts", drop="drop")},
+    validate_params=_check_select_fields,
+)
+def collect(parts: dict[str, ad.AnnData], *, keep: list[Field] | None = None, drop: list[Field] = []):  # noqa: B006
+    """Several AnnData as one output of several, each with the fields ``keep`` names but ``drop`` does not.
+
+    End a plan with it to return several AnnData, by member name, as ``anndata:select_fields`` returns one.
+    """
+    return {
+        k: HANDLER.select(a, [f for f in HANDLER.fields(a) if not field_is_under_any(f, drop)])
+        for k, a in parts.items()
+    }
+
+
 def budget_bytes(budget: Any) -> int:
     """``budget``, a size with units such as ``"256 MiB"``, in bytes; raises unless it is a positive size."""
     try:

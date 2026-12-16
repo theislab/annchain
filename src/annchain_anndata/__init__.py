@@ -12,7 +12,7 @@ from annchain_anndata._io import load, write
 from annchain_anndata._labels import add_mask, add_split_labels
 from annchain_anndata._normalize import add_normalized
 from annchain_anndata._ops import add_materialized
-from annchain_anndata._reshape import concat, select, select_fields, sort
+from annchain_anndata._reshape import collect, concat, select, select_fields, sort
 
 __all__ = [
     "HANDLER",
@@ -23,6 +23,7 @@ __all__ = [
     "add_split_labels",
     "add_whitening",
     "add_zscore",
+    "collect",
     "concat",
     "load",
     "select",

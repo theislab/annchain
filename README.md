@@ -95,6 +95,10 @@ choose what the plan returns.
 - `keep` (default none, every field): the fields to keep.
 - `drop` (default `[]`): fields of `keep` to leave out, such as `[[layers, null]]` for all but X.
 
+`anndata:collect`: input `parts`, a dict of AnnData; new output `collected`, several AnnData by member name, each
+sharing the arrays of its part. End a plan with it to return several AnnData; a later step takes them by name
+(`inputs: {parts: collected}`). `keep` and `drop` as for `anndata:select_fields`, for every part.
+
 `anndata:select`: input `adata`; new output `selected`, in memory.
 
 - `axis` (default `obs`): `obs` selects rows, `var` columns.
