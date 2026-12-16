@@ -142,6 +142,21 @@ def test_a_written_store_is_read_after_its_base(base, store):
         Plan({"cells": InputPaths([base, store, store])}, [load()]).check()
 
 
+def test_a_store_gives_its_dataframes_columns_and_uns_to_the_base(base, adata, tmp_path):
+    store = ad.AnnData(obs=pd.DataFrame(index=adata.obs_names), var=pd.DataFrame(index=adata.var_names))
+    store.obsm["meta"] = pd.DataFrame({"x": np.arange(adata.n_obs)}, index=adata.obs_names)
+    store.var["flag"] = np.arange(adata.n_vars) % 2 == 0
+    store.uns["table"] = pd.DataFrame({"y": [1, 2, 3]}, index=["a", "b", "c"])
+    store.write_zarr(path := tmp_path / "store.zarr")
+    fields = [["obsm", "meta"], ["var", "flag"], ["uns", "table"], ["obs", "drug"]]
+    loaded = Plan({"cells": InputPaths([base, path])}, [load(fields=fields)]).run()["adata"]
+    pd.testing.assert_index_equal(loaded.obs_names, adata.obs_names)
+    pd.testing.assert_frame_equal(loaded.obsm["meta"], store.obsm["meta"])
+    pd.testing.assert_series_equal(loaded.var["flag"], store.var["flag"])
+    pd.testing.assert_frame_equal(loaded.uns["table"], store.uns["table"])  # not aligned to an axis: as written
+    pd.testing.assert_series_equal(loaded.obs["drug"], ad.read_zarr(base).obs["drug"])  # as anndata reads it
+
+
 def test_a_load_lists_a_store_once_to_check_and_once_to_run(base, store, monkeypatch):
     opened, open_group = [], zarr.open_group
     monkeypatch.setattr(zarr, "open_group", lambda path, **kw: opened.append(path) or open_group(path, **kw))

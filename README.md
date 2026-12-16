@@ -46,9 +46,10 @@ holds the obs and var names, so it can also be read as a base.
 
 - `anndata:load` reads a base and the stores written for it, `[base, *stores]`, as one AnnData. Its `source` is an
   `AnnDataPaths`, which plain paths become: its handler lists each field's store and encoding from metadata, without
-  reading obs or var names, and refuses a store of another shape than its base or a field in two stores.
+  reading obs or var names, and refuses a store of another shape than its base or a field in two stores. Each store is
+  read with anndata-utils' `read_anndata`, the obs and var names from the base.
 
-- Each field is read into memory, or `lazy` (a dask array from `anndata.experimental.read_elem_lazy`), or `backed`
+- Each field is read into memory, or `lazy` (a dask array), or `backed`
   (left on disk: a zarr array or a sparse dataset). `obs` and `var` columns are pandas Series.
 
 - Only arrays in zarr files can be lazy or backed: not `obs`, `var` or `uns` fields, and nothing of an `.h5ad` file.
