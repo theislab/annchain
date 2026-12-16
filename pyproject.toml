@@ -17,7 +17,7 @@ classifiers = [
 ]
 dynamic = [ "version" ]
 dependencies = [
-  "annchain @ git+https://github.com/theislab/annchain@fe168438fae475d76c689558405b02329092cf95", # theislab/annchain reads-all; annchain>=0.3 once released
+  "annchain>=0.3",
   "anndata>=0.14",
   "anndata-utils>=0.3",
   "dask[array]>=2026.11",
@@ -53,7 +53,6 @@ typecheck = [
 
 [tool.hatch]
 version.source = "vcs"
-metadata.allow-direct-references = true
 build.targets.sdist.exclude = [ "/docs", "/tests" ]
 envs.default.installer = "uv"
 envs.default.dependency-groups = [ "dev" ]
