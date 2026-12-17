@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 import anndata as ad
+import numpy as np
 from annchain import step
 from annchain.fields import Field
+from annchain.fields.utils import format_field
 from fast_array_utils import types as fau
 
-from annchain_anndata._fields import ARRAY_SLOTS, HANDLER, check_out_fits_use, field_in, ref
+from annchain_anndata._fields import ARRAY_SLOTS, HANDLER, array_ref, check_out_fits_use, field_in
+
+if TYPE_CHECKING:
+    from anndata.typing import AlignedArray
 
 
 def _check_materialized(use: Field, out: Field) -> None:
@@ -26,13 +31,15 @@ def _check_materialized(use: Field, out: Field) -> None:
 )
 def add_materialized(adata: ad.AnnData, *, use: Field, out: Field):
     """``use`` read into memory as ``out``: the same layout and dtype."""
-    value: Any = adata[ref(use)]  # an array: use is an array field (_check_materialized)
+    value: AlignedArray = adata[array_ref(use)]
     if isinstance(value, fau.DaskArray):
         value = value.compute()
     elif isinstance(value, fau.CSDataset):
         value = value.to_memory()
-    elif isinstance(value, fau.ZarrArray):
+    elif isinstance(value, fau.ZarrArray | fau.H5Dataset):
         value = value[...]
-    else:  # in memory already, a read-only view of ``use``
+    elif isinstance(value, np.ndarray | fau.CSBase | fau.CupyArray | fau.CupyCSMatrix):  # a read-only view of ``use``
         value = value.copy()
+    else:
+        raise TypeError(f"use {format_field(use)} is a {type(value).__name__}, which cannot be read into memory")
     HANDLER.put(adata, out, value)

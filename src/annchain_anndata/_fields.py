@@ -57,6 +57,13 @@ def ref(f: Field) -> AdRef | LayerAcc | MultiAcc | GraphAcc | ItemAcc:
     return r
 
 
+def array_ref(f: Field) -> LayerAcc | MultiAcc | GraphAcc:
+    """The :mod:`anndata.acc` accessor of one array field: X, a layer, or an obsm, varm, obsp or varp entry."""
+    if not isinstance(r := ref(f), LayerAcc | MultiAcc | GraphAcc):
+        raise ValueError(f"{format_field(f)} is not an array field")
+    return r
+
+
 def check_block_rows(block_rows: Any) -> None:
     """Raise unless ``block_rows`` is a positive integer."""
     if isinstance(block_rows, bool) or not isinstance(block_rows, int | np.integer) or block_rows <= 0:

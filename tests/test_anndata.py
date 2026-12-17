@@ -5,6 +5,7 @@ from typing import Any
 
 import anndata as ad
 import dask.array as da
+import h5py
 import numpy as np
 import pandas as pd
 import pytest
@@ -250,6 +251,13 @@ def test_a_materialized_field_is_a_writeable_copy_in_memory(adata, tmp_path, den
     m = loaded.layers["m"]
     (m.data if sp.issparse(m) else m)[...] *= 2
     np.testing.assert_array_equal(sp.csr_matrix(m).toarray(), sp.csr_matrix(adata.X).toarray() * 2)
+
+
+def test_a_dense_backed_h5ad_layer_is_materialized(adata, tmp_path):
+    with h5py.File(tmp_path / "x.h5", "w") as f:
+        adata.layers["h"] = f.create_dataset("h", data=adata.X.toarray())
+        add_materialized(adata, use=("layers", "h"), out=["layers", "m"])
+    np.testing.assert_array_equal(adata.layers["m"], adata.X.toarray())
 
 
 def test_select_fields_keeps_what_keep_names_but_drop_does_not(adata):
