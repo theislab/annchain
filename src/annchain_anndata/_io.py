@@ -13,17 +13,18 @@ import functools
 from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 import anndata as ad
 import pandas as pd
 import zarr
 from annchain import InputPaths, OutputPath, register_type, step
-from annchain.fields import Field, SameFieldsAs
+from annchain.fields import SameFieldsAs
 from annchain.fields.utils import field_is_under, field_is_under_any, fields_under_none, format_field
+from anndata.acc import AdRef, MapAcc, RefAcc
 from anndata_utils import read_anndata
 
-from annchain_anndata._fields import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS, ref
+from annchain_anndata._fields import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS, accessor, path
 
 H5 = (".h5ad", ".h5")
 
@@ -47,8 +48,8 @@ def _open(path: Path) -> Generator[Any]:
         yield g
 
 
-def _elements(g: Any) -> dict[Field, Any]:
-    out: dict[Field, Any] = {("layers", None): g["X"]} if "X" in g else {}
+def _elements(g: Any) -> dict[tuple, Any]:
+    out: dict[tuple, Any] = {("layers", None): g["X"]} if "X" in g else {}
     for df in ("obs", "var"):
         out |= {(df, c): g[df][c] for c in (g[df].attrs.get("column-order", []) if df in g else [])}
     for slot in SLOTS[2:]:
@@ -93,7 +94,7 @@ class _Stores:
                     raise ValueError(f"{format_field(f)} is in both {self.where[f].path} and {s}")
                 self.where[f] = Stored(s, e.attrs.get("encoding-type"))
 
-    def selected(self, fields: Iterable[Field] | None) -> dict[Field, Stored]:
+    def selected(self, fields: Iterable[tuple] | None) -> dict[tuple, Stored]:
         """The fields under ``fields`` (``None``: every field), with their store and encoding."""
         if fields is None:
             if self.has_raw:
@@ -103,7 +104,7 @@ class _Stores:
         return {f: w for f, w in self.where.items() if field_is_under_any(f, fields)}
 
 
-def _mode(f: Field, lazy: Iterable[Field], backed: Iterable[Field]) -> str | None:
+def _mode(f: tuple, lazy: Iterable[tuple], backed: Iterable[tuple]) -> str | None:
     return "lazy" if field_is_under_any(f, lazy) else "backed" if field_is_under_any(f, backed) else None
 
 
@@ -123,12 +124,14 @@ class AnnDataPathsFieldHandler:
     read of a base with ``.raw``.
     """
 
+    field_types = HANDLER.field_types
     parse = HANDLER.parse
+    path = HANDLER.path
 
-    def fields(self, paths: AnnDataPaths) -> dict[Field, Stored]:
+    def fields(self, paths: AnnDataPaths) -> dict[tuple, Stored]:
         return paths.listed.where
 
-    def select(self, paths: AnnDataPaths, fields: Iterable[Field] | None) -> AnnDataPaths:
+    def select(self, paths: AnnDataPaths, fields: Iterable[tuple] | None) -> AnnDataPaths:
         paths.listed.selected(fields)
         return paths
 
@@ -136,15 +139,21 @@ class AnnDataPathsFieldHandler:
 register_type(AnnDataPaths, name="anndata:paths", handler=AnnDataPathsFieldHandler())
 
 
-def _check_load(fields: list[Field] | None, lazy: list[Field], backed: list[Field]) -> None:
-    for name, given in (("lazy", lazy), ("backed", backed)):
-        if fields is not None and len(extra := [format_field(f) for f in fields_under_none(given, fields)]) > 0:
+def _check_load(
+    fields: list[AdRef | RefAcc | MapAcc] | None,
+    lazy: list[AdRef | RefAcc | MapAcc],
+    backed: list[AdRef | RefAcc | MapAcc],
+) -> None:
+    loaded = None if fields is None else list(map(path, fields))
+    lazy_paths, backed_paths = list(map(path, lazy)), list(map(path, backed))
+    for name, given in (("lazy", lazy_paths), ("backed", backed_paths)):
+        if loaded is not None and len(extra := [format_field(f) for f in fields_under_none(given, loaded)]) > 0:
             raise ValueError(f"{name} names {extra}, which are not among the fields loaded")
         if len(frames := [format_field(f) for f in given if f[0] not in ARRAY_SLOTS]) > 0:
             raise ValueError(
                 f"{name} names {frames}; only arrays (X, layers, obsm, varm, obsp, varp) can be read {name}"
             )
-    overlap = [f for f in lazy if any(field_is_under(f, b) or field_is_under(b, f) for b in backed)]
+    overlap = [f for f in lazy_paths if any(field_is_under(f, b) or field_is_under(b, f) for b in backed_paths)]
     if len(overlap) > 0:
         raise ValueError(f"{[format_field(f) for f in overlap]} are both lazy and backed")
 
@@ -158,9 +167,9 @@ def _check_load(fields: list[Field] | None, lazy: list[Field], backed: list[Fiel
 def load(
     source: AnnDataPaths,
     *,
-    fields: list[Field] | None = None,
-    lazy: list[Field] = [],  # noqa: B006
-    backed: list[Field] = [],  # noqa: B006
+    fields: list[AdRef | RefAcc | MapAcc] | None = None,
+    lazy: list[AdRef | RefAcc | MapAcc] = [],  # noqa: B006
+    backed: list[AdRef | RefAcc | MapAcc] = [],  # noqa: B006
 ):
     """``fields`` (``None``: every field) of a base and its stores (``source``: ``[base, *stores]``) as one AnnData.
 
@@ -169,24 +178,28 @@ def load(
     compares each store's shape with the base's, from metadata; the names are not compared.
     """
     stores = source.listed
-    by_path: dict[Path, list[Field]] = {}
-    for f, (path, encoding) in stores.selected(fields).items():  # refused before anything is read
-        mode = _mode(f, lazy, backed)
-        if mode is not None and (path.suffix in H5 or encoding not in ARRAY_ENCODINGS):
-            where = "an h5ad file" if path.suffix in H5 else "a zarr store"
+    lazy_paths, backed_paths = list(map(path, lazy)), list(map(path, backed))
+    mode_of = lambda f: _mode(f, lazy_paths, backed_paths)
+    by_path: dict[Path, list[tuple]] = {}
+    selected = stores.selected(None if fields is None else map(path, fields))
+    for f, (where, encoding) in selected.items():  # refused before anything is read
+        mode = mode_of(f)
+        if mode is not None and (where.suffix in H5 or encoding not in ARRAY_ENCODINGS):
+            store = "an h5ad file" if where.suffix in H5 else "a zarr store"
             raise ValueError(
-                f"{format_field(f)} is encoded as {encoding} in {where}; only arrays in zarr stores can be read {mode}"
+                f"{format_field(f)} is encoded as {encoding} in {store}; only arrays in zarr stores can be read {mode}"
             )
-        by_path.setdefault(path, []).append(f)
+        by_path.setdefault(where, []).append(f)
     parts = {}
     with zarrs():  # read_anndata opens its arrays, backed ones included, under the settings around it
-        for path, fs in {stores.base: [], **by_path}.items():  # the base, whose obs and var names the AnnData takes
-            parts[path] = read_anndata(
-                path,
-                fields=[ref(f) for f in fs],
-                backed_fields=[ref(f) for f in fs if _mode(f, lazy, backed) == "backed"],
-                lazy_fields=[ref(f) for f in fs if _mode(f, lazy, backed) == "lazy"],
-                ignore_obs_names=path != stores.base,  # a store's are its base's
+        for where, fs in {stores.base: [], **by_path}.items():  # the base, whose obs and var names the AnnData takes
+            refs = cast("dict[tuple, AdRef | RefAcc]", {f: accessor(f) for f in fs})  # stored: [slot, key], no slot
+            parts[where] = read_anndata(
+                where,
+                fields=list(refs.values()),
+                backed_fields=[r for f, r in refs.items() if mode_of(f) == "backed"],
+                lazy_fields=[r for f, r in refs.items() if mode_of(f) == "lazy"],
+                ignore_obs_names=where != stores.base,  # a store's are its base's
             )
     base = parts.pop(stores.base)
     obs, var = (  # columns at once: one by one fragments a wide frame
@@ -210,7 +223,7 @@ def _check_write(target: Path) -> None:
 
 
 @step("anndata:write", reads={"adata": ["fields"]}, validate_params=_check_write)
-def write(adata: ad.AnnData, *, target: OutputPath, fields: list[Field] | None = None):
+def write(adata: ad.AnnData, *, target: OutputPath, fields: list[AdRef | RefAcc | MapAcc] | None = None):
     """``fields`` (``None``: every field) of ``adata``, with its obs and var names, as a zarr store: a later load takes it after its base."""
     target.path.mkdir()  # fails if the path exists: a target is never replaced
     with zarrs(), ad.settings.override(auto_shard_zarr_v3=True):

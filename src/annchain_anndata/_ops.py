@@ -7,18 +7,18 @@ from typing import TYPE_CHECKING
 import anndata as ad
 import numpy as np
 from annchain import step
-from annchain.fields import Field
 from annchain.fields.utils import format_field
+from anndata.acc import GraphAcc, LayerAcc, MultiAcc
 from fast_array_utils import types as fau
 
-from annchain_anndata._fields import ARRAY_SLOTS, HANDLER, array_ref, check_out_fits_use, field_in
+from annchain_anndata._fields import ARRAY_SLOTS, HANDLER, check_out_fits_use, field_in, path
 
 if TYPE_CHECKING:
     from anndata.typing import AlignedArray
 
 
-def _check_materialized(use: Field, out: Field) -> None:
-    field_in("use", use)
+def _check_materialized(use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc) -> None:
+    field_in("use", use, ARRAY_SLOTS)
     field_in("out", out, ARRAY_SLOTS)
     check_out_fits_use(use, out)
 
@@ -29,9 +29,9 @@ def _check_materialized(use: Field, out: Field) -> None:
     writes={"adata": ["out"]},
     validate_params=_check_materialized,
 )
-def add_materialized(adata: ad.AnnData, *, use: Field, out: Field):
+def add_materialized(adata: ad.AnnData, *, use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc):
     """``use`` read into memory as ``out``: the same layout and dtype."""
-    value: AlignedArray = adata[array_ref(use)]
+    value: AlignedArray = adata[use]
     if isinstance(value, fau.DaskArray):
         value = value.compute()
     elif isinstance(value, fau.CSDataset):
@@ -41,5 +41,5 @@ def add_materialized(adata: ad.AnnData, *, use: Field, out: Field):
     elif isinstance(value, np.ndarray | fau.CSBase | fau.CupyArray | fau.CupyCSMatrix):  # a read-only view of ``use``
         value = value.copy()
     else:
-        raise TypeError(f"use {format_field(use)} is a {type(value).__name__}, which cannot be read into memory")
+        raise TypeError(f"use {format_field(path(use))} is a {type(value).__name__}, which cannot be read into memory")
     HANDLER.put(adata, out, value)

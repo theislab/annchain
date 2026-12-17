@@ -27,9 +27,10 @@ A later plan reads `[cells.zarr, pca.zarr]` as one AnnData.
 - A field is a JSON list `[slot, key]`: `slot` one of `obs`, `var`, `obsm`, `varm`, `obsp`, `varp`, `layers`, `uns`,
   and `key` a non-empty string, or `null` with `layers` only, meaning X. `[slot]` is every field of that slot; every
   field is `null` (`None`), for a parameter that allows it, such as `anndata:load`'s `fields`. A field is a list (a tuple in Python too); a string such as `"obsm.pca"` is refused.
-- In Python, a field may also be an `anndata.acc` reference to one field: `A.X`, `A.layers["k"]`, `A.obsm["k"]`,
-  `A.obs["c"]` or `A.uns["k"]`, as in `add_mask(adata, use=A.X, out=A.obs["expressed"])`. A plan holds it as its JSON
-  list.
+- A step gets each field as its `anndata.acc` accessor: `A.X`, `A.layers["k"]`, `A.obsm["k"]`, `A.obs["c"]`,
+  `A.uns["k"]`, or `A.obsm` for `[obsm]`, and annotates the parameter with those classes (`use: LayerAcc | MultiAcc |
+  GraphAcc`, `mask_obs: AdRef | None`). In Python a field may be given either way, as in
+  `add_mask(adata, use=A.X, out=A.obs["expressed"])`; a plan holds it as its JSON list.
 - An input of several AnnData, such as `anndata:concat`'s `parts`, is annotated `dict[str, ad.AnnData]`. A plan
   binds it to `{member: object}`, as in `inputs: {parts: {plate1: p1, plate2: p2}}`; in Python, call the step with a
   dict. A field the step reads, such as `[obsm, pca]`, is read of every member.

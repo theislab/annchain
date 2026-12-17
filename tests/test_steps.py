@@ -63,7 +63,6 @@ BOUND = {
         ValueError,
         "not an AnnData",
     ),
-    "a whole slot": ("anndata:load", {"fields": [A.obs]}, TypeError, r"one field, such as A.X"),
     "a nested uns key": ("anndata:load", {"fields": [A.uns["a"]["b"]]}, ValueError, "not an AnnData"),
     "out of materialized not one field": (
         "anndata:add_materialized",
@@ -75,7 +74,7 @@ BOUND = {
         "anndata:add_materialized",
         {"use": ["obs", "a"], "out": ["obs", "m"]},
         ValueError,
-        "out is one field of obsm or varm or obsp or varp or layers",
+        "use is one field of obsm or varm or obsp or varp or layers",
     ),
     "a materialized layer of obsm": (
         "anndata:add_materialized",
@@ -293,6 +292,8 @@ def test_a_parameter_is_checked_when_bound(step, params, error, message):
         (A.obsm["k"], ["obsm", "k"]),
         (A.obs["c"], ["obs", "c"]),
         (A.uns["k"], ["uns", "k"]),
+        (A.obsm, ["obsm"]),
+        (A.obs, ["obs"]),
     ],
 )
 def test_an_anndata_acc_reference_is_bound_as_its_field(ref, field):
