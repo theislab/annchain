@@ -9,8 +9,8 @@ through the `annchain.types` and `annchain.steps` entry points. A field of an An
 pip install "annchain-anndata[scanpy]"
 ```
 
-It was released as `annchain-extra` 0.1.0 before it was renamed. The `scanpy` extra adds scanpy and scikit-learn, for
-`add_normalized`, `add_pca` and `add_zscore`.
+It was released as `annchain-extra` 0.1.0 before it was renamed. The `scanpy` extra adds scanpy (1.13 or later) and
+scikit-learn, for `add_hvg`, `add_normalized`, `add_pca` and `add_zscore`.
 
 ```yaml
 inputs: {cells: cells.zarr}
@@ -88,10 +88,17 @@ Only arrays in zarr stores can be lazy or backed.
 - `target`: the zarr store to write; it must not exist, and it is not an `.h5ad` file.
 - `fields` (default none, every field): the fields to write, with the obs and var names.
 
+`anndata:load_table`: input `source`, one `.csv` or `.tsv` file; new output
+`table`, an AnnData of entities with no var, such as the `other_adata` of `anndata:add_fields`.
+
+- `index`: the column naming each row, its obs name, read as text (`NA` is a name; only an empty cell is missing);
+  each names one row.
+- `columns` (default none, all but `index`): numeric columns, together `obsm[key]`, of the dtype they share.
+- `key` (default `values`): the obsm key.
+
 ### Reshape
 
-`anndata:select_fields`: input `adata`; new output `selected`, sharing the arrays of `adata`. End a plan with it to
-choose what the plan returns.
+`anndata:select_fields`: input `adata`; new output `selected`, sharing the arrays of `adata`.
 
 - `keep` (default none, every field): the fields to keep.
 - `drop` (default `[]`): fields of `keep` to leave out, such as `[[layers, null]]` for all but X.
@@ -132,6 +139,58 @@ choose what the plan returns.
 - `use`: a lazy or backed field.
 - `out`: the new array field.
 
+`anndata:add_fields`: inputs `adata` and `other_adata`. Adds fields of `other_adata`, its rows matched by name.
+
+- `fields`: fields of `other_adata`, each an obs column, or an obsm or layers array.
+- `out`: a new field of `adata` for each of `fields`, in order, each named once.
+- Rows of `other_adata` are cells or features of `adata`, matched by obs or var names: an obs column goes to an obs or
+  var column, an array to obsm or varm. Every name of `adata` needs a row. When `other_adata` has exactly `adata`'s
+  rows, in order, fields are shared as they are; otherwise a backed array is refused.
+
+`anndata:add_one_hot`: input `adata`. A float32 one-hot vector per value of an obs or var column of strings, as
+`{value: vector}` in uns: the table a model looks up a group’s row in.
+
+- `use`: the column.
+- `out`: the uns field.
+- `categories` (default none): the vocabulary, in its order. Every value present must be in it, and every category
+  gets a vector, so stores coded with one list share one table. Without it, the values present, sorted.
+
+A perturbation screen prepared for sckitflow: drugs held out whole with the controls in every split, normalized,
+highly variable genes and a PCA fitted on the training cells, and a one-hot table per condition for the model.
+
+```yaml
+inputs: {cells: screen.zarr}
+steps:
+  - {step: "anndata:load", inputs: {source: cells}, fields: [[layers, counts], [obs]]}
+  - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, drug], values: [DMSO], out: [obs, is_control]}
+  - step: "anndata:add_split_labels"
+    inputs: {adata: adata}
+    out: [obs, split]
+    group_by: [[obs, drug]]
+    shared: [obs, is_control]
+  - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, split], values: [train, all], out: [obs, fit]}
+  - {step: "anndata:add_normalized", inputs: {adata: adata}, use: [layers, counts], out: [layers, lognorm]}
+  - step: "anndata:add_hvg"
+    inputs: {adata: adata}
+    use: [layers, lognorm]
+    out: [var, hvg]
+    n_top: 2000
+    mask_obs: [obs, fit]
+  - step: "anndata:add_pca"
+    inputs: {adata: adata}
+    use: [layers, lognorm]
+    out: [obsm, pca]
+    mask_var: [var, hvg]
+    mask_obs: [obs, fit]
+  - {step: "anndata:add_one_hot", inputs: {adata: adata}, use: [obs, drug], out: [uns, drug_one_hot]}
+  - step: "anndata:add_one_hot"
+    inputs: {adata: adata}
+    use: [obs, cell_line]
+    out: [uns, cell_line_one_hot]
+    categories: [A549, K562, MCF7]
+  - {step: "anndata:write", inputs: {adata: adata}, target: prepared.zarr}
+```
+
 ### Labels and masks
 
 `anndata:add_split_labels`: input `adata`. Writes `train`, `val`, `test` or `all` per row into
@@ -157,6 +216,16 @@ an obs column (whose categories also include `none`).
 - `block_rows` (default 65536): rows of a backed `use` read at a time.
 
 ### Analysis
+
+`anndata:add_hvg`: input `adata`. scanpy’s `highly_variable_genes`, fitted on the `mask_obs` rows.
+
+- `use`: X or a layer, in memory or lazy (a backed one is refused).
+- `out`: the boolean var column of the highly variable genes.
+- `n_top`: how many.
+- `flavor` (default `seurat`): `seurat` or `cell_ranger` on log-normalized data, `seurat_v3` on counts (needs
+  scikit-misc).
+- `mask_obs` (default none): a boolean obs column; fit on these rows only.
+- `batch` (default none): an obs column; genes are ranked within each batch and merged, as scanpy does.
 
 `anndata:add_normalized`: input `adata`.
 

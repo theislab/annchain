@@ -1,4 +1,4 @@
-"""Where AnnData enters and leaves a plan: ``anndata:load`` and ``anndata:write``.
+"""Where AnnData enters and leaves a plan: ``anndata:load``, ``anndata:load_table`` and ``anndata:write``.
 
 A load reads a base (zarr or ``.h5ad``) and the stores written for it as one AnnData, each with anndata-utils'
 ``read_anndata``. Each field is read into memory,
@@ -215,6 +215,65 @@ def load(
                 value.index = adata.obs_names.rename(value.index.name)  # with its own index name, as anndata reads it
             HANDLER.put(adata, f, value)
     return adata
+
+
+SEPARATORS = {".csv": ",", ".tsv": "\t"}
+
+
+def _check_load_table(columns: list[str] | None) -> None:
+    if isinstance(columns, str):
+        raise TypeError(f"columns is a list of column names, e.g. [{columns!r}]")
+
+
+@step("anndata:load_table", outputs={"table": (ad.AnnData, [["obsm", "{key}"]])}, validate_params=_check_load_table)
+def load_table(source: InputPaths, *, index: str, columns: list[str] | None = None, key: str = "values"):
+    """A table of entities as an AnnData: one obs per row, named by its ``index`` column, ``columns`` as ``obsm[key]``.
+
+    ``source`` is one ``.csv`` or ``.tsv`` file, read with pandas' ``read_csv`` (comma or tab separated, by the
+    suffix). The names are read as text, and only an empty cell is missing, so an entity may be called ``NA``. Each
+    row has a name, and each name is one row's. The AnnData has no var.
+
+    Parameters
+    ----------
+    index
+        The column naming each row: its obs name.
+    columns
+        The columns of values, together ``obsm[key]``; numbers, not booleans. Without it, all but ``index``.
+    key
+        The ``obsm`` key of the values.
+
+    Notes
+    -----
+    Reads the whole file into memory. ``columns`` become one dense numpy array in memory, of the dtype they share
+    (integer and float columns together give float64).
+
+    Examples
+    --------
+    - {step: "anndata:load_table", inputs: {source: drugs}, index: drug, key: embedding}
+    - {step: "anndata:load_table", inputs: {source: drugs}, index: drug, columns: [e0, e1, e2], key: embedding}
+    """
+    path = source.path
+    if path.suffix not in SEPARATORS:
+        raise ValueError(f"{path} is not one of {', '.join(SEPARATORS)}")
+    frame = pd.read_csv(path, sep=SEPARATORS[path.suffix], dtype={index: str}, keep_default_na=False, na_values=[""])
+    if len(frame) == 0:
+        raise ValueError(f"{path} has no rows")
+    if index not in frame:
+        raise KeyError(f"{path} has no column {index!r} to name its rows; it has {list(frame.columns)[:10]}")
+    names = frame.pop(index)
+    if names.isna().any():
+        raise ValueError(f"{path}: {int(names.isna().sum())} rows have no {index!r}")
+    if names.duplicated().any():
+        raise ValueError(
+            f"{path}: {index!r} names each row once; {names[names.duplicated()].tolist()[:5]} are repeated"
+        )
+    if columns is not None and len(missing := [c for c in columns if c not in frame]) > 0:
+        raise KeyError(f"{path} has no columns {missing[:10]}")
+    values = frame if columns is None else frame[columns]
+    numeric = pd.api.types.is_numeric_dtype
+    if len(other := [c for c, d in values.dtypes.items() if not numeric(d) or pd.api.types.is_bool_dtype(d)]) > 0:
+        raise TypeError(f"{path}: columns {other[:10]} are not numbers; name the numeric ones in columns")
+    return ad.AnnData(obs=pd.DataFrame(index=names.to_numpy()), obsm={key: values.to_numpy()})
 
 
 def _check_write(target: Path) -> None:

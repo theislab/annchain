@@ -14,7 +14,7 @@ from fast_array_utils import types as fau
 
 from annchain_anndata._fields import (
     HANDLER,
-    check_block_rows,
+    check_positive_int,
     field_in,
     is_backed,
     kind,
@@ -101,7 +101,7 @@ def add_split_labels(
 def _check_mask(
     use: AdRef | LayerAcc | MultiAcc | GraphAcc, out: AdRef, values: Collection | None, block_rows: int
 ) -> None:
-    check_block_rows(block_rows)
+    check_positive_int("block_rows", block_rows)
     if isinstance(values, str):
         raise TypeError(f"values is a list of values, e.g. [{values!r}]")
     if values is None:

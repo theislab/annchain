@@ -14,7 +14,7 @@ import numpy as np
 import scipy.sparse as sp
 from annchain import step
 from annchain.fields.utils import format_field
-from anndata.acc import AdRef, GraphAcc, LayerAcc, MultiAcc
+from anndata.acc import A, AdRef, GraphAcc, LayerAcc, MultiAcc
 from fast_array_utils import stats
 from fast_array_utils import types as fau
 
@@ -22,8 +22,10 @@ from annchain_anndata._fields import (
     ARRAY_SLOTS,
     HANDLER,
     check_out_fits_use,
+    check_positive_int,
     field_in,
     in_memory,
+    is_backed,
     kind,
     mask,
     path,
@@ -66,8 +68,7 @@ def _check_pca(
     field_in("mask_var", mask_var, ("var",))
     field_in("out", out, ("obsm",))
     field_in("use", use, ("layers",))  # its loadings go to varm
-    if n_comps <= 0:
-        raise ValueError(f"n_comps is positive, got {n_comps}")
+    check_positive_int("n_comps", n_comps)
 
 
 def _rows(adata, mask_obs: AdRef | None) -> np.ndarray:
@@ -76,6 +77,76 @@ def _rows(adata, mask_obs: AdRef | None) -> np.ndarray:
         what = "the data has" if mask_obs is None else f"mask_obs {list(path(mask_obs))} selects"
         raise ValueError(f"{what} {n} rows; a fit needs at least 2")
     return rows
+
+
+def _check_hvg(use: LayerAcc, out: AdRef, n_top: int, flavor: str, mask_obs: AdRef | None, batch: AdRef | None) -> None:
+    field_in("use", use, ("layers",))
+    field_in("out", out, ("var",))
+    field_in("mask_obs", mask_obs, ("obs",))
+    field_in("batch", batch, ("obs",))
+    check_positive_int("n_top", n_top)
+
+
+@step(
+    "anndata:add_hvg",
+    reads={"adata": ["use", "mask_obs", "batch"]},
+    writes={"adata": ["out"]},
+    validate_params=_check_hvg,
+)
+def add_hvg(
+    adata: ad.AnnData,
+    *,
+    use: LayerAcc,
+    out: AdRef,
+    n_top: int,
+    flavor: str = "seurat",
+    mask_obs: AdRef | None = None,
+    batch: AdRef | None = None,
+):
+    """The ``n_top`` highly variable genes of ``use``, fitted on the ``mask_obs`` rows, as the ``var`` column ``out``.
+
+    scanpy's ``highly_variable_genes`` with ``n_top_genes=n_top`` and ``flavor``. In memory (numpy or scipy sparse)
+    or lazy (dask), ``use`` gives the same genes: checked for ``seurat`` and ``cell_ranger``, with and without
+    ``batch``, on CSR data.
+
+    Parameters
+    ----------
+    use
+        X or a layer.
+    out
+        The boolean ``var`` column of the highly variable genes.
+    n_top
+        How many genes.
+    flavor
+        scanpy's flavor: ``seurat`` and ``cell_ranger`` take log-normalized data, ``seurat_v3`` counts (and
+        scikit-misc).
+    mask_obs
+        A boolean ``obs`` column: fit on these rows only. Without it, every row.
+    batch
+        An ``obs`` column: genes are ranked within each batch and merged, as scanpy does.
+
+    Notes
+    -----
+    ``use`` is in memory or lazy; a backed one is refused. With ``mask_obs``, ``use`` is taken at those rows first: a
+    copy for an array in memory, a lazy selection for a dask array. scanpy computes the statistics, in its own dtype;
+    ``out`` is a bool column.
+
+    Examples
+    --------
+    - {step: "anndata:add_hvg", inputs: {adata: adata}, use: [layers, lognorm], out: [var, hvg], n_top: 2000, mask_obs: [obs, fit]}
+    - {step: "anndata:add_hvg", inputs: {adata: adata}, use: [layers, counts], out: [var, hvg], n_top: 2000, flavor: seurat_v3, batch: [obs, batch]}
+    """
+    import scanpy as sc
+
+    x: Any = adata[use]
+    if is_backed(x):
+        raise TypeError(f"{format_field(path(use))} is backed; load it lazy, or into memory")
+    rows = np.flatnonzero(_rows(adata, mask_obs))
+    fit = ad.AnnData(x if rows.size == x.shape[0] else x[rows])
+    if batch is not None:
+        fit.obs["batch"] = np.asarray(adata[batch])[rows]
+    sc.pp.highly_variable_genes(fit, n_top_genes=n_top, flavor=flavor, batch=None if batch is None else A.obs["batch"])
+    HANDLER.put(adata, out, fit.var["highly_variable"].to_numpy(dtype=bool))
 
 
 @step(

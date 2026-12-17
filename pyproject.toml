@@ -30,7 +30,10 @@ dependencies = [
   "zarr>=3.1.4",
   "zarrs",
 ]
-optional-dependencies.scanpy = [ "scanpy>=1.11", "scikit-learn>=1.9.1" ]  # add_normalized, add_pca, add_zscore
+optional-dependencies.scanpy = [
+  "scanpy>=1.13",
+  "scikit-learn>=1.9.1",
+]  # add_hvg (batch=), add_normalized, add_pca, add_zscore
 # https://docs.pypi.org/project_metadata/#project-urls
 urls.Homepage = "https://github.com/theislab/annchain-anndata"
 urls.Source = "https://github.com/theislab/annchain-anndata"
