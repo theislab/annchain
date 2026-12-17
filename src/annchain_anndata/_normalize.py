@@ -7,7 +7,7 @@ import numpy as np
 from annchain import step
 from annchain.fields import Field
 
-from annchain_anndata._fields import HANDLER, check_out_fits_use, field_in, ref, require_in_memory
+from annchain_anndata._fields import HANDLER, array_ref, check_out_fits_use, field_in, in_memory
 
 
 def _check_normalized(use: Field, out: Field) -> None:
@@ -33,8 +33,7 @@ def add_normalized(
     """Each row scaled to ``target_sum`` total counts, then ``log1p``, as float32; sparse stays sparse, in its format."""
     import scanpy as sc
 
-    x: Any = adata[ref(use)]
-    require_in_memory(x, "use", use)
+    x = in_memory(adata[array_ref(use)], "use", use)
     tmp = ad.AnnData(x.astype(np.float32))  # scanpy works in place, on this copy
     sc.pp.normalize_total(tmp, target_sum=target_sum)
     if log1p:
