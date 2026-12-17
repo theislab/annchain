@@ -1,9 +1,23 @@
+import anndata as ad
 import dask.array as da
 import numpy as np
+import pandas as pd
 import pytest
-from annchain import InputPaths, Plan
+import scanpy as sc
+import scipy.sparse as sp
+from annchain import InputPaths, Plan, get_step
+from anndata.acc import A
 
-from annchain_anndata import add_mask, add_normalized, add_pca, add_split_labels, add_whitening, add_zscore, load
+from annchain_anndata import (
+    add_hvg,
+    add_mask,
+    add_normalized,
+    add_pca,
+    add_split_labels,
+    add_whitening,
+    add_zscore,
+    load,
+)
 
 
 def fitted(adata):
@@ -104,3 +118,91 @@ def test_pca_of_lazy_or_backed_x_matches_in_memory(adata, tmp_path, fmt, mode):
 def test_whitened_columns_have_identity_covariance(adata, method):
     add_whitening(adata, use=("layers", None), out=["layers", "w"], method=method)
     np.testing.assert_allclose(np.cov(adata.layers["w"], rowvar=False), np.eye(adata.n_vars), atol=1e-4)
+
+
+def lognormalized(n: int = 400, genes: int = 60):
+    """Log-normalized counts of ``n`` cells in two batches, a mask of the cells to fit on, and genes whose variance
+    differs between the masked cells and the rest."""
+    rng = np.random.default_rng(0)
+    scale = np.where(np.arange(genes) % 2, 1.0, 10.0)
+    x = rng.poisson(rng.gamma(0.5, scale, (n, genes))).astype(np.float32)
+    fit = rng.random(n) < 0.5
+    x[~fit, : genes // 2] *= 30  # the held-out cells change which genes vary most
+    obs = pd.DataFrame({"fit": fit, "batch": rng.choice(["p", "q"], n)}, index=[f"c{i}" for i in range(n)])
+    return ad.AnnData(sp.csr_matrix(np.log1p(x)), obs=obs)
+
+
+@pytest.mark.parametrize("flavor", ["seurat", "cell_ranger"])
+@pytest.mark.parametrize("batch", [None, ["obs", "batch"]], ids=["one batch", "two batches"])
+@pytest.mark.parametrize("mode", ["memory", "lazy"])
+def test_hvg_are_scanpys_on_the_fitted_rows(tmp_path, mode, batch, flavor):
+    adata = lognormalized()
+    adata.write_zarr(path := tmp_path / "x.zarr")
+    loaded = load(InputPaths(path), **({} if mode == "memory" else {"lazy": [["layers", None]]}))
+    loaded.obs["batch"] = loaded.obs["batch"].astype(str)  # as anndata:write keeps it: scanpy would make it categorical
+    mask = ["obs", "fit"]
+    add_hvg(loaded, use=["layers", None], out=["var", "hvg"], n_top=10, flavor=flavor, mask_obs=mask, batch=batch)
+    assert loaded.obs["batch"].dtype == "str"
+    fit = adata[adata.obs["fit"].to_numpy()].copy()
+    sc.pp.highly_variable_genes(fit, n_top_genes=10, flavor=flavor, batch=None if batch is None else A.obs["batch"])
+    assert loaded.var["hvg"].dtype == bool
+    np.testing.assert_array_equal(loaded.var["hvg"], fit.var["highly_variable"])
+    everyone = adata.copy()
+    sc.pp.highly_variable_genes(everyone, n_top_genes=10, flavor=flavor)
+    assert not np.array_equal(loaded.var["hvg"], everyone.var["highly_variable"])  # the held-out rows are not fitted
+
+
+def test_hvg_without_a_mask_fit_every_row():
+    adata, everyone = lognormalized(), lognormalized()
+    add_hvg(adata, use=["layers", None], out=["var", "hvg"], n_top=10)
+    sc.pp.highly_variable_genes(everyone, n_top_genes=10)
+    np.testing.assert_array_equal(adata.var["hvg"], everyone.var["highly_variable"])
+
+
+def test_hvg_with_batches_and_no_mask_leave_obs_alone():
+    adata, everyone = lognormalized(), lognormalized()
+    add_hvg(adata, use=["layers", None], out=["var", "hvg"], n_top=10, batch=["obs", "batch"])
+    sc.pp.highly_variable_genes(everyone, n_top_genes=10, batch=A.obs["batch"])
+    np.testing.assert_array_equal(adata.var["hvg"], everyone.var["highly_variable"])
+    assert adata.obs["batch"].dtype == "str"
+
+
+def test_hvg_with_batches_read_a_lazy_input_once(tmp_path, reads):
+    adata = lognormalized()
+    adata.write_zarr(path := tmp_path / "x.zarr")
+    loaded = load(InputPaths(path), lazy=[["layers", None]])
+    reads.clear()
+    add_hvg(loaded, use=["layers", None], out=["var", "hvg"], n_top=10, batch=["obs", "batch"])
+    assert sum(n for p, n in reads if p == "X/data") == adata.X.nnz
+
+
+def test_hvg_refuse_fitted_rows_without_a_batch():
+    adata = lognormalized()
+    adata.obs["batch"] = adata.obs["batch"].where(~adata.obs["fit"] | (np.arange(adata.n_obs) > 0))
+    adata.obs.loc[adata.obs_names[0], "fit"] = True
+    with pytest.raises(ValueError, match="no value in some fitted rows"):
+        add_hvg(
+            adata, use=["layers", None], out=["var", "hvg"], n_top=10, mask_obs=["obs", "fit"], batch=["obs", "batch"]
+        )
+
+
+def test_hvg_refuse_a_backed_input(tmp_path):
+    lognormalized().write_zarr(path := tmp_path / "x.zarr")
+    loaded = load(InputPaths(path), backed=[["layers", None]])
+    with pytest.raises(TypeError, match="load it lazy"):
+        add_hvg(loaded, use=["layers", None], out=["var", "hvg"], n_top=5)
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        ({"use": ["layers", None], "out": ["var", "h"], "n_top": 0}, "positive integer"),
+        ({"use": ["layers", None], "out": ["obs", "h"], "n_top": 5}, "out is one"),
+        ({"use": ["obsm", "p"], "out": ["var", "h"], "n_top": 5}, "use is one"),
+        ({"use": ["layers", None], "out": ["var", "h"], "n_top": 5, "flavor": "seuratt"}, "flavor is one of"),
+    ],
+    ids=["no genes", "out in obs", "use in obsm", "an unknown flavor"],
+)
+def test_hvg_parameters_are_checked_when_bound(params, message):
+    with pytest.raises(ValueError, match=message):
+        get_step("anndata:add_hvg").bind(params)

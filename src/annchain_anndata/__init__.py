@@ -7,7 +7,7 @@ field handler of ``anndata:anndata``, for steps that parse or list fields of an 
 """
 
 from annchain_anndata._fields import HANDLER
-from annchain_anndata._fitted import add_pca, add_whitening, add_zscore
+from annchain_anndata._fitted import add_hvg, add_pca, add_whitening, add_zscore
 from annchain_anndata._io import load, write
 from annchain_anndata._labels import add_mask, add_split_labels
 from annchain_anndata._normalize import add_normalized
@@ -16,6 +16,7 @@ from annchain_anndata._reshape import concat, select, select_fields, sort
 
 __all__ = [
     "HANDLER",
+    "add_hvg",
     "add_mask",
     "add_materialized",
     "add_normalized",

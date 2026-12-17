@@ -104,7 +104,7 @@ BOUND = {
         "anndata:add_pca",
         {"use": ["layers", None], "out": ["obsm", "p"], "n_comps": 0},
         ValueError,
-        "n_comps is positive",
+        "n_comps is a positive integer",
     ),
     "no rows a block": (
         "anndata:add_mask",

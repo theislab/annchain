@@ -11,10 +11,11 @@ from typing import Any
 import anndata as ad
 import dask.array as da
 import numpy as np
+import pandas as pd
 import scipy.sparse as sp
 from annchain import step
 from annchain.fields.utils import format_field
-from anndata.acc import AdRef, GraphAcc, LayerAcc, MultiAcc
+from anndata.acc import A, AdRef, GraphAcc, LayerAcc, MultiAcc
 from fast_array_utils import stats
 from fast_array_utils import types as fau
 
@@ -22,13 +23,17 @@ from annchain_anndata._fields import (
     ARRAY_SLOTS,
     HANDLER,
     check_out_fits_use,
+    check_positive_int,
     field_in,
     in_memory,
+    is_backed,
     kind,
     mask,
     path,
 )
 
+HVG_FLAVORS = ("seurat", "cell_ranger", "seurat_v3", "seurat_v3_paper")
+"""scanpy's flavors of ``highly_variable_genes``."""
 PCA_INPUTS = (np.ndarray, fau.CSBase, fau.DaskArray, fau.CSDataset, fau.ZarrArray, fau.H5Dataset)
 """What ``add_pca`` takes: in memory, lazy, or backed (a slice of a backed array is read into memory)."""
 
@@ -66,8 +71,7 @@ def _check_pca(
     field_in("mask_var", mask_var, ("var",))
     field_in("out", out, ("obsm",))
     field_in("use", use, ("layers",))  # its loadings go to varm
-    if n_comps <= 0:
-        raise ValueError(f"n_comps is positive, got {n_comps}")
+    check_positive_int("n_comps", n_comps)
 
 
 def _rows(adata, mask_obs: AdRef | None) -> np.ndarray:
@@ -76,6 +80,85 @@ def _rows(adata, mask_obs: AdRef | None) -> np.ndarray:
         what = "the data has" if mask_obs is None else f"mask_obs {list(path(mask_obs))} selects"
         raise ValueError(f"{what} {n} rows; a fit needs at least 2")
     return rows
+
+
+def _check_hvg(use: LayerAcc, out: AdRef, n_top: int, flavor: str, mask_obs: AdRef | None, batch: AdRef | None) -> None:
+    field_in("use", use, ("layers",))
+    field_in("out", out, ("var",))
+    field_in("mask_obs", mask_obs, ("obs",))
+    field_in("batch", batch, ("obs",))
+    check_positive_int("n_top", n_top)
+    if flavor not in HVG_FLAVORS:
+        raise ValueError(f"flavor is one of {', '.join(HVG_FLAVORS)}, not {flavor!r}")
+
+
+@step(
+    "anndata:add_hvg",
+    reads={"adata": ["use", "mask_obs", "batch"]},
+    writes={"adata": ["out"]},
+    validate_params=_check_hvg,
+)
+def add_hvg(
+    adata: ad.AnnData,
+    *,
+    use: LayerAcc,
+    out: AdRef,
+    n_top: int,
+    flavor: str = "seurat",
+    mask_obs: AdRef | None = None,
+    batch: AdRef | None = None,
+):
+    """The ``n_top`` highly variable genes of ``use``, fitted on the ``mask_obs`` rows, as the ``var`` column ``out``.
+
+    scanpy's ``highly_variable_genes`` with ``n_top_genes=n_top`` and ``flavor``, in memory or lazy.
+
+    Parameters
+    ----------
+    use
+        X or a layer.
+    out
+        The boolean ``var`` column of the highly variable genes.
+    n_top
+        How many genes.
+    flavor
+        scanpy's flavor: ``seurat`` and ``cell_ranger`` take log-normalized data, ``seurat_v3`` counts (and
+        scikit-misc).
+    mask_obs
+        A boolean ``obs`` column: fit on these rows only. Without it, every row.
+    batch
+        An ``obs`` column with a value in every fitted row: genes are ranked within each batch and merged, as scanpy
+        does.
+
+    Notes
+    -----
+    A backed ``use`` is refused. scanpy gets only the fitted rows of ``use`` and the batch, so ``adata`` is not
+    changed. With ``batch``, a lazy ``use``'s fitted rows are read into memory once: scanpy would read them three
+    times per batch. Ties at the cutoff can give more than ``n_top`` genes.
+
+    Examples
+    --------
+    - {step: "anndata:add_hvg", inputs: {adata: adata}, use: [layers, lognorm], out: [var, hvg], n_top: 2000, mask_obs: [obs, fit]}
+    - {step: "anndata:add_hvg", inputs: {adata: adata}, use: [layers, counts], out: [var, hvg], n_top: 2000, flavor: seurat_v3, batch: [obs, batch]}
+    """
+    import scanpy as sc
+
+    x: Any = adata[use]
+    if is_backed(x):
+        raise TypeError(f"{format_field(path(use))} is backed; load it lazy, or into memory")
+    rows = _rows(adata, mask_obs)
+    fit = ad.AnnData(x if rows.all() else x[np.flatnonzero(rows)])
+    if batch is not None:
+        fit.obs["batch"] = pd.Categorical(np.asarray(adata[batch])[rows])
+        if fit.obs["batch"].isna().any():
+            raise ValueError(f"batch {format_field(path(batch))} has no value in some fitted rows")
+        if isinstance(
+            fit.X, fau.DaskArray
+        ):  # ponytail: holds the fitted rows in memory; scanpy reads lazy X 3x a batch
+            fit.X = fit.X.compute()
+    hvg = sc.pp.highly_variable_genes(
+        fit, batch=None if batch is None else A.obs["batch"], n_top_genes=n_top, flavor=flavor, out=True
+    )
+    HANDLER.put(adata, out, hvg["highly_variable"].to_numpy(dtype=bool))
 
 
 @step(

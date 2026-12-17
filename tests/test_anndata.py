@@ -283,7 +283,7 @@ def test_select_fields_keeps_what_keep_names_but_drop_does_not(adata):
     assert set(HANDLER.fields(select_fields(adata))) == set(HANDLER.fields(adata))
 
 
-def test_a_plan_ending_in_select_fields_returns_the_fields_it_keeps(base):
+def test_select_fields_keeps_only_the_fields_kept(base):
     pick = {"step": "anndata:select_fields", "inputs": {"adata": "adata"}, "drop": [("layers", None)]}
     out = Plan({"cells": InputPaths(base)}, [load(), pick], returns={"selected": None}).run()["selected"]
     assert set(HANDLER.fields(out)) == {("obs", "drug"), ("var", "shared")}

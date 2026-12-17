@@ -84,10 +84,10 @@ def in_memory(x: object, name: str, field: AdRef | RefAcc) -> np.ndarray | fau.C
     return x
 
 
-def check_block_rows(block_rows: Any) -> None:
-    """Raise unless ``block_rows`` is a positive integer."""
-    if isinstance(block_rows, bool) or not isinstance(block_rows, int | np.integer) or block_rows <= 0:
-        raise ValueError(f"block_rows is a positive integer, got {block_rows!r}")
+def check_positive_int(name: str, value: Any) -> None:
+    """Raise unless ``value``, parameter ``name``, is a positive integer."""
+    if isinstance(value, bool) or not isinstance(value, int | np.integer) or value <= 0:
+        raise ValueError(f"{name} is a positive integer, got {value!r}")
 
 
 def field_in(name: str, field: AdRef | RefAcc | MapAcc | None, slots: tuple[str, ...] = SLOTS) -> None:
