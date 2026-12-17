@@ -81,15 +81,10 @@ def _neighbors(
         HANDLER.put(adata, ("obsp", f"{key}_{name}"), graph)
 
 
-READS = {"adata": ["use", "library", "mask_obs"]}
-WRITES = {"adata": [["obsp", "{key}_connectivities"], ["obsp", "{key}_distances"]]}
-"""What each step reads and writes."""
-
-
 @step(
     "squidpy:add_spatial_neighbors_knn",
-    reads=READS,
-    writes=WRITES,
+    reads={"adata": ["use", "library", "mask_obs"]},
+    writes={"adata": [["obsp", "{key}_connectivities"], ["obsp", "{key}_distances"]]},
     validate_params=_check_spatial_neighbors,
 )
 def add_spatial_neighbors_knn(
@@ -139,8 +134,8 @@ def add_spatial_neighbors_knn(
 
 @step(
     "squidpy:add_spatial_neighbors_radius",
-    reads=READS,
-    writes=WRITES,
+    reads={"adata": ["use", "library", "mask_obs"]},
+    writes={"adata": [["obsp", "{key}_connectivities"], ["obsp", "{key}_distances"]]},
     validate_params=_check_radius,
 )
 def add_spatial_neighbors_radius(
@@ -185,8 +180,8 @@ def add_spatial_neighbors_radius(
 
 @step(
     "squidpy:add_spatial_neighbors_delaunay",
-    reads=READS,
-    writes=WRITES,
+    reads={"adata": ["use", "library", "mask_obs"]},
+    writes={"adata": [["obsp", "{key}_connectivities"], ["obsp", "{key}_distances"]]},
     validate_params=_check_delaunay,
 )
 def add_spatial_neighbors_delaunay(
