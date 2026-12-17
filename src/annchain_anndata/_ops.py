@@ -30,7 +30,28 @@ def _check_materialized(use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | Mul
     validate_params=_check_materialized,
 )
 def add_materialized(adata: ad.AnnData, *, use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc):
-    """``use`` read into memory as ``out``: the same layout and dtype."""
+    """``use`` read into memory as ``out``: the same layout and dtype.
+
+    A dask array is computed, an AnnData sparse dataset read with ``to_memory``, a zarr array read whole; the values
+    are the stored ones, unchanged. A ``use`` already in memory is copied.
+
+    Parameters
+    ----------
+    use
+        The field to read, lazy or backed.
+    out
+        The array field to write.
+
+    Notes
+    -----
+    Takes ``use`` in memory, lazy or backed, and loads all of it into memory: a dense array stays dense, a sparse one
+    sparse in its format, in its dtype.
+
+    Examples
+    --------
+    - {step: "anndata:add_materialized", inputs: {adata: adata}, use: [layers, null], out: [layers, X_in_memory]}
+    - {step: "anndata:add_materialized", inputs: {adata: adata}, use: [obsm, pca], out: [obsm, pca_in_memory]}
+    """
     value: AlignedArray = adata[use]
     if isinstance(value, fau.DaskArray):
         value = value.compute()
