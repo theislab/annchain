@@ -1,4 +1,4 @@
-"""squidpy's steps, installed with ``annchain-anndata[squidpy]``: squidpy is imported when a step runs."""
+"""squidpy's spatial neighbour steps (``annchain-anndata[squidpy]``)."""
 
 from __future__ import annotations
 
@@ -21,9 +21,9 @@ from annchain_anndata._fields import HANDLER, field_in, kind, mask, path
 def _check_spatial_neighbors(use: MultiAcc, library: list[AdRef], mask_obs: AdRef | None) -> None:
     field_in("use", use, ("obsm",))
     field_in("mask_obs", mask_obs, ("obs",))
+    for f in library:
+        field_in("library", f, ("obs",))
     paths = [path(f) for f in library]
-    if len(outside := [format_field(p) for p in paths if len(p) != 2 or p[0] != "obs"]) > 0:
-        raise ValueError(f"library names obs columns, got {', '.join(outside)}")
     if len(set(paths)) < len(paths):
         raise ValueError(f"library repeats a column: {[list(p) for p in paths]}")
     if importlib.util.find_spec("squidpy") is None:
@@ -81,10 +81,15 @@ def _neighbors(
         HANDLER.put(adata, ("obsp", f"{key}_{name}"), graph)
 
 
+READS = {"adata": ["use", "library", "mask_obs"]}
+WRITES = {"adata": [["obsp", "{key}_connectivities"], ["obsp", "{key}_distances"]]}
+"""What each step reads and writes."""
+
+
 @step(
     "squidpy:add_spatial_neighbors_knn",
-    reads={"adata": ["use", "library", "mask_obs"]},
-    writes={"adata": [["obsp", "{key}_connectivities"], ["obsp", "{key}_distances"]]},
+    reads=READS,
+    writes=WRITES,
     validate_params=_check_spatial_neighbors,
 )
 def add_spatial_neighbors_knn(
@@ -98,7 +103,7 @@ def add_spatial_neighbors_knn(
 ) -> None:
     """The ``n_neighs`` nearest neighbours of each cell, within its library.
 
-    squidpy's ``gr.spatial_neighbors_knn``. Each library needs more than ``n_neighs`` cells; squidpy says so otherwise.
+    squidpy's ``gr.spatial_neighbors_knn``. Each library needs more than ``n_neighs`` cells.
 
     Parameters
     ----------
@@ -117,13 +122,11 @@ def add_spatial_neighbors_knn(
 
     Notes
     -----
-    The coordinates are dense: numpy, a zarr array, or dask of numpy blocks. The rows to connect are read into memory
-    whole, so the result is the same for each. Both graphs are built in memory and written as CSR matrices of every
-    row, connectivities as float32 and distances as float64, as squidpy makes them.
+    The coordinates are dense (numpy, zarr, or dask of numpy blocks) and read into memory; both graphs are built in
+    memory.
 
     Examples
     --------
-    - {step: "squidpy:add_spatial_neighbors_knn", inputs: {adata: adata}, use: [obsm, spatial], n_neighs: 10}
     - step: "squidpy:add_spatial_neighbors_knn"
       inputs: {adata: adata}
       use: [obsm, spatial]
@@ -136,8 +139,8 @@ def add_spatial_neighbors_knn(
 
 @step(
     "squidpy:add_spatial_neighbors_radius",
-    reads={"adata": ["use", "library", "mask_obs"]},
-    writes={"adata": [["obsp", "{key}_connectivities"], ["obsp", "{key}_distances"]]},
+    reads=READS,
+    writes=WRITES,
     validate_params=_check_radius,
 )
 def add_spatial_neighbors_radius(
@@ -170,27 +173,20 @@ def add_spatial_neighbors_radius(
 
     Notes
     -----
-    The coordinates are dense: numpy, a zarr array, or dask of numpy blocks. The rows to connect are read into memory
-    whole, so the result is the same for each. Both graphs are built in memory and written as CSR matrices of every
-    row, connectivities as float32 and distances as float64, as squidpy makes them.
+    The coordinates are dense (numpy, zarr, or dask of numpy blocks) and read into memory; both graphs are built in
+    memory.
 
     Examples
     --------
     - {step: "squidpy:add_spatial_neighbors_radius", inputs: {adata: adata}, use: [obsm, spatial], radius: 50}
-    - step: "squidpy:add_spatial_neighbors_radius"
-      inputs: {adata: adata}
-      use: [obsm, spatial]
-      radius: 50
-      library: [[obs, fov]]
-      key: within_50
     """
     _neighbors(adata, use, library, mask_obs, key, "spatial_neighbors_radius", radius=float(radius))
 
 
 @step(
     "squidpy:add_spatial_neighbors_delaunay",
-    reads={"adata": ["use", "library", "mask_obs"]},
-    writes={"adata": [["obsp", "{key}_connectivities"], ["obsp", "{key}_distances"]]},
+    reads=READS,
+    writes=WRITES,
     validate_params=_check_delaunay,
 )
 def add_spatial_neighbors_delaunay(
@@ -205,7 +201,7 @@ def add_spatial_neighbors_delaunay(
     """The Delaunay triangulation's neighbours of each cell, within its library.
 
     squidpy's ``gr.spatial_neighbors_delaunay``. Each library needs cells that span the coordinates' dimensions (in
-    2D, not all on a line); Qhull says so otherwise.
+    2D, not all on a line).
 
     Parameters
     ----------
@@ -224,19 +220,12 @@ def add_spatial_neighbors_delaunay(
 
     Notes
     -----
-    The coordinates are dense: numpy, a zarr array, or dask of numpy blocks. The rows to connect are read into memory
-    whole, so the result is the same for each. Both graphs are built in memory and written as CSR matrices of every
-    row, connectivities as float32 and distances as float64, as squidpy makes them.
+    The coordinates are dense (numpy, zarr, or dask of numpy blocks) and read into memory; both graphs are built in
+    memory.
 
     Examples
     --------
     - {step: "squidpy:add_spatial_neighbors_delaunay", inputs: {adata: adata}, use: [obsm, spatial]}
-    - step: "squidpy:add_spatial_neighbors_delaunay"
-      inputs: {adata: adata}
-      use: [obsm, spatial]
-      radius: 100
-      library: [[obs, fov]]
-      key: delaunay
     """
     _neighbors(
         adata,
