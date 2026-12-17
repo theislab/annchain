@@ -88,14 +88,6 @@ Only arrays in zarr stores can be lazy or backed.
 - `target`: the zarr store to write; it must not exist, and it is not an `.h5ad` file.
 - `fields` (default none, every field): the fields to write, with the obs and var names.
 
-`anndata:load_table`: input `source`, one `.csv` or `.tsv` file; new output
-`table`, an AnnData of entities with no var, such as the `other_adata` of `anndata:add_fields`.
-
-- `index`: the column naming each row, its obs name, read as text (`NA` is a name; only an empty cell is missing);
-  each names one row.
-- `columns` (default none, all but `index`): numeric columns, `index` not among them, together `obsm[key]`, of the dtype they share.
-- `key` (default `values`): the obsm key.
-
 ### Reshape
 
 `anndata:select_fields`: input `adata`; new output `selected`, sharing the arrays of `adata`.
@@ -138,14 +130,6 @@ Only arrays in zarr stores can be lazy or backed.
 
 - `use`: a lazy or backed field.
 - `out`: the new array field.
-
-`anndata:add_fields`: inputs `adata` and `other_adata`. Adds a field of `other_adata`, its rows matched by name.
-
-- `use`: an obs column, or an obsm or layers array, of `other_adata`.
-- `out`: the new field of `adata`: an obs or var column for a column, obsm or varm for an array.
-- Rows of `other_adata` are cells or features of `adata`, matched by obs or var names. Every name of `adata` needs a
-  row. When `other_adata` has exactly `adata`'s rows, in order, `use` is shared as it is; otherwise a backed array is
-  refused.
 
 `anndata:add_one_hot`: input `adata`. A float32 one-hot vector per value of an obs or var column of strings, as
 `{value: vector}` in uns: the table a model looks up a group’s row in.

@@ -1,4 +1,4 @@
-"""Steps that move fields: into memory, or from another AnnData."""
+"""Steps that read fields into memory, or encode a column."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from annchain.fields.utils import format_field
 from anndata.acc import AdRef, GraphAcc, ItemAcc, LayerAcc, MultiAcc
 from fast_array_utils import types as fau
 
-from annchain_anndata._fields import ARRAY_SLOTS, HANDLER, check_out_fits_use, field_in, is_backed, path
+from annchain_anndata._fields import ARRAY_SLOTS, HANDLER, check_out_fits_use, field_in, path
 
 if TYPE_CHECKING:
     from anndata.typing import AlignedArray
@@ -44,61 +44,6 @@ def add_materialized(adata: ad.AnnData, *, use: LayerAcc | MultiAcc | GraphAcc, 
     else:
         raise TypeError(f"use {format_field(path(use))} is a {type(value).__name__}, which cannot be read into memory")
     HANDLER.put(adata, out, value)
-
-
-def _check_fields(use: AdRef | LayerAcc | MultiAcc, out: AdRef | MultiAcc) -> None:
-    field_in("use", use, ("obs", "obsm", "layers"))
-    field_in("out", out, ("obs", "var", "obsm", "varm"))
-    if (path(use)[0] == "obs") != (path(out)[0] in ("obs", "var")):
-        raise ValueError(
-            f"an obs column goes to an obs or var column, an array to obsm or varm; got {list(path(use))} to "
-            f"{list(path(out))}"
-        )
-
-
-@step(
-    "anndata:add_fields",
-    reads={"adata": [], "other_adata": ["use"]},
-    writes={"adata": ["out"]},
-    validate_params=_check_fields,
-)
-def add_fields(adata: ad.AnnData, other_adata: ad.AnnData, *, use: AdRef | LayerAcc | MultiAcc, out: AdRef | MultiAcc):
-    """The field ``use`` of ``other_adata`` added to ``adata`` as ``out``, rows matched by name.
-
-    Each row of ``other_adata`` is a cell or a feature of ``adata``, named by its obs name: an ``obs`` column or an
-    ``obsm`` or ``layers`` array goes to an ``obs`` / ``obsm`` field by obs names, or to ``var`` / ``varm`` by var
-    names. Every name of ``adata`` needs a row; ``other_adata`` may have more.
-
-    Parameters
-    ----------
-    use
-        An ``obs`` column, or an ``obsm`` or ``layers`` array, of ``other_adata``.
-    out
-        An ``obs`` or ``var`` column for a column, an ``obsm`` or ``varm`` array for an array.
-
-    Notes
-    -----
-    When ``other_adata`` has exactly ``adata``'s rows in its order, ``use`` is shared as it is: nothing is read. Otherwise
-    an array in memory is copied at the rows ``adata`` needs, a lazy one stays lazy, and a backed one is refused.
-
-    Examples
-    --------
-    - {step: "anndata:add_fields", inputs: {adata: adata, other_adata: genes}, use: [obs, ensembl_id], out: [var, ensembl_id]}
-    - {step: "anndata:add_fields", inputs: {adata: adata, other_adata: reference}, use: [obsm, umap], out: [obsm, umap]}
-    """
-    names = other_adata.obs_names
-    if names.has_duplicates:
-        raise ValueError(f"other_adata has repeated names: {list(names[names.duplicated()][:5])}")
-    target = adata.obs_names if path(out)[0] in ("obs", "obsm") else adata.var_names
-    rows = names.get_indexer(target)
-    if (rows < 0).any():
-        raise KeyError(f"other_adata has no row for {list(target[rows < 0][:5])}")
-    x = other_adata[use]
-    if not np.array_equal(rows, np.arange(len(names))):
-        if is_backed(x):
-            raise TypeError(f"{format_field(path(use))} is backed and in other rows; load it lazy, or into memory")
-        x = x.iloc[rows] if isinstance(x, pd.DataFrame) else x[rows]
-    HANDLER.put(adata, out, x)
 
 
 def _check_keys(what: str, values: list) -> None:
