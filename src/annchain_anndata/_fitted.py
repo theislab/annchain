@@ -14,25 +14,29 @@ import numpy as np
 import scipy.sparse as sp
 from annchain import step
 from annchain.fields import Field
+from annchain.fields.utils import format_field
 from fast_array_utils import stats
 from fast_array_utils import types as fau
 
 from annchain_anndata._fields import (
     HANDLER,
+    array_ref,
     check_out_fits_use,
     field_in,
+    in_memory,
+    kind,
     mask,
-    ref,
-    require_in_memory,
 )
+
+PCA_INPUTS = (np.ndarray, fau.CSBase, fau.DaskArray, fau.CSDataset, fau.ZarrArray, fau.H5Dataset)
+"""What ``add_pca`` takes: in memory, lazy, or backed (a slice of a backed array is read into memory)."""
 
 # ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit
 
 
-def _dense(adata, use: Field) -> np.ndarray:
-    x = adata[ref(use)]
-    require_in_memory(x, "use", use)
-    return np.asarray(x.toarray() if hasattr(x, "toarray") else x, dtype=np.float64)
+def _dense(adata: ad.AnnData, use: Field) -> np.ndarray:
+    x = in_memory(adata[array_ref(use)], "use", use)
+    return np.asarray(x.toarray() if isinstance(x, fau.CSBase) else x, dtype=np.float64)
 
 
 def _check_fit(use: Field, out: Field, mask_obs: Field | None) -> None:
@@ -91,12 +95,16 @@ def add_pca(
     """
     import scanpy as sc
 
-    x: Any = adata[ref(use)]
+    if not isinstance(found := adata[array_ref(use)], PCA_INPUTS):
+        raise TypeError(
+            f"use {format_field(use)} is {kind(found)}; add_pca takes a numpy, scipy sparse, dask or backed array"
+        )
     rows = _rows(adata, mask_obs)
-    cols = np.ones(x.shape[1], bool) if mask_var is None else mask(adata, mask_var)
+    cols = np.ones(found.shape[1], bool) if mask_var is None else mask(adata, mask_var)
     if not cols.any():
         raise ValueError(f"mask_var {list(mask_var)} selects no columns to fit on")  # type: ignore[arg-type]
-    x = x[:, cols]
+    # numpy, sparse or dask: a backed slice is read. Any: anndata and zarr type a slice as maybe a scalar
+    x: Any = found[:, cols]
     if isinstance(x, fau.DaskArray):  # lazy: scanpy's dask PCA takes dense or CSR blocks of whole rows
         if isinstance(x._meta, fau.csc_matrix | fau.csc_array):  # blocks of columns, each spanning every row: load once
             x = sp.csr_matrix(x.compute())

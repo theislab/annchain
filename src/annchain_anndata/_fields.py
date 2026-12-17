@@ -41,12 +41,13 @@ def kind(x: Any) -> str:
     return f"backed, a {type(x).__name__}" if is_backed(x) else f"a {type(x).__name__}"
 
 
-def require_in_memory(x: Any, name: str, f: Field) -> None:
-    """Raise unless ``x``, the element of parameter ``name``, field ``f``, is a numpy array or a SciPy sparse matrix."""
+def in_memory(x: object, name: str, f: Field) -> np.ndarray | fau.CSBase:
+    """``x``, the element of parameter ``name``, field ``f``, if it is a numpy array or a SciPy sparse matrix; else raise."""
     if not isinstance(x, np.ndarray | fau.CSBase):
         raise TypeError(
             f"{name} {format_field(f)} is {kind(x)}; this step takes it in memory (read it with anndata:add_materialized)"
         )
+    return x
 
 
 def ref(f: Field) -> AdRef | LayerAcc | MultiAcc | GraphAcc | ItemAcc:
