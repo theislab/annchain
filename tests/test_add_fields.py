@@ -37,7 +37,8 @@ def test_cells_get_other_adatas_fields_by_name(tmp_path, adata, reads, mode, ord
     state = with_state(names)
     other = reloaded(tmp_path, state, ["obsm", "X_state"], mode)
     reads.clear()
-    add_fields(adata, other, fields=STATE, out=STATE)
+    for f in STATE:
+        add_fields(adata, other, use=f, out=f)
     got = adata.obsm["X_state"]
     if order == "same":
         assert reads == []  # shared as it is: nothing read
@@ -54,8 +55,8 @@ def test_cells_get_other_adatas_fields_by_name(tmp_path, adata, reads, mode, ord
 def test_a_backed_array_in_other_rows_is_refused(tmp_path, adata, extra):
     names = pd.Index([*adata.obs_names, *extra]) if extra else adata.obs_names[::-1]
     other = reloaded(tmp_path, with_state(names), ["obsm", "X_state"], "backed")
-    with pytest.raises(TypeError, match="other rows than the target, or another order; load it lazy"):
-        add_fields(adata, other, fields=STATE, out=STATE)
+    with pytest.raises(TypeError, match="is backed and in other rows; load it lazy"):
+        add_fields(adata, other, use=["obsm", "X_state"], out=["obsm", "X_state"])
 
 
 def test_a_dataframe_in_obsm_goes_by_name(adata):
@@ -65,7 +66,7 @@ def test_a_dataframe_in_obsm_goes_by_name(adata):
     cells = adata[:5].copy()
     cells.obs_names = list(names[:5])
     cells = cells[::-1].copy()
-    add_fields(cells, table, fields=[["obsm", "meta"]], out=[["obsm", "meta"]])
+    add_fields(cells, table, use=["obsm", "meta"], out=["obsm", "meta"])
     assert cells.obsm["meta"].index.tolist() == cells.obs_names.tolist()
     assert cells.obsm["meta"]["a"].tolist() == [4.0, 3.0, 2.0, 1.0, 0.0]
 
@@ -73,26 +74,21 @@ def test_a_dataframe_in_obsm_goes_by_name(adata):
 def test_features_get_a_gene_tables_column_by_var_name(adata):
     genes = list(adata.var_names[::-1]) + ["m99"]
     table = ad.AnnData(obs=pd.DataFrame({"ensembl": [f"ENSG{g}" for g in genes]}, index=genes))
-    add_fields(adata, table, fields=[["obs", "ensembl"]], out=[["var", "gene_id"]])
+    add_fields(adata, table, use=["obs", "ensembl"], out=["var", "gene_id"])
     assert adata.var["gene_id"].tolist() == [f"ENSG{g}" for g in adata.var_names]
     with pytest.raises(KeyError, match=r"no row for \['m5'\]"):
-        add_fields(adata, table[1:].copy(), fields=[["obs", "ensembl"]], out=[["var", "other"]])
+        add_fields(adata, table[1:].copy(), use=["obs", "ensembl"], out=["var", "other"])
 
 
 def test_other_adata_with_a_repeated_name_is_refused(adata):
     with pytest.warns(UserWarning, match="not unique"), pytest.raises(ValueError, match="repeated"):
-        add_fields(adata, with_state(pd.Index(["c0"] * adata.n_obs)), fields=STATE, out=STATE)
+        add_fields(adata, with_state(pd.Index(["c0"] * adata.n_obs)), use=STATE[0], out=STATE[0])
 
 
 BOUND = {
-    "out of another length": ({"fields": [["obsm", "a"]], "out": []}, "one field for each"),
-    "the same out twice": (
-        {"fields": [["obsm", "a"], ["obsm", "b"]], "out": [["obsm", "x"], ["obsm", "x"]]},
-        "each field once",
-    ),
-    "a column into obsm": ({"fields": [["obs", "a"]], "out": [["obsm", "a"]]}, "obs column goes to"),
-    "an array into a column": ({"fields": [["obsm", "a"]], "out": [["var", "a"]]}, "obs column goes to"),
-    "a table into uns": ({"fields": [["obsm", "a"]], "out": [["uns", "a"]]}, "out is one field of"),
+    "a column into obsm": ({"use": ["obs", "a"], "out": ["obsm", "a"]}, "obs column goes to"),
+    "an array into a column": ({"use": ["obsm", "a"], "out": ["var", "a"]}, "obs column goes to"),
+    "a table into uns": ({"use": ["obsm", "a"], "out": ["uns", "a"]}, "out is one field of"),
 }
 
 
@@ -103,6 +99,6 @@ def test_a_bad_parameter_is_refused_when_bound(params, message):
 
 
 def test_the_step_declares_what_it_reads_and_writes():
-    bound = get_step("anndata:add_fields").bind({"fields": [["obsm", "emb"]], "out": [["varm", "emb"]]})
+    bound = get_step("anndata:add_fields").bind({"use": ["obsm", "emb"], "out": ["varm", "emb"]})
     assert bound["reads"] == {"adata": [], "other_adata": [["obsm", "emb"]]}
     assert bound["writes"] == {"adata": [["varm", "emb"]]}

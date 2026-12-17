@@ -220,18 +220,19 @@ def load(
 SEPARATORS = {".csv": ",", ".tsv": "\t"}
 
 
-def _check_load_table(columns: list[str] | None) -> None:
+def _check_load_table(index: str, columns: list[str] | None) -> None:
     if isinstance(columns, str):
         raise TypeError(f"columns is a list of column names, e.g. [{columns!r}]")
+    if columns is not None and index in columns:
+        raise ValueError(f"index {index!r} names the rows, so it is not one of columns")
 
 
 @step("anndata:load_table", outputs={"table": (ad.AnnData, [["obsm", "{key}"]])}, validate_params=_check_load_table)
 def load_table(source: InputPaths, *, index: str, columns: list[str] | None = None, key: str = "values"):
     """A table of entities as an AnnData: one obs per row, named by its ``index`` column, ``columns`` as ``obsm[key]``.
 
-    ``source`` is one ``.csv`` or ``.tsv`` file, read with pandas' ``read_csv`` (comma or tab separated, by the
-    suffix). The names are read as text, and only an empty cell is missing, so an entity may be called ``NA``. Each
-    row has a name, and each name is one row's. The AnnData has no var.
+    ``source`` is one ``.csv`` or ``.tsv`` file. Names are read as text (an entity may be called ``NA``), each row
+    has one, and no two rows share one. The AnnData has no var.
 
     Parameters
     ----------
@@ -244,8 +245,7 @@ def load_table(source: InputPaths, *, index: str, columns: list[str] | None = No
 
     Notes
     -----
-    Reads the whole file into memory. ``columns`` become one dense numpy array in memory, of the dtype they share
-    (integer and float columns together give float64).
+    Reads the whole file into memory; ``columns`` become one dense numpy array.
 
     Examples
     --------
@@ -270,8 +270,11 @@ def load_table(source: InputPaths, *, index: str, columns: list[str] | None = No
     if columns is not None and len(missing := [c for c in columns if c not in frame]) > 0:
         raise KeyError(f"{path} has no columns {missing[:10]}")
     values = frame if columns is None else frame[columns]
-    numeric = pd.api.types.is_numeric_dtype
-    if len(other := [c for c, d in values.dtypes.items() if not numeric(d) or pd.api.types.is_bool_dtype(d)]) > 0:
+    types = pd.api.types
+    if (
+        len(other := [c for c, d in values.dtypes.items() if not types.is_numeric_dtype(d) or types.is_bool_dtype(d)])
+        > 0
+    ):
         raise TypeError(f"{path}: columns {other[:10]} are not numbers; name the numeric ones in columns")
     return ad.AnnData(obs=pd.DataFrame(index=names.to_numpy()), obsm={key: values.to_numpy()})
 

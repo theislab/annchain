@@ -120,7 +120,7 @@ def test_whitened_columns_have_identity_covariance(adata, method):
     np.testing.assert_allclose(np.cov(adata.layers["w"], rowvar=False), np.eye(adata.n_vars), atol=1e-4)
 
 
-def logged(n: int = 400, genes: int = 60):
+def lognormalized(n: int = 400, genes: int = 60):
     """Log-normalized counts of ``n`` cells in two batches, a mask of the cells to fit on, and genes whose variance
     differs between the masked cells and the rest."""
     rng = np.random.default_rng(0)
@@ -136,7 +136,7 @@ def logged(n: int = 400, genes: int = 60):
 @pytest.mark.parametrize("batch", [None, ["obs", "batch"]], ids=["one batch", "two batches"])
 @pytest.mark.parametrize("mode", ["memory", "lazy"])
 def test_hvg_are_scanpys_on_the_fitted_rows(tmp_path, mode, batch, flavor):
-    adata = logged()
+    adata = lognormalized()
     adata.write_zarr(path := tmp_path / "x.zarr")
     loaded = load(InputPaths(path), **({} if mode == "memory" else {"lazy": [["layers", None]]}))
     mask = ["obs", "fit"]
@@ -151,14 +151,14 @@ def test_hvg_are_scanpys_on_the_fitted_rows(tmp_path, mode, batch, flavor):
 
 
 def test_hvg_without_a_mask_fit_every_row():
-    adata, everyone = logged(), logged()
+    adata, everyone = lognormalized(), lognormalized()
     add_hvg(adata, use=["layers", None], out=["var", "hvg"], n_top=10)
     sc.pp.highly_variable_genes(everyone, n_top_genes=10)
     np.testing.assert_array_equal(adata.var["hvg"], everyone.var["highly_variable"])
 
 
 def test_hvg_refuse_a_backed_input(tmp_path):
-    logged().write_zarr(path := tmp_path / "x.zarr")
+    lognormalized().write_zarr(path := tmp_path / "x.zarr")
     loaded = load(InputPaths(path), backed=[["layers", None]])
     with pytest.raises(TypeError, match="load it lazy"):
         add_hvg(loaded, use=["layers", None], out=["var", "hvg"], n_top=5)
@@ -170,8 +170,9 @@ def test_hvg_refuse_a_backed_input(tmp_path):
         ({"use": ["layers", None], "out": ["var", "h"], "n_top": 0}, "positive integer"),
         ({"use": ["layers", None], "out": ["obs", "h"], "n_top": 5}, "out is one"),
         ({"use": ["obsm", "p"], "out": ["var", "h"], "n_top": 5}, "use is one"),
+        ({"use": ["layers", None], "out": ["var", "h"], "n_top": 5, "flavor": "seuratt"}, "flavor is one of"),
     ],
-    ids=["no genes", "out in obs", "use in obsm"],
+    ids=["no genes", "out in obs", "use in obsm", "an unknown flavor"],
 )
 def test_hvg_parameters_are_checked_when_bound(params, message):
     with pytest.raises(ValueError, match=message):

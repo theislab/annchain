@@ -93,7 +93,7 @@ Only arrays in zarr stores can be lazy or backed.
 
 - `index`: the column naming each row, its obs name, read as text (`NA` is a name; only an empty cell is missing);
   each names one row.
-- `columns` (default none, all but `index`): numeric columns, together `obsm[key]`, of the dtype they share.
+- `columns` (default none, all but `index`): numeric columns, `index` not among them, together `obsm[key]`, of the dtype they share.
 - `key` (default `values`): the obsm key.
 
 ### Reshape
@@ -139,13 +139,13 @@ Only arrays in zarr stores can be lazy or backed.
 - `use`: a lazy or backed field.
 - `out`: the new array field.
 
-`anndata:add_fields`: inputs `adata` and `other_adata`. Adds fields of `other_adata`, its rows matched by name.
+`anndata:add_fields`: inputs `adata` and `other_adata`. Adds a field of `other_adata`, its rows matched by name.
 
-- `fields`: fields of `other_adata`, each an obs column, or an obsm or layers array.
-- `out`: a new field of `adata` for each of `fields`, in order, each named once.
-- Rows of `other_adata` are cells or features of `adata`, matched by obs or var names: an obs column goes to an obs or
-  var column, an array to obsm or varm. Every name of `adata` needs a row. When `other_adata` has exactly `adata`'s
-  rows, in order, fields are shared as they are; otherwise a backed array is refused.
+- `use`: an obs column, or an obsm or layers array, of `other_adata`.
+- `out`: the new field of `adata`: an obs or var column for a column, obsm or varm for an array.
+- Rows of `other_adata` are cells or features of `adata`, matched by obs or var names. Every name of `adata` needs a
+  row. When `other_adata` has exactly `adata`'s rows, in order, `use` is shared as it is; otherwise a backed array is
+  refused.
 
 `anndata:add_one_hot`: input `adata`. A float32 one-hot vector per value of an obs or var column of strings, as
 `{value: vector}` in uns: the table a model looks up a group’s row in.

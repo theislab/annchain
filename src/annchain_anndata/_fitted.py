@@ -14,7 +14,7 @@ import numpy as np
 import scipy.sparse as sp
 from annchain import step
 from annchain.fields.utils import format_field
-from anndata.acc import A, AdRef, GraphAcc, LayerAcc, MultiAcc
+from anndata.acc import AdRef, GraphAcc, LayerAcc, MultiAcc
 from fast_array_utils import stats
 from fast_array_utils import types as fau
 
@@ -31,6 +31,8 @@ from annchain_anndata._fields import (
     path,
 )
 
+HVG_FLAVORS = ("seurat", "cell_ranger", "seurat_v3", "seurat_v3_paper")
+"""scanpy's flavors of ``highly_variable_genes``."""
 PCA_INPUTS = (np.ndarray, fau.CSBase, fau.DaskArray, fau.CSDataset, fau.ZarrArray, fau.H5Dataset)
 """What ``add_pca`` takes: in memory, lazy, or backed (a slice of a backed array is read into memory)."""
 
@@ -85,6 +87,8 @@ def _check_hvg(use: LayerAcc, out: AdRef, n_top: int, flavor: str, mask_obs: AdR
     field_in("mask_obs", mask_obs, ("obs",))
     field_in("batch", batch, ("obs",))
     check_positive_int("n_top", n_top)
+    if flavor not in HVG_FLAVORS:
+        raise ValueError(f"flavor is one of {', '.join(HVG_FLAVORS)}, not {flavor!r}")
 
 
 @step(
@@ -105,9 +109,7 @@ def add_hvg(
 ):
     """The ``n_top`` highly variable genes of ``use``, fitted on the ``mask_obs`` rows, as the ``var`` column ``out``.
 
-    scanpy's ``highly_variable_genes`` with ``n_top_genes=n_top`` and ``flavor``. In memory (numpy or scipy sparse)
-    or lazy (dask), ``use`` gives the same genes: checked for ``seurat`` and ``cell_ranger``, with and without
-    ``batch``, on CSR data.
+    scanpy's ``highly_variable_genes`` with ``n_top_genes=n_top`` and ``flavor``, in memory or lazy.
 
     Parameters
     ----------
@@ -127,9 +129,7 @@ def add_hvg(
 
     Notes
     -----
-    ``use`` is in memory or lazy; a backed one is refused. With ``mask_obs``, ``use`` is taken at those rows first: a
-    copy for an array in memory, a lazy selection for a dask array. scanpy computes the statistics, in its own dtype;
-    ``out`` is a bool column.
+    A backed ``use`` is refused. scanpy computes on a view of the ``mask_obs`` rows.
 
     Examples
     --------
@@ -138,15 +138,11 @@ def add_hvg(
     """
     import scanpy as sc
 
-    x: Any = adata[use]
-    if is_backed(x):
+    if is_backed(adata[use]):
         raise TypeError(f"{format_field(path(use))} is backed; load it lazy, or into memory")
-    rows = np.flatnonzero(_rows(adata, mask_obs))
-    fit = ad.AnnData(x if rows.size == x.shape[0] else x[rows])
-    if batch is not None:
-        fit.obs["batch"] = np.asarray(adata[batch])[rows]
-    sc.pp.highly_variable_genes(fit, n_top_genes=n_top, flavor=flavor, batch=None if batch is None else A.obs["batch"])
-    HANDLER.put(adata, out, fit.var["highly_variable"].to_numpy(dtype=bool))
+    fit = adata if mask_obs is None else adata[_rows(adata, mask_obs)]
+    hvg = sc.pp.highly_variable_genes(fit, use=use, batch=batch, n_top_genes=n_top, flavor=flavor, out=True)
+    HANDLER.put(adata, out, hvg["highly_variable"].to_numpy(dtype=bool))
 
 
 @step(
