@@ -171,11 +171,32 @@ def load(
     lazy: list[AdRef | RefAcc | MapAcc] = [],  # noqa: B006
     backed: list[AdRef | RefAcc | MapAcc] = [],  # noqa: B006
 ):
-    """``fields`` (``None``: every field) of a base and its stores (``source``: ``[base, *stores]``) as one AnnData.
+    """``fields`` of a base and its stores (``source``: ``[base, *stores]``) as one AnnData.
 
-    Each field is read into memory, or ``lazy`` as a dask array, or ``backed``: left on disk as a zarr array or a
-    sparse dataset. Lazy and backed fields are arrays of zarr stores (not of an ``.h5ad`` file). Checking a plan
-    compares each store's shape with the base's, from metadata; the names are not compared.
+    The obs and var names are the base's. Each field is read into
+    memory, or ``lazy`` as a dask array, or ``backed``: left on disk as a zarr array or a sparse dataset. Its values are
+    the same whichever way it is read. Checking a plan compares each store's shape with the base's, from metadata; the
+    names are not compared, so a store of the same cells in another order is not detected.
+
+    Parameters
+    ----------
+    fields
+        The fields to read; ``None`` reads every field.
+    lazy
+        Fields among ``fields`` read as dask arrays.
+    backed
+        Fields among ``fields`` left on disk, as a zarr array or an AnnData sparse dataset.
+
+    Notes
+    -----
+    The base is zarr or ``.h5ad``; its stores are zarr stores written by ``anndata:write``. Lazy and backed fields are arrays (X, layers,
+    obsm, varm, obsp, varp) of zarr stores, not of an ``.h5ad`` file: anything else is refused before anything is
+    read. Reading every field (``fields`` ``None``) of a base with ``.raw`` is refused. Arrays keep their stored dtype.
+
+    Examples
+    --------
+    - {step: "anndata:load", inputs: {source: cells}, fields: [[layers, null], [var, hvg]], lazy: [[layers, null]]}
+    - {step: "anndata:load", inputs: {source: cells}, backed: [[layers, null], [obsm, pca]]}
     """
     stores = source.listed
     lazy_paths, backed_paths = list(map(path, lazy)), list(map(path, backed))
@@ -224,7 +245,26 @@ def _check_write(target: Path) -> None:
 
 @step("anndata:write", reads={"adata": ["fields"]}, validate_params=_check_write)
 def write(adata: ad.AnnData, *, target: OutputPath, fields: list[AdRef | RefAcc | MapAcc] | None = None):
-    """``fields`` (``None``: every field) of ``adata``, with its obs and var names, as a zarr store: a later load takes it after its base."""
+    """``fields`` of ``adata``, with its obs and var names, as a zarr store: a later load takes it after its base.
+
+    anndata's ``write_zarr``, with zarrs' codec pipeline and anndata's ``auto_shard_zarr_v3`` setting on. Strings are
+    not converted to categoricals, since converting changes ``adata`` in place.
+
+    Parameters
+    ----------
+    target
+        The zarr store to write, not an ``.h5ad`` file. It must not exist: a target is never replaced.
+    fields
+        The fields to write; ``None`` writes every field.
+
+    Notes
+    -----
+    Takes fields in memory, lazy or backed, and writes each in its dtype.
+
+    Examples
+    --------
+    - {step: "anndata:write", inputs: {adata: adata}, target: pca.zarr, fields: [[obsm, pca], [varm, pca], [uns, pca]]}
+    """
     target.path.mkdir()  # fails if the path exists: a target is never replaced
     with zarrs(), ad.settings.override(auto_shard_zarr_v3=True):
         adata.write_zarr(target.path, convert_strings_to_categoricals=False)  # converting changes adata in place

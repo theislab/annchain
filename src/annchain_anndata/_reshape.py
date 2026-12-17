@@ -66,8 +66,29 @@ def select(
 
     ``rename`` first renames some rows (``axis="obs"``) or columns (``"var"``); ``names`` then uses the new names.
     The rows or columns a boolean ``mask`` field or a ``names`` list picks are kept, in that order, so inputs selected
-    with one list line up. Without ``names`` and ``mask``, everything is kept (a pure rename). The result is in
-    memory: lazy and backed fields are read.
+    with one list line up. Without ``names`` and ``mask``, everything is kept (a pure rename). Renaming a name that is not there, or to a name that then
+    repeats, ``names`` that are not there or repeat, and selecting nothing are refused.
+
+    Parameters
+    ----------
+    axis
+        ``obs`` selects rows, ``var`` columns.
+    names
+        The names to keep, in this order, after ``rename``.
+    mask
+        A boolean field of ``axis`` that picks what to keep. Give ``names`` or ``mask``, not both.
+    rename
+        ``{old: new}`` names, applied before selecting.
+
+    Notes
+    -----
+    Takes fields in memory, lazy or backed; the result is in memory, in their dtypes.
+
+    Examples
+    --------
+    - {step: "anndata:select", inputs: {adata: adata}, mask: [obs, expressed]}
+    - {step: "anndata:select", inputs: {adata: adata}, axis: var, names: [CD3E, CD4, MS4A1]}
+    - {step: "anndata:select", inputs: {adata: adata}, rename: {ctrl_1: control}}
     """
     index: pd.Index = getattr(adata, f"{axis}_names")
     if rename is not None and len(rename) > 0:
@@ -115,9 +136,28 @@ def select_fields(
     keep: list[AdRef | RefAcc | MapAcc] | None = None,
     drop: list[AdRef | RefAcc | MapAcc] = [],  # noqa: B006
 ):
-    """The fields ``keep`` names (``None``: every field) but ``drop`` does not, sharing ``adata``'s arrays.
+    """The fields ``keep`` names but ``drop`` does not, sharing ``adata``'s arrays.
 
-    End a plan with it to choose what the plan returns.
+    End a plan with it to choose what the plan returns. Numpy arrays and SciPy sparse matrices are shared as read-only
+    views, so writing to them raises; lazy and backed arrays are shared as they are. obs and var columns are copied,
+    and DataFrames, dicts and lists (in obsm or uns) deep-copied, so a change to them in place is lost rather than
+    refused.
+
+    Parameters
+    ----------
+    keep
+        The fields to keep; ``None`` keeps every field.
+    drop
+        Fields of ``keep`` to leave out, such as ``[[layers, null]]`` for all but X.
+
+    Notes
+    -----
+    Takes fields in memory, lazy or backed; arrays are shared, in their representation and dtype.
+
+    Examples
+    --------
+    - {step: "anndata:select_fields", inputs: {adata: adata}, keep: [[obsm, pca], [obs]]}
+    - {step: "anndata:select_fields", inputs: {adata: adata}, drop: [[layers, null]]}
     """
     dropped = [path(field) for field in drop]
     return HANDLER.select(adata, [f for f in HANDLER.fields(adata) if not field_is_under_any(f, dropped)])
@@ -176,12 +216,34 @@ def sort(
 ):
     """Stably order cells by obs columns, or features by var columns, keeping ties in input order.
 
-    Categorical columns sort in category order, missing values last. Only the rows (or columns) of the boolean ``mask``
-    are kept. The result is in memory; with ``target``, the cells are written to that zarr store and read back backed,
-    for data larger than memory: only obs is sorted in memory, and X, the layers and obsm, in memory or backed (dense
-    or CSR), are copied a block of cells at a time, each block of a backed array about ``budget`` (a size with units,
-    parsed with pint) per dask thread. Lazy X, layers and obsm are then refused (load them backed); obsp must be in
-    memory. Without ``target``, ``budget`` is unused.
+    pandas' stable ``sort_values``: categorical columns sort in category order, missing values last. Only the rows (or
+    columns) of the boolean ``mask`` are kept, as ``anndata:select`` then ``anndata:sort`` would; a mask selecting
+    nothing is refused. With ``target``, the cells are written to that zarr store, as ``anndata:write`` writes, and
+    read back with every array backed, for data larger than memory. The result holds the same values with or without ``target``.
+
+    Parameters
+    ----------
+    by
+        Columns of one axis, such as ``[[obs, batch], [obs, time]]``: obs columns order the cells, var columns the
+        features.
+    mask
+        A boolean column of the same axis; only its true rows (columns) are kept.
+    target
+        A new zarr store, not an ``.h5ad`` file, to sort the cells into; ``by`` are then obs columns.
+    budget
+        With ``target``, about how many bytes a block of a backed array takes: a size with units, parsed with pint.
+        Without ``target``, ``budget`` is unused.
+
+    Notes
+    -----
+    Without ``target``, takes fields in memory, lazy or backed, and the result is in memory: lazy and backed fields
+    are read. With ``target``, X, the layers and obsm are in memory or backed (dense or CSR); lazy X, layers and obsm
+    are refused (load them backed); obsp must be in memory; the result is backed. Dtypes are kept.
+
+    Examples
+    --------
+    - {step: "anndata:sort", inputs: {adata: adata}, by: [[obs, batch], [obs, time]]}
+    - {step: "anndata:sort", inputs: {adata: adata}, by: [[obs, drug]], mask: [obs, expressed], target: sorted.zarr, budget: "512 MiB"}
     """
     if target is not None:
         for f, x in HANDLER.fields(adata).items():
@@ -271,9 +333,28 @@ def concat(
 ):
     """The members stacked along obs, ``obs[label]`` naming each row's member.
 
-    ``join="inner"`` keeps the variables and fields every member has, ``"outer"`` all of them; ``index_unique`` joins
-    a row's name and its member's key to make the names unique. Without it, names repeated across members are refused.
+    anndata's ``concat``, with ``merge="same"`` and ``uns_merge="same"``: a var column, varm, varp or uns entry is kept
+    only if every member has it, with the same value. ``join="inner"`` keeps the variables and fields every member
+    has, ``"outer"`` all of them; ``index_unique`` joins a row's name and its member's key to make the names unique.
+    Without it, names repeated across members are refused.
+
+    Parameters
+    ----------
+    label
+        The obs column naming each row's member.
+    join
+        ``inner`` keeps what every member has, ``outer`` everything.
+    index_unique
+        A separator joining a row's name and its member's key, such as ``"-"``.
+
+    Notes
+    -----
     Arrays are in memory or lazy: backed members are refused.
+
+    Examples
+    --------
+    - {step: "anndata:concat", inputs: {parts: {plate1: p1, plate2: p2}}, label: plate, index_unique: "-"}
+    - {step: "anndata:concat", inputs: {parts: {ctrl: c, treated: t}}, join: outer}
     """
     backed = [format_field((k, *f)) for k, p in parts.items() for f, x in HANDLER.fields(p).items() if is_backed(x)]
     if len(backed) > 0:

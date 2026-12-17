@@ -30,7 +30,31 @@ def add_normalized(
     target_sum: float = 1e4,
     log1p: bool = True,
 ):
-    """Each row scaled to ``target_sum`` total counts, then ``log1p``, as float32; sparse stays sparse, in its format."""
+    """Each row scaled to ``target_sum`` total counts, then ``log1p``.
+
+    scanpy's ``normalize_total`` and ``log1p``; sparse stays sparse, in its format.
+
+    Parameters
+    ----------
+    use
+        The counts to normalize.
+    out
+        The field to write.
+    target_sum
+        The total each row is scaled to.
+    log1p
+        Take ``log1p`` after scaling.
+
+    Notes
+    -----
+    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (read it with
+    ``anndata:add_materialized``). Writes float32.
+
+    Examples
+    --------
+    - {step: "anndata:add_normalized", inputs: {adata: adata}, use: [layers, null], out: [layers, lognorm]}
+    - {step: "anndata:add_normalized", inputs: {adata: adata}, use: [layers, counts], out: [layers, norm], log1p: false}
+    """
     import scanpy as sc
 
     x = in_memory(adata[use], "use", use)

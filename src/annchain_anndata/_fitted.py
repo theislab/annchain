@@ -131,9 +131,7 @@ def add_hvg(
 
     Notes
     -----
-    A backed ``use`` is refused. scanpy gets only the fitted rows of ``use`` and the batch, so ``adata`` is not
-    changed. With ``batch``, a lazy ``use``'s fitted rows are read into memory once: scanpy would read them three
-    times per batch. Ties at the cutoff can give more than ``n_top`` genes.
+    A backed ``use`` is refused, and ``adata`` is not changed. Ties at the cutoff can give more than ``n_top`` genes.
 
     Examples
     --------
@@ -178,12 +176,34 @@ def add_pca(
 ):
     """Fit PCA on selected rows and project all rows.
 
-    scanpy's PCA (``svd_solver="covariance_eigh"``) of ``use`` over the ``mask_var`` columns, fitted on the
-    ``mask_obs`` rows; every row is projected. Writes the projection to ``out`` (an obsm field), the loadings to
-    ``varm`` (zero outside ``mask_var``) and the mean and explained variance ratio to ``uns``. Computes in float64 (a
-    float64 copy of ``use`` in memory). A sparse ``use`` stays sparse. Dask arrays are read in blocks of whole rows
-    of dask's ``array.chunk-size`` (128 MiB by default) per worker. Dask CSC blocks and an AnnData sparse dataset
-    handle are loaded into memory for the selected columns.
+    scanpy's PCA (``svd_solver="covariance_eigh"``, ``dtype="float64"``) of ``use`` over the ``mask_var`` columns,
+    fitted on the ``mask_obs`` rows; every row is projected as ``(x - mean) @ loadings``.
+    ``n_comps`` is capped by the number of fitted rows and of ``mask_var`` columns; fewer than 2 fitted rows, or
+    no ``mask_var`` column, are refused. The loadings are zero outside ``mask_var``; ``uns`` keeps the mean (zero
+    outside ``mask_var``) and the explained variance ratio. Lazy and backed ``use`` give the in-memory projection up to
+    each component's sign and floating-point rounding.
+
+    Parameters
+    ----------
+    use
+        X or a layer: the array to fit on and project.
+    out
+        The obsm field for the projection; its key also names the loadings in ``varm`` and the fit in ``uns``.
+    n_comps
+        The number of components.
+    mask_var
+        A boolean var column; fit on these columns only.
+    mask_obs
+        A boolean obs column; fit on these rows only.
+
+    Notes
+    -----
+    Takes ``use`` in memory, lazy, or backed. Writes the projection as float32, the loadings and the mean as float64.
+
+    Examples
+    --------
+    - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, null], mask_var: [var, hvg], out: [obsm, pca]}
+    - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, lognorm], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 20}
     """
     import scanpy as sc
 
@@ -251,8 +271,28 @@ def add_zscore(
 ):
     """``(x - mean) / std`` per column, fitted on the ``mask_obs`` rows.
 
-    scikit-learn's ``StandardScaler``; a constant column keeps a scale of 1. ``uns`` keeps the mean and std, what
-    ``StandardScaler.inverse_transform`` needs. Densifies ``use``.
+    scikit-learn's ``StandardScaler`` (population std), fitted on the ``mask_obs`` rows and applied to every row; a
+    constant column keeps a scale of 1, and fewer than 2 fitted rows are refused. ``uns`` keeps the mean and std, what
+    ``StandardScaler.inverse_transform`` needs. A numpy or sparse ``use`` gives the same result.
+
+    Parameters
+    ----------
+    use
+        The array to scale.
+    out
+        A layers or obsm field, not X; its key also names the fit in ``uns``.
+    mask_obs
+        A boolean obs column; fit on these rows only.
+
+    Notes
+    -----
+    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (read it with
+    ``anndata:add_materialized``). Writes ``out`` as float32, the mean and std as float64.
+
+    Examples
+    --------
+    - {step: "anndata:add_zscore", inputs: {adata: adata}, use: [obsm, pca], out: [obsm, pca_z], mask_obs: [obs, is_fit]}
+    - {step: "anndata:add_zscore", inputs: {adata: adata}, use: [layers, lognorm], out: [layers, scaled]}
     """
     from sklearn.preprocessing import StandardScaler
 
@@ -288,7 +328,33 @@ def add_whitening(
     """Whiten columns using the fitted covariance.
 
     Decorrelated columns with unit variance, from the ``mask_obs`` rows' covariance: ``zca``, ``pca`` or
-    ``cholesky``. ``uns`` keeps the method, mean, matrix ``W`` (``(x - mean) @ W``) and its inverse.
+    ``cholesky``. Computed with numpy: the covariance is ``np.cov`` plus ``epsilon`` on its diagonal; ``zca`` and
+    ``pca`` use its eigendecomposition (``np.linalg.eigh``), ``cholesky`` the inverse of its Cholesky factor. Every row
+    is mapped to ``(x - mean) @ W``; ``uns`` keeps the method, mean, matrix ``W`` and its inverse. Fewer than 2 fitted
+    rows are refused. A numpy or sparse ``use`` gives the same result.
+
+    Parameters
+    ----------
+    use
+        The array to whiten.
+    out
+        A layers or obsm field, not X; its key also names the fit in ``uns``.
+    method
+        ``zca``, ``pca`` or ``cholesky``.
+    mask_obs
+        A boolean obs column; fit on these rows only.
+    epsilon
+        Added to the covariance's diagonal.
+
+    Notes
+    -----
+    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (read it with
+    ``anndata:add_materialized``). Writes ``out`` as float32, the mean and matrices as float64.
+
+    Examples
+    --------
+    - {step: "anndata:add_whitening", inputs: {adata: adata}, use: [obsm, pca_z], out: [obsm, state], mask_obs: [obs, is_fit]}
+    - {step: "anndata:add_whitening", inputs: {adata: adata}, use: [obsm, pca], out: [obsm, pca_white], method: cholesky}
     """
     x, rows = _dense(adata, use), _rows(adata, mask_obs)
     fit = x[rows]

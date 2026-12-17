@@ -80,10 +80,43 @@ def add_split_labels(
 ) -> None:
     """``train`` / ``val`` / ``test`` per row into an obs column; nothing is cut.
 
-    With ``group_by``, obs columns, whole groups (values of one column, or combinations of several, written ``"a|b"``)
-    are held out: the named ``test`` / ``val`` groups, or fractions of this store's groups. Without it, random rows.
-    Rows where the obs mask ``shared`` is true get ``all``: usable by every split, e.g. controls (make the mask with
-    ``anndata:add_mask``).
+    With ``group_by``, whole groups (values of one column, or combinations of several, written ``"a|b"``) are held out:
+    the named ``test`` / ``val`` groups, or fractions of this store's groups, drawn with numpy's ``default_rng(seed)``
+    from the groups sorted by name: ``round(test_frac * n_groups)`` are test and ``round(val_frac * n_groups)`` val.
+    Groups too few to give each non-zero fraction one group and leave one to train on are refused. Without
+    ``group_by``, each row is drawn at random: test with probability ``test_frac``, val with ``val_frac``. Rows where
+    the obs mask ``shared`` is true get ``all``: usable by every split, e.g. controls; they are left out of the groups
+    drawn.
+
+    Parameters
+    ----------
+    out
+        The obs column to write.
+    group_by
+        Obs columns whose values, or combinations of values, are held out whole.
+    shared
+        An obs mask; rows where it is true get ``all`` (make it with ``anndata:add_mask``).
+    test
+        The groups to hold out as test. With ``test`` or ``val``, the fractions are not used.
+    val
+        The groups to hold out as val.
+    test_frac
+        The fraction of groups (or rows) drawn as test.
+    val_frac
+        The fraction of groups (or rows) drawn as val.
+    seed
+        The random seed.
+
+    Notes
+    -----
+    Writes a categorical column of categories ``train``, ``val``, ``test``,
+    ``all`` and ``none``.
+
+    Examples
+    --------
+    - {step: "anndata:add_split_labels", inputs: {adata: adata}, out: [obs, split], group_by: [[obs, drug]], shared: [obs, is_control], test: [drug_a], val: [drug_b]}
+    - {step: "anndata:add_split_labels", inputs: {adata: adata}, out: [obs, split], group_by: [[obs, donor], [obs, plate]], test_frac: 0.2, val_frac: 0.1, seed: 1}
+    - {step: "anndata:add_split_labels", inputs: {adata: adata}, out: [obs, split], test_frac: 0.1, val_frac: 0.1}
     """
     is_shared = np.zeros(adata.n_obs, dtype=bool) if shared is None else mask(adata, shared)
     if len(group_by) > 0:
@@ -146,9 +179,32 @@ def add_mask(
 ):
     """A boolean obs or var field: where ``use``, a column of the same axis, is one of ``values``.
 
-    Without ``values``, ``use`` is X, a layer, or an obsm or obsp field (varm or varp for a var ``out``), and the mask
-    is true where its row (column) has a non-zero entry: with ``anndata:select``'s ``mask``, it drops cells with no
-    expression. ``use`` is in memory, lazy, or backed as a dense array or CSR (read ``block_rows`` rows at a time).
+    pandas' ``isin`` on the column; a value not among a categorical column's categories, or not in a column of another
+    dtype, is refused, and a missing value is false. Without ``values``, ``use`` is X, a layer, or an obsm or obsp
+    field (varm or varp for a var ``out``), and the mask is true where its row (column) has a non-zero entry: with ``anndata:select``'s ``mask``, it drops cells with no expression. The mask is
+    the same for every representation of ``use``.
+
+    Parameters
+    ----------
+    use
+        The column to compare with ``values``; without ``values``, the array whose non-zero rows (columns) are true.
+    out
+        The boolean column to write, on the same axis as ``use``.
+    values
+        The values for which the mask is true.
+    block_rows
+        Rows of a backed ``use`` read at a time.
+
+    Notes
+    -----
+    Without ``values``, ``use`` is in memory, lazy, or backed as a dense array or CSR; a backed CSC array is refused.
+    Writes a numpy ``bool`` array.
+
+    Examples
+    --------
+    - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, drug], values: [DMSO], out: [obs, is_control]}
+    - {step: "anndata:add_mask", inputs: {adata: adata}, use: [layers, null], out: [obs, expressed]}
+    - {step: "anndata:add_mask", inputs: {adata: adata}, use: [layers, counts], out: [var, expressed]}
     """
     if values is None:
         along: Literal[0, 1] = (
