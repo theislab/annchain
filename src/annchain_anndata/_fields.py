@@ -18,7 +18,7 @@ import pandas as pd
 from annchain import register_type
 from annchain.fields import Field
 from annchain.fields.utils import field_is_under_any, format_field
-from anndata.acc import A, AdRef, RefAcc
+from anndata.acc import A, AdAcc, AdRef, DFAcc, GraphAcc, ItemAcc, LayerAcc, MultiAcc, RefAcc
 from fast_array_utils import types as fau
 
 SLOTS = ("obs", "var", "obsm", "varm", "obsp", "varp", "layers", "uns")
@@ -49,9 +49,12 @@ def require_in_memory(x: Any, name: str, f: Field) -> None:
         )
 
 
-def ref(f: Field) -> Any:
+def ref(f: Field) -> AdRef | LayerAcc | MultiAcc | GraphAcc | ItemAcc:
     """The :mod:`anndata.acc` accessor of one field ``[slot, key]``."""
-    return A.from_json(["uns", [f[1]]] if f[0] == "uns" else list(f))
+    r = A.from_json(["uns", [f[1]]] if f[0] == "uns" else list(f))
+    if isinstance(r, DFAcc | AdAcc):  # from_json is typed for every accessor; a field gives none of these
+        raise ValueError(f"{format_field(f)} is not one field, [slot, key]")
+    return r
 
 
 def check_block_rows(block_rows: Any) -> None:

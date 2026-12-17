@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import anndata as ad
 from annchain import step
 from annchain.fields import Field
@@ -24,7 +26,7 @@ def _check_materialized(use: Field, out: Field) -> None:
 )
 def add_materialized(adata: ad.AnnData, *, use: Field, out: Field):
     """``use`` read into memory as ``out``: the same layout and dtype."""
-    value = adata[ref(use)]
+    value: Any = adata[ref(use)]  # an array: use is an array field (_check_materialized)
     if isinstance(value, fau.DaskArray):
         value = value.compute()
     elif isinstance(value, fau.CSDataset):
