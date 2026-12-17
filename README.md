@@ -131,16 +131,8 @@ Only arrays in zarr stores can be lazy or backed.
 - `use`: a lazy or backed field.
 - `out`: the new array field.
 
-`anndata:add_one_hot`: input `adata`. A float32 one-hot vector per value of an obs or var column of strings, as
-`{value: vector}` in uns: the table a model looks up a group’s row in.
-
-- `use`: the column.
-- `out`: the uns field.
-- `categories` (default none): the vocabulary, in its order. Every value present must be in it, and every category
-  gets a vector, so stores coded with one list share one table. Without it, the values present, sorted.
-
-A perturbation screen prepared for sckitflow: drugs held out whole with the controls in every split, normalized,
-highly variable genes and a PCA fitted on the training cells, and a one-hot table per condition for the model.
+A perturbation screen prepared for sckitflow: drugs held out whole with the controls in every split, normalized, and
+highly variable genes and a PCA fitted on the training cells.
 
 ```yaml
 inputs: {cells: screen.zarr}
@@ -166,12 +158,6 @@ steps:
     out: [obsm, pca]
     mask_var: [var, hvg]
     mask_obs: [obs, fit]
-  - {step: "anndata:add_one_hot", inputs: {adata: adata}, use: [obs, drug], out: [uns, drug_one_hot]}
-  - step: "anndata:add_one_hot"
-    inputs: {adata: adata}
-    use: [obs, cell_line]
-    out: [uns, cell_line_one_hot]
-    categories: [A549, K562, MCF7]
   - {step: "anndata:write", inputs: {adata: adata}, target: prepared.zarr}
 ```
 

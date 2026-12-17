@@ -11,7 +11,7 @@ from annchain_anndata._fitted import add_hvg, add_pca, add_whitening, add_zscore
 from annchain_anndata._io import load, write
 from annchain_anndata._labels import add_mask, add_split_labels
 from annchain_anndata._normalize import add_normalized
-from annchain_anndata._ops import add_materialized, add_one_hot
+from annchain_anndata._ops import add_materialized
 from annchain_anndata._reshape import concat, select, select_fields, sort
 
 __all__ = [
@@ -20,7 +20,6 @@ __all__ = [
     "add_mask",
     "add_materialized",
     "add_normalized",
-    "add_one_hot",
     "add_pca",
     "add_split_labels",
     "add_whitening",
