@@ -58,7 +58,9 @@ def reader():
 
 
 def test_load_reads_only_the_fields_asked_for(base, adata):
-    loaded = Plan({"cells": InputPaths(base)}, [load(fields=[("layers", None), ["obs", "drug"]])]).run()["adata"]
+    loaded = Plan(
+        {"cells": InputPaths(base)}, [load(fields=[("layers", None), ["obs", "drug"]])], returns={"adata": None}
+    ).run()["adata"]
     assert list(loaded.obs) == ["drug"] and loaded.obs_names.equals(adata.obs_names)
     np.testing.assert_array_equal(loaded.X.toarray(), adata.X.toarray())
 
@@ -67,7 +69,9 @@ def test_a_wide_obs_loads_without_fragmenting(adata, tmp_path):
     wide = pd.DataFrame({f"c{i}": np.full(adata.n_obs, i) for i in range(120)}, index=adata.obs_names)
     adata.obs = pd.concat([adata.obs, wide], axis=1)
     adata.write_zarr(path := tmp_path / "wide.zarr")
-    assert list(Plan({"cells": InputPaths(path)}, [load(fields=[["obs"]])]).run()["adata"].obs) == list(adata.obs)
+    assert list(
+        Plan({"cells": InputPaths(path)}, [load(fields=[["obs"]])], returns={"adata": None}).run()["adata"].obs
+    ) == list(adata.obs)
 
 
 @pytest.mark.parametrize(
@@ -117,7 +121,12 @@ def test_impossible_loads_are_refused(base, params, message):
 
 def test_an_h5ad_is_read_into_memory_only(adata, tmp_path):
     adata.write_h5ad(path := tmp_path / "cells.h5ad")
-    assert Plan({"cells": InputPaths(path)}, [load(fields=[("layers", None)])]).run()["adata"].shape == adata.shape
+    assert (
+        Plan({"cells": InputPaths(path)}, [load(fields=[("layers", None)])], returns={"adata": None})
+        .run()["adata"]
+        .shape
+        == adata.shape
+    )
     with pytest.raises(
         ValueError,
         match=r"\[layers, null\] is encoded as csr_matrix in an h5ad file; only arrays in zarr stores can be read backed",
@@ -135,9 +144,11 @@ def store(base, tmp_path):
 
 def test_a_written_store_is_read_after_its_base(base, store):
     assert set(ad.read_zarr(store).obs) == {"picked"}
-    loaded = Plan({"cells": InputPaths([base, store])}, [load(fields=[["obs", "picked"], ("layers", None)])]).run()[
-        "adata"
-    ]
+    loaded = Plan(
+        {"cells": InputPaths([base, store])},
+        [load(fields=[["obs", "picked"], ("layers", None)])],
+        returns={"adata": None},
+    ).run()["adata"]
     assert loaded.obs["picked"].sum() == 20
     with pytest.raises(PlanError, match="is in both"):
         Plan({"cells": InputPaths([base, store, store])}, [load()]).check()
@@ -150,7 +161,7 @@ def test_a_store_gives_its_dataframes_columns_and_uns_to_the_base(base, adata, t
     store.uns["table"] = pd.DataFrame({"y": [1, 2, 3]}, index=["a", "b", "c"])
     store.write_zarr(path := tmp_path / "store.zarr")
     fields = [["obsm", "meta"], ["var", "flag"], ["uns", "table"], ["obs", "drug"]]
-    loaded = Plan({"cells": InputPaths([base, path])}, [load(fields=fields)]).run()["adata"]
+    loaded = Plan({"cells": InputPaths([base, path])}, [load(fields=fields)], returns={"adata": None}).run()["adata"]
     pd.testing.assert_index_equal(loaded.obs_names, adata.obs_names)
     pd.testing.assert_frame_equal(loaded.obsm["meta"], store.obsm["meta"])
     pd.testing.assert_series_equal(loaded.var["flag"], store.var["flag"])
@@ -175,7 +186,9 @@ def test_a_store_combines_only_with_its_base(store, tmp_path, make):
 def test_stores_are_checked_by_shape_only(store, tmp_path, make):
     make()[::-1].copy().write_zarr(reversed_base := tmp_path / "reversed.zarr")
     both = {"cells": InputPaths([reversed_base, store])}
-    assert Plan(both, [load(fields=[["obs", "picked"]])]).run()["adata"].n_obs == 220  # same shape: not refused
+    assert (
+        Plan(both, [load(fields=[["obs", "picked"]])], returns={"adata": None}).run()["adata"].n_obs == 220
+    )  # same shape: not refused
     with pytest.raises(PlanError, match=r"takes no parameter \['check_names'\]"):
         Plan(both, [load(fields=[["obs", "picked"]], check_names=True)]).check()
 
@@ -272,7 +285,7 @@ def test_select_fields_keeps_what_keep_names_but_drop_does_not(adata):
 
 def test_a_plan_ending_in_select_fields_returns_the_fields_it_keeps(base):
     pick = {"step": "anndata:select_fields", "inputs": {"adata": "adata"}, "drop": [("layers", None)]}
-    out = Plan({"cells": InputPaths(base)}, [load(), pick]).run()["selected"]
+    out = Plan({"cells": InputPaths(base)}, [load(), pick], returns={"selected": None}).run()["selected"]
     assert set(HANDLER.fields(out)) == {("obs", "drug"), ("var", "shared")}
 
 
@@ -509,11 +522,13 @@ def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, mak
     adata.uns["features"] = np.arange(3.0)  # an array outside X, layers and obsm stays in memory
     adata.obsp["graph"] = sp.random(adata.n_obs, adata.n_obs, density=0.01, format="csr", random_state=0)
     adata.write_zarr(store := tmp_path / "t.zarr")
-    memory = Plan({"t": InputPaths(store)}, _chain("t")).run()["sorted"]
+    memory = Plan({"t": InputPaths(store)}, _chain("t"), returns={"sorted": None}).run()["sorted"]
     target = tmp_path / "sorted.zarr"
     reads.clear()
     streamed = Plan(
-        {"t": InputPaths(store)}, _chain("t", str(target), backed=[["layers", None], ["layers", "counts"]])
+        {"t": InputPaths(store)},
+        _chain("t", str(target), backed=[["layers", None], ["layers", "counts"]]),
+        returns={"sorted": None},
     ).run()["sorted"]
     assert isinstance(streamed.X, ad.abc.CSRDataset)
     for path in ("X/data", "layers/counts/data"):  # a block at a time, never all of it
@@ -575,7 +590,7 @@ def test_a_sort_into_a_target_streams_a_dense_backed_array(tmp_path, make_tissue
         },
     ]
     reads.clear()
-    streamed = Plan({"t": InputPaths(tmp_path / "t.zarr")}, steps).run()["sorted"]
+    streamed = Plan({"t": InputPaths(tmp_path / "t.zarr")}, steps, returns={"sorted": None}).run()["sorted"]
     assert max(n for p, n in reads if p == "X") == 97 * adata.n_vars  # blocks of 97 rows, as the budget allows
     expected = sort(adata, by=[["obs", "split"], ["obs", "sample"]])
     np.testing.assert_array_equal(streamed.X[...], expected.X)
