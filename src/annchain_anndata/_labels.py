@@ -7,8 +7,8 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 from annchain import step
-from annchain.fields import Field
 from annchain.fields.utils import format_field
+from anndata.acc import AdRef, GraphAcc, LayerAcc, MultiAcc
 from fast_array_utils import stats
 from fast_array_utils import types as fau
 
@@ -19,7 +19,7 @@ from annchain_anndata._fields import (
     is_backed,
     kind,
     mask,
-    ref,
+    path,
 )
 
 
@@ -38,9 +38,9 @@ def assign(groups: Collection[Any], *, test=(), val=(), test_frac=0.0, val_frac=
 
 
 def _check_split(
-    out: Field,
-    group_by: list[Field],
-    shared: Field | None,
+    out: AdRef,
+    group_by: list[AdRef],
+    shared: AdRef | None,
     test: Collection[str],
     val: Collection[str],
     test_frac: float,
@@ -48,7 +48,7 @@ def _check_split(
 ) -> None:
     field_in("out", out, ("obs",))
     field_in("shared", shared, ("obs",))
-    if len(outside := [format_field(f) for f in group_by if len(f) != 2 or f[0] != "obs"]) > 0:
+    if len(outside := [format_field(p) for p in map(path, group_by) if len(p) != 2 or p[0] != "obs"]) > 0:
         raise ValueError(f"group_by names obs columns, got {', '.join(outside)}")
     if (len(test) > 0 or len(val) > 0) and len(group_by) == 0:
         raise ValueError("test and val name groups; give group_by")
@@ -69,9 +69,9 @@ def _check_split(
 def add_split_labels(
     adata: ad.AnnData,
     *,
-    out: Field,
-    group_by: list[Field] = [],  # noqa: B006
-    shared: Field | None = None,
+    out: AdRef,
+    group_by: list[AdRef] = [],  # noqa: B006
+    shared: AdRef | None = None,
     test: Collection[str] = (),
     val: Collection[str] = (),
     test_frac: float = 0.2,
@@ -87,7 +87,7 @@ def add_split_labels(
     """
     is_shared = np.zeros(adata.n_obs, dtype=bool) if shared is None else mask(adata, shared)
     if len(group_by) > 0:
-        cols: pd.DataFrame = adata.obs[[f[1] for f in group_by]]  # type: ignore[assignment]  # in memory
+        cols: pd.DataFrame = adata.obs[[path(column)[1] for column in group_by]]  # type: ignore[assignment]  # in memory
         name = cols.iloc[:, 0].astype(object) if len(group_by) == 1 else cols.astype(str).agg("|".join, axis=1)
         table = assign(set(name[~is_shared]), test=test, val=val, test_frac=test_frac, val_frac=val_frac, seed=seed)
         labels = name.map(table).to_numpy(dtype=object)
@@ -98,16 +98,19 @@ def add_split_labels(
     HANDLER.put(adata, out, pd.Categorical(labels, categories=["train", "val", "test", "all", "none"]))
 
 
-def _check_mask(use: Field, out: Field, values: Collection | None, block_rows: int) -> None:
+def _check_mask(
+    use: AdRef | LayerAcc | MultiAcc | GraphAcc, out: AdRef, values: Collection | None, block_rows: int
+) -> None:
     check_block_rows(block_rows)
     if isinstance(values, str):
         raise TypeError(f"values is a list of values, e.g. [{values!r}]")
     if values is None:
         field_in("out", out, ("obs", "var"))
-        field_in("use", use, ("layers", f"{out[0]}m", f"{out[0]}p"))
+        axis = path(out)[0]
+        field_in("use", use, ("layers", f"{axis}m", f"{axis}p"))
     else:
         field_in("use", use, ("obs", "var"))
-        field_in("out", out, (use[0],))  # a column of the same axis
+        field_in("out", out, (path(use)[0],))  # a column of the same axis
 
 
 def _nonzero(x: Any, along: Literal[0, 1], block_rows: int) -> np.ndarray:
@@ -133,7 +136,14 @@ def _nonzero(x: Any, along: Literal[0, 1], block_rows: int) -> np.ndarray:
     writes={"adata": ["out"]},
     validate_params=_check_mask,
 )
-def add_mask(adata: ad.AnnData, *, use: Field, out: Field, values: Collection | None = None, block_rows: int = 65536):
+def add_mask(
+    adata: ad.AnnData,
+    *,
+    use: AdRef | LayerAcc | MultiAcc | GraphAcc,
+    out: AdRef,
+    values: Collection | None = None,
+    block_rows: int = 65536,
+):
     """A boolean obs or var field: where ``use``, a column of the same axis, is one of ``values``.
 
     Without ``values``, ``use`` is X, a layer, or an obsm or obsp field (varm or varp for a var ``out``), and the mask
@@ -141,14 +151,16 @@ def add_mask(adata: ad.AnnData, *, use: Field, out: Field, values: Collection | 
     expression. ``use`` is in memory, lazy, or backed as a dense array or CSR (read ``block_rows`` rows at a time).
     """
     if values is None:
-        along: Literal[0, 1] = 0 if out[0] == "var" and use[0] == "layers" else 1  # varm and varp rows are features
-        if isinstance(x := adata[ref(use)], fau.CSCDataset):  # a block of rows would read it whole
-            raise TypeError(f"{format_field(use)} is {kind(x)}; load it in memory, lazy, or backed as CSR")
+        along: Literal[0, 1] = (
+            0 if path(out)[0] == "var" and path(use)[0] == "layers" else 1
+        )  # varm and varp rows are features
+        if isinstance(x := adata[use], fau.CSCDataset):  # a block of rows would read it whole
+            raise TypeError(f"{format_field(path(use))} is {kind(x)}; load it in memory, lazy, or backed as CSR")
         HANDLER.put(adata, out, _nonzero(x, along, block_rows))
         return
-    column = pd.Series(adata[ref(use)], copy=False)  # an accessor gives the column's array, not a Series
+    column = pd.Series(adata[use], copy=False)  # an accessor gives the column's array, not a Series
     possible = column.cat.categories if isinstance(column.dtype, pd.CategoricalDtype) else column.unique()
     wanted = pd.Index(list(values))
     if len(missing := wanted[~wanted.isin(possible)]) > 0:
-        raise ValueError(f"{list(use)} has no value {list(missing)}")
+        raise ValueError(f"{list(path(use))} has no value {list(missing)}")
     HANDLER.put(adata, out, column.isin(wanted).to_numpy(dtype=bool, na_value=False))

@@ -14,23 +14,26 @@ import pandas as pd
 import pint
 import scipy.sparse as sp
 from annchain import OutputPath, step
-from annchain.fields import Field, SameFieldsAs
+from annchain.fields import SameFieldsAs
 from annchain.fields.utils import field_is_under_any, format_field
+from anndata.acc import AdRef, MapAcc, RefAcc
 from fast_array_utils import types as fau
 
 from annchain_anndata._fields import (
     ARRAY_ENCODINGS,
     ARRAY_SLOTS,
     HANDLER,
+    accessor,
     field_in,
     is_backed,
     kind,
+    path,
 )
 from annchain_anndata._fields import mask as as_mask
 from annchain_anndata._io import AnnDataPaths, _check_write, load, write
 
 
-def _check_select(axis: str, names: Sequence[str] | None, mask: Field | None) -> None:
+def _check_select(axis: str, names: Sequence[str] | None, mask: AdRef | None) -> None:
     if axis not in ("obs", "var"):
         raise ValueError(f"axis is obs or var, not {axis!r}")
     if isinstance(names, str):
@@ -56,7 +59,7 @@ def select(
     *,
     axis: str = "obs",
     names: Sequence[str] | None = None,
-    mask: Field | None = None,
+    mask: AdRef | None = None,
     rename: Mapping[str, str] | None = None,
 ):
     """Optionally rename, then select rows or columns.
@@ -93,8 +96,10 @@ def select(
     return out
 
 
-def _check_select_fields(keep: list[Field] | None, drop: list[Field]) -> None:
-    if keep is not None and len(outside := [format_field(f) for f in drop if not field_is_under_any(f, keep)]) > 0:
+def _check_select_fields(keep: list[AdRef | RefAcc | MapAcc] | None, drop: list[AdRef | RefAcc | MapAcc]) -> None:
+    kept = None if keep is None else [path(field) for field in keep]
+    outside = [format_field(p) for p in map(path, drop) if kept is not None and not field_is_under_any(p, kept)]
+    if len(outside) > 0:
         raise ValueError(f"drop names {outside}, which keep does not")
 
 
@@ -104,12 +109,18 @@ def _check_select_fields(keep: list[Field] | None, drop: list[Field]) -> None:
     outputs={"selected": SameFieldsAs("adata", drop="drop")},
     validate_params=_check_select_fields,
 )
-def select_fields(adata: ad.AnnData, *, keep: list[Field] | None = None, drop: list[Field] = []):  # noqa: B006
+def select_fields(
+    adata: ad.AnnData,
+    *,
+    keep: list[AdRef | RefAcc | MapAcc] | None = None,
+    drop: list[AdRef | RefAcc | MapAcc] = [],  # noqa: B006
+):
     """The fields ``keep`` names (``None``: every field) but ``drop`` does not, sharing ``adata``'s arrays.
 
     End a plan with it to choose what the plan returns.
     """
-    return HANDLER.select(adata, [f for f in HANDLER.fields(adata) if not field_is_under_any(f, drop)])
+    dropped = [path(field) for field in drop]
+    return HANDLER.select(adata, [f for f in HANDLER.fields(adata) if not field_is_under_any(f, dropped)])
 
 
 def budget_bytes(budget: Any) -> int:
@@ -123,27 +134,29 @@ def budget_bytes(budget: Any) -> int:
     return int(q.magnitude // 8)
 
 
-def _check_sort(by: list[Field], mask: Field | None, target: Path | None, budget: str) -> None:
+def _check_sort(by: list[AdRef], mask: AdRef | None, target: Path | None, budget: str) -> None:
     budget_bytes(budget)
-    if len(by) == 0 or any(len(f) != 2 for f in by):
+    columns = [path(column) for column in by]
+    if len(columns) == 0 or any(len(f) != 2 for f in columns):
         raise ValueError("by names columns, such as [[obs, batch]]")
-    if len({f[0] for f in by}) != 1 or by[0][0] not in ("obs", "var"):
-        raise ValueError(f"by names columns of one axis, obs or var; got {[list(f) for f in by]}")
-    field_in("mask", mask, (by[0][0],))
+    if len({f[0] for f in columns}) != 1 or columns[0][0] not in ("obs", "var"):
+        raise ValueError(f"by names columns of one axis, obs or var; got {[list(f) for f in columns]}")
+    field_in("mask", mask, (columns[0][0],))
     if target is not None:
-        if by[0][0] != "obs":
+        if columns[0][0] != "obs":
             raise ValueError("a sort into a target orders cells: sort by obs columns")
         _check_write(target)
 
 
-def _order(adata: ad.AnnData, by: list[Field], mask: Field | None) -> np.ndarray:
-    axis = by[0][0]
+def _order(adata: ad.AnnData, by: list[AdRef], mask: AdRef | None) -> np.ndarray:
+    columns = [path(column) for column in by]
+    axis = columns[0][0]
     frame = getattr(adata, axis).reset_index(drop=True)
     if mask is not None:
         frame = frame[as_mask(adata, mask)]
         if len(frame) == 0:
             raise ValueError(f"nothing selected along {axis}")
-    return frame.sort_values([f[1] for f in by], kind="stable").index.to_numpy()
+    return frame.sort_values([f[1] for f in columns], kind="stable").index.to_numpy()
 
 
 @step(
@@ -156,8 +169,8 @@ def _order(adata: ad.AnnData, by: list[Field], mask: Field | None) -> np.ndarray
 def sort(
     adata: ad.AnnData,
     *,
-    by: list[Field],
-    mask: Field | None = None,
+    by: list[AdRef],
+    mask: AdRef | None = None,
     target: OutputPath | None = None,
     budget: str = "256 MiB",
 ):
@@ -181,11 +194,13 @@ def sort(
                 )
     rows = _order(adata, by, mask)
     if target is None:
-        return _select_axis(adata, by[0][0], rows)
+        return _select_axis(adata, path(by[0])[0], rows)
     write.fn(_take_rows(adata, rows, budget_bytes(budget)), target=target)
     stored = AnnDataPaths(target.path)
-    arrays = tuple(f for f, w in stored.listed.where.items() if f[0] in ARRAY_SLOTS and w.encoding in ARRAY_ENCODINGS)
-    return load.fn(stored, fields=None, lazy=(), backed=arrays)
+    arrays = [
+        accessor(f) for f, w in stored.listed.where.items() if f[0] in ARRAY_SLOTS and w.encoding in ARRAY_ENCODINGS
+    ]
+    return load.fn(stored, fields=None, lazy=[], backed=arrays)
 
 
 def _read_rows(array: Any, rows: np.ndarray) -> Any:

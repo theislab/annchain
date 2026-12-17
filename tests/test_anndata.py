@@ -12,7 +12,7 @@ import pytest
 import scipy.sparse as sp
 import zarr
 from annchain import Chain, InputPaths, OutputPath, Plan, PlanError, step
-from annchain.fields import Field
+from anndata.acc import AdRef
 from zarrs import ZarrsCodecPipeline
 
 from annchain_anndata import HANDLER, add_materialized, concat, select, select_fields, sort
@@ -34,9 +34,9 @@ def write(target, fields, obj="adata"):
 
 
 @step("tests:add_picked", reads={"adata": [["obs", "drug"]]}, writes={"adata": ["out"]})
-def add_picked(adata: ad.AnnData, *, out: Field):
+def add_picked(adata: ad.AnnData, *, out: AdRef):
     """Whether each cell's drug is d0, as ``out``."""
-    adata.obs[out[1]] = (adata.obs["drug"] == "d0").to_numpy()
+    adata[out] = (adata.obs["drug"] == "d0").to_numpy()
 
 
 def mask(out="picked", obj="adata"):

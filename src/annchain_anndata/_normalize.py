@@ -5,13 +5,13 @@ from typing import Any
 import anndata as ad
 import numpy as np
 from annchain import step
-from annchain.fields import Field
+from anndata.acc import GraphAcc, LayerAcc, MultiAcc
 
-from annchain_anndata._fields import HANDLER, array_ref, check_out_fits_use, field_in, in_memory
+from annchain_anndata._fields import ARRAY_SLOTS, HANDLER, check_out_fits_use, field_in, in_memory
 
 
-def _check_normalized(use: Field, out: Field) -> None:
-    field_in("use", use)
+def _check_normalized(use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc) -> None:
+    field_in("use", use, ARRAY_SLOTS)
     field_in("out", out)
     check_out_fits_use(use, out)
 
@@ -25,15 +25,15 @@ def _check_normalized(use: Field, out: Field) -> None:
 def add_normalized(
     adata: ad.AnnData,
     *,
-    use: Field,
-    out: Field,
+    use: LayerAcc | MultiAcc | GraphAcc,
+    out: LayerAcc | MultiAcc | GraphAcc,
     target_sum: float = 1e4,
     log1p: bool = True,
 ):
     """Each row scaled to ``target_sum`` total counts, then ``log1p``, as float32; sparse stays sparse, in its format."""
     import scanpy as sc
 
-    x = in_memory(adata[array_ref(use)], "use", use)
+    x = in_memory(adata[use], "use", use)
     tmp = ad.AnnData(x.astype(np.float32))  # scanpy works in place, on this copy
     sc.pp.normalize_total(tmp, target_sum=target_sum)
     if log1p:

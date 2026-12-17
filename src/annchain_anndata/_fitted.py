@@ -13,44 +13,55 @@ import dask.array as da
 import numpy as np
 import scipy.sparse as sp
 from annchain import step
-from annchain.fields import Field
 from annchain.fields.utils import format_field
+from anndata.acc import AdRef, GraphAcc, LayerAcc, MultiAcc
 from fast_array_utils import stats
 from fast_array_utils import types as fau
 
 from annchain_anndata._fields import (
+    ARRAY_SLOTS,
     HANDLER,
-    array_ref,
     check_out_fits_use,
     field_in,
     in_memory,
     kind,
     mask,
+    path,
 )
 
 PCA_INPUTS = (np.ndarray, fau.CSBase, fau.DaskArray, fau.CSDataset, fau.ZarrArray, fau.H5Dataset)
 """What ``add_pca`` takes: in memory, lazy, or backed (a slice of a backed array is read into memory)."""
 
 
-def _dense(adata: ad.AnnData, use: Field) -> np.ndarray:
-    x = in_memory(adata[array_ref(use)], "use", use)
+def _dense(adata: ad.AnnData, use: LayerAcc | MultiAcc | GraphAcc) -> np.ndarray:
+    x = in_memory(adata[use], "use", use)
     return np.asarray(x.toarray() if isinstance(x, fau.CSBase) else x, dtype=np.float64)
 
 
-def _check_fit(use: Field, out: Field, mask_obs: Field | None) -> None:
-    field_in("use", use)
+def _check_fit(
+    use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc, mask_obs: AdRef | None
+) -> None:
+    field_in("use", use, ARRAY_SLOTS)
     field_in("out", out, ("layers", "obsm"))
-    if out == ("layers", None):
+    if path(out) == ("layers", None):
         raise ValueError("out also names what is fitted in uns, so it is not X")
     field_in("mask_obs", mask_obs, ("obs",))
 
 
-def _check_fit_in_shape(use: Field, out: Field, mask_obs: Field | None) -> None:
+def _check_fit_in_shape(
+    use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc, mask_obs: AdRef | None
+) -> None:
     _check_fit(use, out, mask_obs)
     check_out_fits_use(use, out)
 
 
-def _check_pca(use: Field, out: Field, n_comps: int, mask_var: Field | None, mask_obs: Field | None) -> None:
+def _check_pca(
+    use: LayerAcc | MultiAcc | GraphAcc,
+    out: LayerAcc | MultiAcc | GraphAcc,
+    n_comps: int,
+    mask_var: AdRef | None,
+    mask_obs: AdRef | None,
+) -> None:
     _check_fit(use, out, mask_obs)
     field_in("mask_var", mask_var, ("var",))
     field_in("out", out, ("obsm",))
@@ -59,10 +70,10 @@ def _check_pca(use: Field, out: Field, n_comps: int, mask_var: Field | None, mas
         raise ValueError(f"n_comps is positive, got {n_comps}")
 
 
-def _rows(adata, mask_obs: Field | None) -> np.ndarray:
+def _rows(adata, mask_obs: AdRef | None) -> np.ndarray:
     rows = np.ones(adata.n_obs, bool) if mask_obs is None else mask(adata, mask_obs)
     if (n := rows.sum()) < 2:
-        what = "the data has" if mask_obs is None else f"mask_obs {list(mask_obs)} selects"
+        what = "the data has" if mask_obs is None else f"mask_obs {list(path(mask_obs))} selects"
         raise ValueError(f"{what} {n} rows; a fit needs at least 2")
     return rows
 
@@ -76,11 +87,11 @@ def _rows(adata, mask_obs: Field | None) -> np.ndarray:
 def add_pca(
     adata: ad.AnnData,
     *,
-    use: Field,
-    out: Field,
+    use: LayerAcc | MultiAcc | GraphAcc,
+    out: LayerAcc | MultiAcc | GraphAcc,
     n_comps: int = 50,
-    mask_var: Field | None = None,
-    mask_obs: Field | None = None,
+    mask_var: AdRef | None = None,
+    mask_obs: AdRef | None = None,
 ):
     """Fit PCA on selected rows and project all rows.
 
@@ -93,14 +104,14 @@ def add_pca(
     """
     import scanpy as sc
 
-    if not isinstance(found := adata[array_ref(use)], PCA_INPUTS):
+    if not isinstance(found := adata[use], PCA_INPUTS):
         raise TypeError(
-            f"use {format_field(use)} is {kind(found)}; add_pca takes a numpy, scipy sparse, dask or backed array"
+            f"use {format_field(path(use))} is {kind(found)}; add_pca takes a numpy, scipy sparse, dask or backed array"
         )
     rows = _rows(adata, mask_obs)
     cols = np.ones(found.shape[1], bool) if mask_var is None else mask(adata, mask_var)
     if not cols.any():
-        raise ValueError(f"mask_var {list(mask_var)} selects no columns to fit on")  # type: ignore[arg-type]
+        raise ValueError(f"mask_var {list(path(mask_var))} selects no columns to fit on")  # type: ignore[arg-type]
     # numpy, sparse or dask: a backed slice is read. Any: anndata and zarr type a slice as maybe a scalar
     x: Any = found[:, cols]
     if isinstance(x, fau.DaskArray):  # lazy: scanpy's dask PCA takes dense or CSR blocks of whole rows
@@ -138,8 +149,8 @@ def add_pca(
     full_mean = np.zeros(cols.size)
     full_mean[cols] = mean
     HANDLER.put(adata, out, projection.astype(np.float32))
-    HANDLER.put(adata, ("varm", out[1]), loadings)
-    HANDLER.put(adata, ("uns", out[1]), {"mean": full_mean, "variance_ratio": np.asarray(ratio)})
+    HANDLER.put(adata, ("varm", path(out)[1]), loadings)
+    HANDLER.put(adata, ("uns", path(out)[1]), {"mean": full_mean, "variance_ratio": np.asarray(ratio)})
 
 
 @step(
@@ -148,7 +159,13 @@ def add_pca(
     writes={"adata": ["out", ["uns", "{out[1]}"]]},
     validate_params=_check_fit_in_shape,
 )
-def add_zscore(adata: ad.AnnData, *, use: Field, out: Field, mask_obs: Field | None = None):
+def add_zscore(
+    adata: ad.AnnData,
+    *,
+    use: LayerAcc | MultiAcc | GraphAcc,
+    out: LayerAcc | MultiAcc | GraphAcc,
+    mask_obs: AdRef | None = None,
+):
     """``(x - mean) / std`` per column, fitted on the ``mask_obs`` rows.
 
     scikit-learn's ``StandardScaler``; a constant column keeps a scale of 1. ``uns`` keeps the mean and std, what
@@ -159,10 +176,12 @@ def add_zscore(adata: ad.AnnData, *, use: Field, out: Field, mask_obs: Field | N
     x, rows = _dense(adata, use), _rows(adata, mask_obs)
     scaler = StandardScaler().fit(x[rows])
     HANDLER.put(adata, out, scaler.transform(x).astype(np.float32))
-    HANDLER.put(adata, ("uns", out[1]), {"mean": scaler.mean_, "std": scaler.scale_})
+    HANDLER.put(adata, ("uns", path(out)[1]), {"mean": scaler.mean_, "std": scaler.scale_})
 
 
-def _check_whitening(use: Field, out: Field, mask_obs: Field | None, method: str) -> None:
+def _check_whitening(
+    use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc, mask_obs: AdRef | None, method: str
+) -> None:
     _check_fit_in_shape(use, out, mask_obs)
     if method not in ("zca", "pca", "cholesky"):
         raise ValueError(f"method is zca, pca or cholesky, not {method!r}")
@@ -177,10 +196,10 @@ def _check_whitening(use: Field, out: Field, mask_obs: Field | None, method: str
 def add_whitening(
     adata: ad.AnnData,
     *,
-    use: Field,
-    out: Field,
+    use: LayerAcc | MultiAcc | GraphAcc,
+    out: LayerAcc | MultiAcc | GraphAcc,
     method: str = "zca",
-    mask_obs: Field | None = None,
+    mask_obs: AdRef | None = None,
     epsilon: float = 1e-8,
 ):
     """Whiten columns using the fitted covariance.
@@ -200,4 +219,6 @@ def add_whitening(
     else:
         w = np.linalg.inv(np.linalg.cholesky(cov)).T
     HANDLER.put(adata, out, ((x - mean) @ w).astype(np.float32))
-    HANDLER.put(adata, ("uns", out[1]), {"method": method, "mean": mean, "matrix": w, "inverse": np.linalg.inv(w)})
+    HANDLER.put(
+        adata, ("uns", path(out)[1]), {"method": method, "mean": mean, "matrix": w, "inverse": np.linalg.inv(w)}
+    )
