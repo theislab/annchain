@@ -10,7 +10,8 @@ pip install "annchain-anndata[scanpy]"
 ```
 
 It was released as `annchain-extra` 0.1.0 before it was renamed. The `scanpy` extra adds scanpy (1.13 or later) and
-scikit-learn, for `add_hvg`, `add_normalized`, `add_pca` and `add_zscore`.
+scikit-learn, for `add_hvg`, `add_normalized`, `add_pca` and `add_zscore`; the `squidpy` extra adds squidpy, for
+`squidpy:add_spatial_neighbors_knn`, `_radius` and `_delaunay`.
 
 ```yaml
 inputs: {cells: cells.zarr}
@@ -226,3 +227,29 @@ an obs column (whose categories also include `none`).
 - `method` (default `zca`): `zca`, `pca` or `cholesky`.
 - `mask_obs` (default none): a boolean obs column; fit on these rows only.
 - `epsilon` (default `1e-8`): added to the covariance's diagonal.
+
+### Spatial (`squidpy` extra)
+
+`squidpy:add_spatial_neighbors_knn`, `_radius` and `_delaunay`: input `adata`; squidpy’s `gr.spatial_neighbors_*` of
+the same name. Each writes `[obsp, {key}_connectivities]` and `[obsp, {key}_distances]`.
+
+- `use`: the obsm field of coordinates, dense: numpy, zarr, or dask of numpy blocks.
+- `key` (default `spatial`): the prefix of the two obsp fields.
+- `library` (default `[]`): obs columns. A **library** is the rows sharing one combination of their values (every
+  row, without `library`); no edge joins two libraries.
+- `mask_obs` (default none): a boolean obs column; only these rows are connected. Rows outside it, or with a `library`
+  value missing, get no neighbours.
+- `n_neighs` (kNN, default `6`): the nearest neighbours to connect; each library needs more cells than that.
+- `radius`: for `_radius`, connect every neighbour within it; for `_delaunay` (default none), drop longer edges. A
+  Delaunay library's cells must span every dimension.
+
+One kNN graph per field of view, over the expressing cells:
+
+```yaml
+- step: "squidpy:add_spatial_neighbors_knn"
+  inputs: {adata: adata}
+  use: [obsm, spatial]
+  n_neighs: 10
+  library: [[obs, fov]]
+  mask_obs: [obs, expressed]
+```
