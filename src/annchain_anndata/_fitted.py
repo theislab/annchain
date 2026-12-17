@@ -31,8 +31,6 @@ from annchain_anndata._fields import (
 PCA_INPUTS = (np.ndarray, fau.CSBase, fau.DaskArray, fau.CSDataset, fau.ZarrArray, fau.H5Dataset)
 """What ``add_pca`` takes: in memory, lazy, or backed (a slice of a backed array is read into memory)."""
 
-# ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit
-
 
 def _dense(adata: ad.AnnData, use: Field) -> np.ndarray:
     x = in_memory(adata[array_ref(use)], "use", use)
