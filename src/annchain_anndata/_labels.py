@@ -109,7 +109,7 @@ def add_split_labels(
 
     Notes
     -----
-    Reads obs columns, which are in memory. Writes a categorical column of categories ``train``, ``val``, ``test``,
+    Writes a categorical column of categories ``train``, ``val``, ``test``,
     ``all`` and ``none``.
 
     Examples
@@ -181,8 +181,7 @@ def add_mask(
 
     pandas' ``isin`` on the column; a value not among a categorical column's categories, or not in a column of another
     dtype, is refused, and a missing value is false. Without ``values``, ``use`` is X, a layer, or an obsm or obsp
-    field (varm or varp for a var ``out``), and the mask is true where its row (column) has a non-zero entry, counted
-    with fast-array-utils' ``sum``: with ``anndata:select``'s ``mask``, it drops cells with no expression. The mask is
+    field (varm or varp for a var ``out``), and the mask is true where its row (column) has a non-zero entry: with ``anndata:select``'s ``mask``, it drops cells with no expression. The mask is
     the same for every representation of ``use``.
 
     Parameters
@@ -198,9 +197,8 @@ def add_mask(
 
     Notes
     -----
-    With ``values``, reads an obs or var column, which is in memory. Without, ``use`` is in memory, lazy (dask computes
-    the counts), or backed as a dense array or CSR, read ``block_rows`` rows at a time so it is never in memory whole;
-    a backed CSC array is refused, since a block of rows would read it whole. Writes a numpy ``bool`` array.
+    Without ``values``, ``use`` is in memory, lazy, or backed as a dense array or CSR; a backed CSC array is refused.
+    Writes a numpy ``bool`` array.
 
     Examples
     --------

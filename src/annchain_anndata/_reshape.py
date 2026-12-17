@@ -66,8 +66,7 @@ def select(
 
     ``rename`` first renames some rows (``axis="obs"``) or columns (``"var"``); ``names`` then uses the new names.
     The rows or columns a boolean ``mask`` field or a ``names`` list picks are kept, in that order, so inputs selected
-    with one list line up. Without ``names`` and ``mask``, everything is kept (a pure rename). Indexes with anndata and
-    copies the result with ``to_memory(copy=True)``. Renaming a name that is not there, or to a name that then
+    with one list line up. Without ``names`` and ``mask``, everything is kept (a pure rename). Renaming a name that is not there, or to a name that then
     repeats, ``names`` that are not there or repeat, and selecting nothing are refused.
 
     Parameters
@@ -83,8 +82,7 @@ def select(
 
     Notes
     -----
-    Takes fields in memory, lazy or backed. The result is in memory: lazy and backed fields are read, and every field
-    is copied, in its dtype.
+    Takes fields in memory, lazy or backed; the result is in memory, in their dtypes.
 
     Examples
     --------
@@ -154,8 +152,7 @@ def select_fields(
 
     Notes
     -----
-    Takes fields in memory, lazy or backed, and reads nothing: arrays are not copied, and keep their representation
-    and dtype.
+    Takes fields in memory, lazy or backed; arrays are shared, in their representation and dtype.
 
     Examples
     --------
@@ -222,10 +219,7 @@ def sort(
     pandas' stable ``sort_values``: categorical columns sort in category order, missing values last. Only the rows (or
     columns) of the boolean ``mask`` are kept, as ``anndata:select`` then ``anndata:sort`` would; a mask selecting
     nothing is refused. With ``target``, the cells are written to that zarr store, as ``anndata:write`` writes, and
-    read back with every array backed, for data larger than memory: only obs is sorted in memory, and X, the layers and
-    obsm are copied a block of cells at a time, each block of a backed array about ``budget`` per dask thread. A block
-    is ``budget`` / bytes per row rows, at least 1; a CSR row counts its average stored data and indices. obsp is
-    permuted in memory. The result holds the same values with or without ``target``.
+    read back with every array backed, for data larger than memory. The result holds the same values with or without ``target``.
 
     Parameters
     ----------
@@ -244,8 +238,7 @@ def sort(
     -----
     Without ``target``, takes fields in memory, lazy or backed, and the result is in memory: lazy and backed fields
     are read. With ``target``, X, the layers and obsm are in memory or backed (dense or CSR); lazy X, layers and obsm
-    are refused (load them backed); obsp must be in memory. A backed array is read a block of rows at a time, so it is
-    never in memory whole, and the result is backed. Dtypes are kept.
+    are refused (load them backed); obsp must be in memory; the result is backed. Dtypes are kept.
 
     Examples
     --------
@@ -356,8 +349,7 @@ def concat(
 
     Notes
     -----
-    Arrays are in memory or lazy: backed members are refused. The members' arrays are concatenated into new ones, as
-    anndata's ``concat`` does for each representation.
+    Arrays are in memory or lazy: backed members are refused.
 
     Examples
     --------

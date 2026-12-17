@@ -32,8 +32,7 @@ def _check_materialized(use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | Mul
 def add_materialized(adata: ad.AnnData, *, use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc):
     """``use`` read into memory as ``out``: the same layout and dtype.
 
-    A dask array is computed, an AnnData sparse dataset read with ``to_memory``, a zarr array read whole; the values
-    are the stored ones, unchanged. A ``use`` already in memory is copied.
+    The values are the stored ones, unchanged; a ``use`` already in memory is copied.
 
     Parameters
     ----------
@@ -44,8 +43,7 @@ def add_materialized(adata: ad.AnnData, *, use: LayerAcc | MultiAcc | GraphAcc, 
 
     Notes
     -----
-    Takes ``use`` in memory, lazy or backed, and loads all of it into memory: a dense array stays dense, a sparse one
-    sparse in its format, in its dtype.
+    Takes ``use`` in memory, lazy or backed.
 
     Examples
     --------

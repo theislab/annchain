@@ -131,9 +131,7 @@ def add_hvg(
 
     Notes
     -----
-    A backed ``use`` is refused. scanpy gets only the fitted rows of ``use`` and the batch, so ``adata`` is not
-    changed. With ``batch``, a lazy ``use``'s fitted rows are read into memory once: scanpy would read them three
-    times per batch. Ties at the cutoff can give more than ``n_top`` genes.
+    A backed ``use`` is refused, and ``adata`` is not changed. Ties at the cutoff can give more than ``n_top`` genes.
 
     Examples
     --------
@@ -179,8 +177,8 @@ def add_pca(
     """Fit PCA on selected rows and project all rows.
 
     scanpy's PCA (``svd_solver="covariance_eigh"``, ``dtype="float64"``) of ``use`` over the ``mask_var`` columns,
-    fitted on the ``mask_obs`` rows; every row is projected as ``(x - mean) @ loadings``, without densifying a sparse
-    ``x``. ``n_comps`` is capped by the number of fitted rows and of ``mask_var`` columns; fewer than 2 fitted rows, or
+    fitted on the ``mask_obs`` rows; every row is projected as ``(x - mean) @ loadings``.
+    ``n_comps`` is capped by the number of fitted rows and of ``mask_var`` columns; fewer than 2 fitted rows, or
     no ``mask_var`` column, are refused. The loadings are zero outside ``mask_var``; ``uns`` keeps the mean (zero
     outside ``mask_var``) and the explained variance ratio. Lazy and backed ``use`` give the in-memory projection up to
     each component's sign and floating-point rounding.
@@ -200,10 +198,7 @@ def add_pca(
 
     Notes
     -----
-    Takes ``use`` in memory, lazy, or backed. Computes in float64, on a float64 copy of ``use`` (of each block, for a
-    dask array). A sparse ``use`` stays sparse. Dask arrays are read in blocks of whole rows of dask's
-    ``array.chunk-size`` (128 MiB by default) per worker. Dask CSC blocks and an AnnData sparse dataset handle are
-    loaded into memory for the selected columns. Writes the projection as float32, the loadings and the mean as float64.
+    Takes ``use`` in memory, lazy, or backed. Writes the projection as float32, the loadings and the mean as float64.
 
     Examples
     --------
@@ -292,8 +287,7 @@ def add_zscore(
     Notes
     -----
     Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (read it with
-    ``anndata:add_materialized``). Densifies ``use`` into a float64 copy. Writes ``out`` as float32, the mean and std
-    as float64.
+    ``anndata:add_materialized``). Writes ``out`` as float32, the mean and std as float64.
 
     Examples
     --------
@@ -355,8 +349,7 @@ def add_whitening(
     Notes
     -----
     Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (read it with
-    ``anndata:add_materialized``). Densifies ``use`` into a float64 copy and computes a columns-by-columns covariance.
-    Writes ``out`` as float32, the mean and matrices as float64.
+    ``anndata:add_materialized``). Writes ``out`` as float32, the mean and matrices as float64.
 
     Examples
     --------

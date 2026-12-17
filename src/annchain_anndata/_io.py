@@ -173,8 +173,7 @@ def load(
 ):
     """``fields`` of a base and its stores (``source``: ``[base, *stores]``) as one AnnData.
 
-    Each store is read with anndata-utils' ``read_anndata``, its arrays opened with zarrs' codec pipeline (a lazy
-    array, opened when it is computed, uses zarr's); the obs and var names are the base's. Each field is read into
+    The obs and var names are the base's. Each field is read into
     memory, or ``lazy`` as a dask array, or ``backed``: left on disk as a zarr array or a sparse dataset. Its values are
     the same whichever way it is read. Checking a plan compares each store's shape with the base's, from metadata; the
     names are not compared, so a store of the same cells in another order is not detected.
@@ -190,8 +189,7 @@ def load(
 
     Notes
     -----
-    The base is zarr or ``.h5ad``; its stores are zarr stores written by ``anndata:write``. A field neither lazy nor
-    backed is read whole into memory; obs and var columns always are. Lazy and backed fields are arrays (X, layers,
+    The base is zarr or ``.h5ad``; its stores are zarr stores written by ``anndata:write``. Lazy and backed fields are arrays (X, layers,
     obsm, varm, obsp, varp) of zarr stores, not of an ``.h5ad`` file: anything else is refused before anything is
     read. Reading every field (``fields`` ``None``) of a base with ``.raw`` is refused. Arrays keep their stored dtype.
 

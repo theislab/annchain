@@ -117,8 +117,7 @@ def add_spatial_neighbors_knn(
 
     Notes
     -----
-    The coordinates are dense (numpy, zarr, or dask of numpy blocks) and read into memory; both graphs are built in
-    memory.
+    The coordinates are dense: numpy, zarr, or dask of numpy blocks.
 
     Examples
     --------
@@ -168,8 +167,7 @@ def add_spatial_neighbors_radius(
 
     Notes
     -----
-    The coordinates are dense (numpy, zarr, or dask of numpy blocks) and read into memory; both graphs are built in
-    memory.
+    The coordinates are dense: numpy, zarr, or dask of numpy blocks.
 
     Examples
     --------
@@ -215,8 +213,7 @@ def add_spatial_neighbors_delaunay(
 
     Notes
     -----
-    The coordinates are dense (numpy, zarr, or dask of numpy blocks) and read into memory; both graphs are built in
-    memory.
+    The coordinates are dense: numpy, zarr, or dask of numpy blocks.
 
     Examples
     --------
