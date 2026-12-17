@@ -11,10 +11,11 @@ from typing import Any
 import anndata as ad
 import dask.array as da
 import numpy as np
+import pandas as pd
 import scipy.sparse as sp
 from annchain import step
 from annchain.fields.utils import format_field
-from anndata.acc import AdRef, GraphAcc, LayerAcc, MultiAcc
+from anndata.acc import A, AdRef, GraphAcc, LayerAcc, MultiAcc
 from fast_array_utils import stats
 from fast_array_utils import types as fau
 
@@ -125,11 +126,14 @@ def add_hvg(
     mask_obs
         A boolean ``obs`` column: fit on these rows only. Without it, every row.
     batch
-        An ``obs`` column: genes are ranked within each batch and merged, as scanpy does.
+        An ``obs`` column with a value in every fitted row: genes are ranked within each batch and merged, as scanpy
+        does.
 
     Notes
     -----
-    A backed ``use`` is refused. scanpy computes on a view of the ``mask_obs`` rows.
+    A backed ``use`` is refused. scanpy gets only the fitted rows of ``use`` and the batch, so ``adata`` is not
+    changed. With ``batch``, a lazy ``use``'s fitted rows are read into memory once: scanpy would read them three
+    times per batch. Ties at the cutoff can give more than ``n_top`` genes.
 
     Examples
     --------
@@ -138,10 +142,22 @@ def add_hvg(
     """
     import scanpy as sc
 
-    if is_backed(adata[use]):
+    x: Any = adata[use]
+    if is_backed(x):
         raise TypeError(f"{format_field(path(use))} is backed; load it lazy, or into memory")
-    fit = adata if mask_obs is None else adata[_rows(adata, mask_obs)]
-    hvg = sc.pp.highly_variable_genes(fit, use=use, batch=batch, n_top_genes=n_top, flavor=flavor, out=True)
+    rows = _rows(adata, mask_obs)
+    fit = ad.AnnData(x if rows.all() else x[np.flatnonzero(rows)])
+    if batch is not None:
+        fit.obs["batch"] = pd.Categorical(np.asarray(adata[batch])[rows])
+        if fit.obs["batch"].isna().any():
+            raise ValueError(f"batch {format_field(path(batch))} has no value in some fitted rows")
+        if isinstance(
+            fit.X, fau.DaskArray
+        ):  # ponytail: holds the fitted rows in memory; scanpy reads lazy X 3x a batch
+            fit.X = fit.X.compute()
+    hvg = sc.pp.highly_variable_genes(
+        fit, batch=None if batch is None else A.obs["batch"], n_top_genes=n_top, flavor=flavor, out=True
+    )
     HANDLER.put(adata, out, hvg["highly_variable"].to_numpy(dtype=bool))
 
 

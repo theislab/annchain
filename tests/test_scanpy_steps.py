@@ -139,8 +139,10 @@ def test_hvg_are_scanpys_on_the_fitted_rows(tmp_path, mode, batch, flavor):
     adata = lognormalized()
     adata.write_zarr(path := tmp_path / "x.zarr")
     loaded = load(InputPaths(path), **({} if mode == "memory" else {"lazy": [["layers", None]]}))
+    loaded.obs["batch"] = loaded.obs["batch"].astype(str)  # as anndata:write keeps it: scanpy would make it categorical
     mask = ["obs", "fit"]
     add_hvg(loaded, use=["layers", None], out=["var", "hvg"], n_top=10, flavor=flavor, mask_obs=mask, batch=batch)
+    assert loaded.obs["batch"].dtype == "str"
     fit = adata[adata.obs["fit"].to_numpy()].copy()
     sc.pp.highly_variable_genes(fit, n_top_genes=10, flavor=flavor, batch=None if batch is None else A.obs["batch"])
     assert loaded.var["hvg"].dtype == bool
@@ -155,6 +157,33 @@ def test_hvg_without_a_mask_fit_every_row():
     add_hvg(adata, use=["layers", None], out=["var", "hvg"], n_top=10)
     sc.pp.highly_variable_genes(everyone, n_top_genes=10)
     np.testing.assert_array_equal(adata.var["hvg"], everyone.var["highly_variable"])
+
+
+def test_hvg_with_batches_and_no_mask_leave_obs_alone():
+    adata, everyone = lognormalized(), lognormalized()
+    add_hvg(adata, use=["layers", None], out=["var", "hvg"], n_top=10, batch=["obs", "batch"])
+    sc.pp.highly_variable_genes(everyone, n_top_genes=10, batch=A.obs["batch"])
+    np.testing.assert_array_equal(adata.var["hvg"], everyone.var["highly_variable"])
+    assert adata.obs["batch"].dtype == "str"
+
+
+def test_hvg_with_batches_read_a_lazy_input_once(tmp_path, reads):
+    adata = lognormalized()
+    adata.write_zarr(path := tmp_path / "x.zarr")
+    loaded = load(InputPaths(path), lazy=[["layers", None]])
+    reads.clear()
+    add_hvg(loaded, use=["layers", None], out=["var", "hvg"], n_top=10, batch=["obs", "batch"])
+    assert sum(n for p, n in reads if p == "X/data") == adata.X.nnz
+
+
+def test_hvg_refuse_fitted_rows_without_a_batch():
+    adata = lognormalized()
+    adata.obs["batch"] = adata.obs["batch"].where(~adata.obs["fit"] | (np.arange(adata.n_obs) > 0))
+    adata.obs.loc[adata.obs_names[0], "fit"] = True
+    with pytest.raises(ValueError, match="no value in some fitted rows"):
+        add_hvg(
+            adata, use=["layers", None], out=["var", "hvg"], n_top=10, mask_obs=["obs", "fit"], batch=["obs", "batch"]
+        )
 
 
 def test_hvg_refuse_a_backed_input(tmp_path):

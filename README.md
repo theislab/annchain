@@ -195,7 +195,8 @@ an obs column (whose categories also include `none`).
 - `flavor` (default `seurat`): `seurat` or `cell_ranger` on log-normalized data, `seurat_v3` on counts (needs
   scikit-misc).
 - `mask_obs` (default none): a boolean obs column; fit on these rows only.
-- `batch` (default none): an obs column; genes are ranked within each batch and merged, as scanpy does.
+- `batch` (default none): an obs column with a value in every fitted row; genes are ranked within each batch and
+  merged, as scanpy does. A lazy `use` is read into memory once for it.
 
 `anndata:add_normalized`: input `adata`.
 
