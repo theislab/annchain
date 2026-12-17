@@ -407,10 +407,10 @@ def test_concat_takes_in_memory_and_lazy_members_not_backed_ones(base):
     assert concat(frames, index_unique="-").obsm["df"].shape == (440, 1)
 
 
-def test_loading_and_writing_need_neither_scanpy_nor_scikit_learn(tmp_path):
+def test_loading_and_writing_need_no_extra(tmp_path):
     code = f"""
 import sys
-sys.modules["scanpy"] = sys.modules["sklearn"] = None
+sys.modules["scanpy"] = sys.modules["sklearn"] = sys.modules["squidpy"] = None
 import anndata as ad, numpy as np, annchain_anndata
 annchain_anndata.write(ad.AnnData(np.ones((2, 2))), target={str(tmp_path / "a.zarr")!r})
 """

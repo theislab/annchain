@@ -34,6 +34,8 @@ optional-dependencies.scanpy = [
   "scanpy>=1.13",
   "scikit-learn>=1.9.1",
 ]  # add_hvg (batch=), add_normalized, add_pca, add_zscore
+# squidpy:add_spatial_neighbors_*; 1.8.5 no longer imports from scanpy.io (scverse/squidpy#1345)
+optional-dependencies.squidpy = [ "squidpy>=1.8.5" ]
 # https://docs.pypi.org/project_metadata/#project-urls
 urls.Homepage = "https://github.com/theislab/annchain-anndata"
 urls.Source = "https://github.com/theislab/annchain-anndata"
@@ -65,10 +67,10 @@ envs.hatch-check-code.scripts.lint-fix = "prek run -a --no-group=format --no-gro
 envs.hatch-check-fmt.dependencies = [ "prek" ]
 envs.hatch-check-fmt.scripts.format-check = "echo 'try `hatch check fmt --fix`'; false"
 envs.hatch-check-fmt.scripts.format-fix = "prek run -a --group=format --no-group=typecheck"
-envs.hatch-check-types.features = [ "scanpy" ]
+envs.hatch-check-types.features = [ "scanpy", "squidpy" ]
 envs.hatch-check-types.scripts.check = [ "mypy" ]
 envs.hatch-check-types.dependency-groups = [ "typecheck", "test" ]
-envs.hatch-test.features = [ "scanpy" ]
+envs.hatch-test.features = [ "scanpy", "squidpy" ]
 envs.hatch-test.matrix = [
   # Test the lowest and highest supported Python versions with normal deps
   { deps = [ "stable" ], python = [ "3.13", "3.14" ] },
@@ -125,7 +127,7 @@ lint.preview = true
 
 [tool.mypy]
 files = [ "src", "tests" ]
-overrides = [ { module = [ "h5py", "scanpy", "sklearn.*" ], ignore_missing_imports = true } ]
+overrides = [ { module = [ "h5py", "scanpy", "sklearn.*", "squidpy" ], ignore_missing_imports = true } ]
 
 [tool.pytest]
 addopts = [
