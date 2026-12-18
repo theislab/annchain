@@ -12,7 +12,7 @@ import pandas as pd
 import scipy.sparse as sp
 from annchain_core import step
 from annchain_core.fields.utils import format_field
-from anndata.acc import AdRef, MultiAcc
+from anndata.acc import A, AdRef, MultiAcc
 from fast_array_utils import types as fau
 
 from annchain.utils import HANDLER, field_in, kind, mask, path
@@ -90,7 +90,7 @@ def _neighbors(
 def add_spatial_neighbors_knn(
     adata: ad.AnnData,
     *,
-    use: MultiAcc,
+    use: MultiAcc = A.obsm["spatial"],
     n_neighs: int = 6,
     key: str = "spatial",
     library: list[AdRef] = [],  # noqa: B006
@@ -107,7 +107,7 @@ def add_spatial_neighbors_knn(
     n_neighs
         The neighbours to connect each cell to.
     use
-        The coordinates, an obsm field.
+        The coordinates, an obsm field; ``obsm['spatial']`` unless given, where squidpy keeps them too.
     key
         The prefix of the two obsp fields written: ``{key}_connectivities`` and ``{key}_distances``.
     library
@@ -138,7 +138,7 @@ def add_spatial_neighbors_knn(
 def add_spatial_neighbors_radius(
     adata: ad.AnnData,
     *,
-    use: MultiAcc,
+    use: MultiAcc = A.obsm["spatial"],
     radius: float,
     key: str = "spatial",
     library: list[AdRef] = [],  # noqa: B006
@@ -155,7 +155,7 @@ def add_spatial_neighbors_radius(
     radius
         The distance within which cells are connected.
     use
-        The coordinates, an obsm field.
+        The coordinates, an obsm field; ``obsm['spatial']`` unless given, where squidpy keeps them too.
     key
         The prefix of the two obsp fields written: ``{key}_connectivities`` and ``{key}_distances``.
     library
@@ -181,7 +181,7 @@ def add_spatial_neighbors_radius(
 def add_spatial_neighbors_delaunay(
     adata: ad.AnnData,
     *,
-    use: MultiAcc,
+    use: MultiAcc = A.obsm["spatial"],
     radius: float | None = None,
     key: str = "spatial",
     library: list[AdRef] = [],  # noqa: B006
@@ -199,7 +199,7 @@ def add_spatial_neighbors_delaunay(
     radius
         Edges longer than this are dropped; without it, every edge is kept.
     use
-        The coordinates, an obsm field.
+        The coordinates, an obsm field; ``obsm['spatial']`` unless given, where squidpy keeps them too.
     key
         The prefix of the two obsp fields written: ``{key}_connectivities`` and ``{key}_distances``.
     library

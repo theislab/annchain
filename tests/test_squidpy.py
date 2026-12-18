@@ -162,3 +162,23 @@ def test_spatial_neighbors_name_the_missing_extra(make_tissue, monkeypatch):
     step = {"step": "squidpy:add_spatial_neighbors_knn", "inputs": {"adata": "a"}, "use": ["obsm", "spatial"]}
     with pytest.raises(PlanError, match=r"annchain\[squidpy\]"):
         Plan({"a": make_tissue()}, [step]).check()
+
+
+@pytest.mark.parametrize(
+    ("step", "params"),
+    [
+        (add_spatial_neighbors_radius, {"radius": 20}),
+        (add_spatial_neighbors_knn, {}),
+        (add_spatial_neighbors_delaunay, {}),
+    ],
+    ids=["radius", "knn", "delaunay"],
+)
+def test_coordinates_default_to_obsm_spatial(make_tissue, step, params):
+    adata, given = make_tissue(), make_tissue()
+    plan = Plan({"adata": adata}, [{"step": step.name, "inputs": {"adata": "adata"}, **params}])
+    assert plan.check()[0]["reads"]["adata"][0] == ["obsm", "spatial"]
+    assert plan.steps[0].to_dict()["use"] == ["obsm", "spatial"]  # a plan file names it, as every default
+    plan.run()
+    step(given, use=["obsm", "spatial"], **params)
+    for kind in ("connectivities", "distances"):
+        assert (adata.obsp[f"spatial_{kind}"] != given.obsp[f"spatial_{kind}"]).nnz == 0
