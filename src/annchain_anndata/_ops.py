@@ -34,16 +34,14 @@ def add_materialized(adata: ad.AnnData, *, use: LayerAcc | MultiAcc | GraphAcc, 
 
     The values are the stored ones, unchanged; a ``use`` already in memory is copied.
 
+    Takes ``use`` in memory, lazy or backed.
+
     Parameters
     ----------
     use
         The field to read, lazy or backed.
     out
         The array field to write.
-
-    Notes
-    -----
-    Takes ``use`` in memory, lazy or backed.
 
     Examples
     --------

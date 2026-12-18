@@ -88,6 +88,9 @@ def add_split_labels(
     the obs mask ``shared`` is true get ``all``: usable by every split, e.g. controls; they are left out of the groups
     drawn.
 
+    Writes a categorical column of categories ``train``, ``val``, ``test``,
+    ``all`` and ``none``.
+
     Parameters
     ----------
     out
@@ -106,11 +109,6 @@ def add_split_labels(
         The fraction of groups (or rows) drawn as val.
     seed
         The random seed.
-
-    Notes
-    -----
-    Writes a categorical column of categories ``train``, ``val``, ``test``,
-    ``all`` and ``none``.
 
     Examples
     --------
@@ -184,6 +182,9 @@ def add_mask(
     field (varm or varp for a var ``out``), and the mask is true where its row (column) has a non-zero entry: with ``anndata:select``'s ``mask``, it drops cells with no expression. The mask is
     the same for every representation of ``use``.
 
+    Without ``values``, ``use`` is in memory, lazy, or backed as a dense array or CSR; a backed CSC array is refused.
+    Writes a numpy ``bool`` array.
+
     Parameters
     ----------
     use
@@ -194,11 +195,6 @@ def add_mask(
         The values for which the mask is true.
     block_rows
         Rows of a backed ``use`` read at a time.
-
-    Notes
-    -----
-    Without ``values``, ``use`` is in memory, lazy, or backed as a dense array or CSR; a backed CSC array is refused.
-    Writes a numpy ``bool`` array.
 
     Examples
     --------
