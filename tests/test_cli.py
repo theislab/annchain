@@ -1,3 +1,4 @@
+from importlib.metadata import entry_points
 from pathlib import Path
 
 import anndata as ad
@@ -5,31 +6,49 @@ import numpy as np
 import pytest
 import yaml
 
-from annchain._cli import main
+main = entry_points(group="console_scripts")["annchain"].load()  # the command as installed
 
 
 def chain_file(base: Path, folder: Path) -> Path:
     """Two plans: `prep` masks the controls into a store; `use` reads the dataset and that store as one AnnData."""
-    load = lambda fields: {"step": "anndata:load", "inputs": {"source": "raw"}, "fields": fields}  # noqa: E731
+    load = lambda fields: {"step": "anndata:load", "inputs": {"source": "raw"}, "fields": fields}
     plans = {
         "prep": {
             "inputs": {"raw": str(base)},
             "steps": [
                 load([["obs", "drug"]]),
-                {"step": "anndata:add_mask", "inputs": {"adata": "adata"}, "use": ["obs", "drug"],
-                 "values": ["control"], "out": ["obs", "is_control"]},  # fmt: skip
-                {"step": "anndata:write", "inputs": {"adata": "adata"}, "target": "mask.zarr",
-                 "fields": [["obs", "is_control"]]},  # fmt: skip
+                {
+                    "step": "anndata:add_mask",
+                    "inputs": {"adata": "adata"},
+                    "use": ["obs", "drug"],
+                    "values": ["control"],
+                    "out": ["obs", "is_control"],
+                },  # fmt: skip
+                {
+                    "step": "anndata:write",
+                    "inputs": {"adata": "adata"},
+                    "target": "mask.zarr",
+                    "fields": [["obs", "is_control"]],
+                },  # fmt: skip
             ],
         },
         "use": {
             "inputs": {"raw": [str(base), "mask.zarr"]},
             "steps": [
                 load([["obs", "drug"], ["obs", "is_control"]]),
-                {"step": "anndata:add_split_labels", "inputs": {"adata": "adata"}, "out": ["obs", "split"],
-                 "group_by": [["obs", "drug"]], "shared": ["obs", "is_control"]},  # fmt: skip
-                {"step": "anndata:write", "inputs": {"adata": "adata"}, "target": "split.zarr",
-                 "fields": [["obs", "split"]]},  # fmt: skip
+                {
+                    "step": "anndata:add_split_labels",
+                    "inputs": {"adata": "adata"},
+                    "out": ["obs", "split"],
+                    "group_by": [["obs", "drug"]],
+                    "shared": ["obs", "is_control"],
+                },  # fmt: skip
+                {
+                    "step": "anndata:write",
+                    "inputs": {"adata": "adata"},
+                    "target": "split.zarr",
+                    "fields": [["obs", "split"]],
+                },  # fmt: skip
             ],
         },
     }
@@ -105,4 +124,3 @@ def test_the_cli_says_what_is_wrong(argv, message, base, tmp_path):
     files = {"chain": chain_file(base, tmp_path), "broken": broken}
     with pytest.raises(SystemExit, match=message):
         main([a.format(**files) for a in argv])
-
