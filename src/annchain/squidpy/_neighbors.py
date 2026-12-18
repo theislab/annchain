@@ -119,12 +119,8 @@ def add_spatial_neighbors_knn(
 
     Examples
     --------
-    - step: "squidpy:add_spatial_neighbors_knn"
-      inputs: {adata: adata}
-      use: [obsm, spatial]
-      library: [[obs, sample], [obs, fov]]
-      mask_obs: [obs, expressed]
-      key: knn
+    - {step: "squidpy:add_spatial_neighbors_knn", inputs: {adata: adata}, use: [obsm, spatial],
+       library: [[obs, sample], [obs, fov]], mask_obs: [obs, expressed], key: knn}
     """
     _neighbors(adata, use, library, mask_obs, key, "spatial_neighbors_knn", n_neighs=n_neighs)
 
