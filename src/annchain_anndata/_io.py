@@ -178,6 +178,10 @@ def load(
     the same whichever way it is read. Checking a plan compares each store's shape with the base's, from metadata; the
     names are not compared, so a store of the same cells in another order is not detected.
 
+    The base is zarr or ``.h5ad``; its stores are zarr stores written by ``anndata:write``. Lazy and backed fields are arrays (X, layers,
+    obsm, varm, obsp, varp) of zarr stores, not of an ``.h5ad`` file: anything else is refused before anything is
+    read. Reading every field (``fields`` ``None``) of a base with ``.raw`` is refused. Arrays keep their stored dtype.
+
     Parameters
     ----------
     fields
@@ -186,12 +190,6 @@ def load(
         Fields among ``fields`` read as dask arrays.
     backed
         Fields among ``fields`` left on disk, as a zarr array or an AnnData sparse dataset.
-
-    Notes
-    -----
-    The base is zarr or ``.h5ad``; its stores are zarr stores written by ``anndata:write``. Lazy and backed fields are arrays (X, layers,
-    obsm, varm, obsp, varp) of zarr stores, not of an ``.h5ad`` file: anything else is refused before anything is
-    read. Reading every field (``fields`` ``None``) of a base with ``.raw`` is refused. Arrays keep their stored dtype.
 
     Examples
     --------
@@ -250,16 +248,14 @@ def write(adata: ad.AnnData, *, target: OutputPath, fields: list[AdRef | RefAcc 
     anndata's ``write_zarr``, with zarrs' codec pipeline and anndata's ``auto_shard_zarr_v3`` setting on. Strings are
     not converted to categoricals, since converting changes ``adata`` in place.
 
+    Takes fields in memory, lazy or backed, and writes each in its dtype.
+
     Parameters
     ----------
     target
         The zarr store to write, not an ``.h5ad`` file. It must not exist: a target is never replaced.
     fields
         The fields to write; ``None`` writes every field.
-
-    Notes
-    -----
-    Takes fields in memory, lazy or backed, and writes each in its dtype.
 
     Examples
     --------

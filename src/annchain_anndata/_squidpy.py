@@ -100,6 +100,8 @@ def add_spatial_neighbors_knn(
 
     squidpy's ``gr.spatial_neighbors_knn``. Each library needs more than ``n_neighs`` cells.
 
+    The coordinates are dense: numpy, zarr, or dask of numpy blocks.
+
     Parameters
     ----------
     n_neighs
@@ -114,10 +116,6 @@ def add_spatial_neighbors_knn(
     mask_obs
         A boolean obs column: only these rows are connected. Rows outside it, or with a ``library`` value missing, get
         no neighbours.
-
-    Notes
-    -----
-    The coordinates are dense: numpy, zarr, or dask of numpy blocks.
 
     Examples
     --------
@@ -150,6 +148,8 @@ def add_spatial_neighbors_radius(
 
     squidpy's ``gr.spatial_neighbors_radius``, with ``radius`` in the coordinates' units.
 
+    The coordinates are dense: numpy, zarr, or dask of numpy blocks.
+
     Parameters
     ----------
     radius
@@ -164,10 +164,6 @@ def add_spatial_neighbors_radius(
     mask_obs
         A boolean obs column: only these rows are connected. Rows outside it, or with a ``library`` value missing, get
         no neighbours.
-
-    Notes
-    -----
-    The coordinates are dense: numpy, zarr, or dask of numpy blocks.
 
     Examples
     --------
@@ -196,6 +192,8 @@ def add_spatial_neighbors_delaunay(
     squidpy's ``gr.spatial_neighbors_delaunay``. Each library needs cells that span the coordinates' dimensions (in
     2D, not all on a line).
 
+    The coordinates are dense: numpy, zarr, or dask of numpy blocks.
+
     Parameters
     ----------
     radius
@@ -210,10 +208,6 @@ def add_spatial_neighbors_delaunay(
     mask_obs
         A boolean obs column: only these rows are connected. Rows outside it, or with a ``library`` value missing, get
         no neighbours.
-
-    Notes
-    -----
-    The coordinates are dense: numpy, zarr, or dask of numpy blocks.
 
     Examples
     --------

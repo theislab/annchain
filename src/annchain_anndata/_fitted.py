@@ -112,6 +112,8 @@ def add_hvg(
 
     scanpy's ``highly_variable_genes`` with ``n_top_genes=n_top`` and ``flavor``, in memory or lazy.
 
+    A backed ``use`` is refused, and ``adata`` is not changed. Ties at the cutoff can give more than ``n_top`` genes.
+
     Parameters
     ----------
     use
@@ -128,10 +130,6 @@ def add_hvg(
     batch
         An ``obs`` column with a value in every fitted row: genes are ranked within each batch and merged, as scanpy
         does.
-
-    Notes
-    -----
-    A backed ``use`` is refused, and ``adata`` is not changed. Ties at the cutoff can give more than ``n_top`` genes.
 
     Examples
     --------
@@ -183,6 +181,8 @@ def add_pca(
     outside ``mask_var``) and the explained variance ratio. Lazy and backed ``use`` give the in-memory projection up to
     each component's sign and floating-point rounding.
 
+    Takes ``use`` in memory, lazy, or backed. Writes the projection as float32, the loadings and the mean as float64.
+
     Parameters
     ----------
     use
@@ -195,10 +195,6 @@ def add_pca(
         A boolean var column; fit on these columns only.
     mask_obs
         A boolean obs column; fit on these rows only.
-
-    Notes
-    -----
-    Takes ``use`` in memory, lazy, or backed. Writes the projection as float32, the loadings and the mean as float64.
 
     Examples
     --------
@@ -275,6 +271,9 @@ def add_zscore(
     constant column keeps a scale of 1, and fewer than 2 fitted rows are refused. ``uns`` keeps the mean and std, what
     ``StandardScaler.inverse_transform`` needs. A numpy or sparse ``use`` gives the same result.
 
+    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (read it with
+    ``anndata:add_materialized``). Writes ``out`` as float32, the mean and std as float64.
+
     Parameters
     ----------
     use
@@ -283,11 +282,6 @@ def add_zscore(
         A layers or obsm field, not X; its key also names the fit in ``uns``.
     mask_obs
         A boolean obs column; fit on these rows only.
-
-    Notes
-    -----
-    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (read it with
-    ``anndata:add_materialized``). Writes ``out`` as float32, the mean and std as float64.
 
     Examples
     --------
@@ -333,6 +327,9 @@ def add_whitening(
     is mapped to ``(x - mean) @ W``; ``uns`` keeps the method, mean, matrix ``W`` and its inverse. Fewer than 2 fitted
     rows are refused. A numpy or sparse ``use`` gives the same result.
 
+    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (read it with
+    ``anndata:add_materialized``). Writes ``out`` as float32, the mean and matrices as float64.
+
     Parameters
     ----------
     use
@@ -345,11 +342,6 @@ def add_whitening(
         A boolean obs column; fit on these rows only.
     epsilon
         Added to the covariance's diagonal.
-
-    Notes
-    -----
-    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (read it with
-    ``anndata:add_materialized``). Writes ``out`` as float32, the mean and matrices as float64.
 
     Examples
     --------

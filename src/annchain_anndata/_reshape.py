@@ -69,6 +69,8 @@ def select(
     with one list line up. Without ``names`` and ``mask``, everything is kept (a pure rename). Renaming a name that is not there, or to a name that then
     repeats, ``names`` that are not there or repeat, and selecting nothing are refused.
 
+    Takes fields in memory, lazy or backed; the result is in memory, in their dtypes.
+
     Parameters
     ----------
     axis
@@ -79,10 +81,6 @@ def select(
         A boolean field of ``axis`` that picks what to keep. Give ``names`` or ``mask``, not both.
     rename
         ``{old: new}`` names, applied before selecting.
-
-    Notes
-    -----
-    Takes fields in memory, lazy or backed; the result is in memory, in their dtypes.
 
     Examples
     --------
@@ -143,16 +141,14 @@ def select_fields(
     and DataFrames, dicts and lists (in obsm or uns) deep-copied, so a change to them in place is lost rather than
     refused.
 
+    Takes fields in memory, lazy or backed; arrays are shared, in their representation and dtype.
+
     Parameters
     ----------
     keep
         The fields to keep; ``None`` keeps every field.
     drop
         Fields of ``keep`` to leave out, such as ``[[layers, null]]`` for all but X.
-
-    Notes
-    -----
-    Takes fields in memory, lazy or backed; arrays are shared, in their representation and dtype.
 
     Examples
     --------
@@ -221,6 +217,10 @@ def sort(
     nothing is refused. With ``target``, the cells are written to that zarr store, as ``anndata:write`` writes, and
     read back with every array backed, for data larger than memory. The result holds the same values with or without ``target``.
 
+    Without ``target``, takes fields in memory, lazy or backed, and the result is in memory: lazy and backed fields
+    are read. With ``target``, X, the layers and obsm are in memory or backed (dense or CSR); lazy X, layers and obsm
+    are refused (load them backed); obsp must be in memory; the result is backed. Dtypes are kept.
+
     Parameters
     ----------
     by
@@ -233,12 +233,6 @@ def sort(
     budget
         With ``target``, about how many bytes a block of a backed array takes: a size with units, parsed with pint.
         Without ``target``, ``budget`` is unused.
-
-    Notes
-    -----
-    Without ``target``, takes fields in memory, lazy or backed, and the result is in memory: lazy and backed fields
-    are read. With ``target``, X, the layers and obsm are in memory or backed (dense or CSR); lazy X, layers and obsm
-    are refused (load them backed); obsp must be in memory; the result is backed. Dtypes are kept.
 
     Examples
     --------
@@ -338,6 +332,8 @@ def concat(
     has, ``"outer"`` all of them; ``index_unique`` joins a row's name and its member's key to make the names unique.
     Without it, names repeated across members are refused.
 
+    Arrays are in memory or lazy: backed members are refused.
+
     Parameters
     ----------
     label
@@ -346,10 +342,6 @@ def concat(
         ``inner`` keeps what every member has, ``outer`` everything.
     index_unique
         A separator joining a row's name and its member's key, such as ``"-"``.
-
-    Notes
-    -----
-    Arrays are in memory or lazy: backed members are refused.
 
     Examples
     --------
