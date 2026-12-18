@@ -29,6 +29,7 @@ dependencies = [
   "numpy",
   "pandas",
   "pint",
+  "pyyaml",
   "scipy",
   "zarr>=3.1.4",
   "zarrs",
@@ -39,10 +40,11 @@ optional-dependencies.scanpy = [
 ]  # add_hvg (batch=), add_normalized, add_pca, add_zscore
 # squidpy:add_spatial_neighbors_*; 1.8.5 no longer imports from scanpy.io (scverse/squidpy#1345)
 optional-dependencies.squidpy = [ "squidpy>=1.8.5" ]
-# https://docs.pypi.org/project_metadata/#project-urls
 urls.Documentation = "https://annchain.readthedocs.io/"
 urls.Homepage = "https://github.com/theislab/annchain"
 urls.Source = "https://github.com/theislab/annchain"
+# https://docs.pypi.org/project_metadata/#project-urls
+scripts.annchain = "annchain._cli:main"
 entry-points."annchain.steps".annchain = "annchain"
 entry-points."annchain.types"."anndata:anndata" = "annchain"
 
@@ -63,6 +65,7 @@ typecheck = [
   "mypy",
   "pandas-stubs",
   "scipy-stubs",
+  "types-pyyaml",
 ]
 
 [tool.hatch]

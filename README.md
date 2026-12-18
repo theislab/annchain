@@ -28,6 +28,10 @@ PlanError: step 2 (anndata:add_normalized): reads ['[layers, counts]'] of 'adata
 step 3 (anndata:add_pca): reads ['[var, hvg]'] of 'adata', which no input or earlier step provides
 ```
 
+From a shell or a workflow engine, the `annchain` command does the same: `annchain check plan.yaml`, then
+`annchain chain -f plan.yaml`; `annchain list` shows the installed steps and `annchain bind STEP --set KEY=VALUE`
+what one reads and writes. It uses only annchain-core’s public API.
+
 - [Documentation](https://annchain.readthedocs.io): every step, fields, bases and stores.
 - [annchain-core](https://github.com/theislab/annchain-core): the engine, the plans and the checks.
 - [Specification](https://github.com/theislab/annchain-core/blob/main/docs/spec.md): what annchain guarantees and what it requires of a step.
