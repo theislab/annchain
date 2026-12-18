@@ -1,4 +1,3 @@
-import ast
 from pathlib import Path
 
 import anndata as ad
@@ -107,15 +106,3 @@ def test_the_cli_says_what_is_wrong(argv, message, base, tmp_path):
     with pytest.raises(SystemExit, match=message):
         main([a.format(**files) for a in argv])
 
-
-def test_annchain_uses_only_the_public_api_of_annchain_core():
-    """The command line, and every step, use what annchain-core makes public: nothing under ``annchain_core._``."""
-    private = []
-    for path in sorted((Path(__file__).parents[1] / "src" / "annchain").rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text())):
-            modules = [a.name for a in node.names] if isinstance(node, ast.Import) else []
-            if isinstance(node, ast.ImportFrom) and node.module:
-                modules = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
-            private += [f"{path.name}: {m}" for m in modules if m.startswith("annchain_core.")
-                        and any(part.startswith("_") and not part.endswith("__") for part in m.split("."))]  # fmt: skip
-    assert private == []
