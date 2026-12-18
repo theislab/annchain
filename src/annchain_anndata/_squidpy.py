@@ -1,4 +1,4 @@
-"""squidpy's spatial neighbour steps (``annchain-anndata[squidpy]``)."""
+"""squidpy's spatial neighbour steps (``annchain[squidpy]``)."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def _check_spatial_neighbors(use: MultiAcc, library: list[AdRef], mask_obs: AdRe
     if len(set(paths)) < len(paths):
         raise ValueError(f"library repeats a column: {[list(p) for p in paths]}")
     if importlib.util.find_spec("squidpy") is None:
-        raise ImportError("squidpy's steps need squidpy: pip install 'annchain-anndata[squidpy]'")
+        raise ImportError("squidpy's steps need squidpy: pip install 'annchain[squidpy]'")
 
 
 def _check_delaunay(use: MultiAcc, library: list[AdRef], mask_obs: AdRef | None, radius: float | None) -> None:
