@@ -18,13 +18,13 @@ from typing import Any, NamedTuple, cast
 import anndata as ad
 import pandas as pd
 import zarr
-from annchain import InputPaths, OutputPath, register_type, step
-from annchain.fields import SameFieldsAs
-from annchain.fields.utils import field_is_under, field_is_under_any, fields_under_none, format_field
+from annchain_core import InputPaths, OutputPath, register_type, step
+from annchain_core.fields import SameFieldsAs
+from annchain_core.fields.utils import field_is_under, field_is_under_any, fields_under_none, format_field
 from anndata.acc import AdRef, MapAcc, RefAcc
 from anndata_utils import read_anndata
 
-from annchain_anndata.utils import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS, accessor, path
+from annchain.utils import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS, accessor, path
 
 H5 = (".h5ad", ".h5")
 

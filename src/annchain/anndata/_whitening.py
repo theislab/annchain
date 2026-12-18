@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import anndata as ad
 import numpy as np
-from annchain import step
+from annchain_core import step
 from anndata.acc import AdRef, GraphAcc, LayerAcc, MultiAcc
 
-from annchain_anndata.utils import HANDLER, check_fit_in_shape, dense, fitted_rows, path
+from annchain.utils import HANDLER, check_fit_in_shape, dense, fitted_rows, path
 
 
 def _check_whitening(

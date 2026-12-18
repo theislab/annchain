@@ -13,8 +13,8 @@ from typing import Any
 import anndata as ad
 import numpy as np
 import pandas as pd
-from annchain import register_type
-from annchain.fields.utils import field_is_under_any, format_field
+from annchain_core import register_type
+from annchain_core.fields.utils import field_is_under_any, format_field
 from anndata.acc import A, AdRef, DFAcc, MapAcc, RefAcc
 from fast_array_utils import types as fau
 
@@ -130,7 +130,7 @@ def _read_only(value: Any) -> Any:
 
 
 class AnnDataFieldHandler:
-    """The :class:`annchain.fields.FieldHandler` of AnnData: steps get :mod:`anndata.acc` accessors."""
+    """The :class:`annchain_core.fields.FieldHandler` of AnnData: steps get :mod:`anndata.acc` accessors."""
 
     field_types = (AdRef, RefAcc, MapAcc)
 

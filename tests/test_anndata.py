@@ -11,13 +11,13 @@ import pandas as pd
 import pytest
 import scipy.sparse as sp
 import zarr
-from annchain import Chain, InputPaths, OutputPath, Plan, PlanError, step
+from annchain_core import Chain, InputPaths, OutputPath, Plan, PlanError, step
 from anndata.acc import AdRef
 from zarrs import ZarrsCodecPipeline
 
-from annchain_anndata import HANDLER, add_materialized, concat, select, select_fields, sort
-from annchain_anndata import load as load_step
-from annchain_anndata import write as write_step
+from annchain import HANDLER, add_materialized, concat, select, select_fields, sort
+from annchain import load as load_step
+from annchain import write as write_step
 
 
 def load(source="cells", **params):
@@ -411,8 +411,8 @@ def test_loading_and_writing_need_no_extra(tmp_path):
     code = f"""
 import sys
 sys.modules["scanpy"] = sys.modules["sklearn"] = sys.modules["squidpy"] = None
-import anndata as ad, numpy as np, annchain_anndata
-annchain_anndata.write(ad.AnnData(np.ones((2, 2))), target={str(tmp_path / "a.zarr")!r})
+import anndata as ad, numpy as np, annchain
+annchain.write(ad.AnnData(np.ones((2, 2))), target={str(tmp_path / "a.zarr")!r})
 """
     subprocess.run([sys.executable, "-c", code], check=True)
 

@@ -5,10 +5,10 @@ import pandas as pd
 import pytest
 import scanpy as sc
 import scipy.sparse as sp
-from annchain import InputPaths, Plan, get_step
+from annchain_core import InputPaths, Plan, get_step
 from anndata.acc import A
 
-from annchain_anndata import (
+from annchain import (
     add_hvg,
     add_mask,
     add_normalized,

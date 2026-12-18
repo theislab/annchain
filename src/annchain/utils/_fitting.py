@@ -7,7 +7,7 @@ import numpy as np
 from anndata.acc import AdRef, GraphAcc, LayerAcc, MultiAcc
 from fast_array_utils import types as fau
 
-from annchain_anndata.utils._fields import ARRAY_SLOTS, check_out_fits_use, field_in, in_memory, mask, path
+from annchain.utils._fields import ARRAY_SLOTS, check_out_fits_use, field_in, in_memory, mask, path
 
 
 def dense(adata: ad.AnnData, use: LayerAcc | MultiAcc | GraphAcc) -> np.ndarray:

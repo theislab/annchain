@@ -1,10 +1,10 @@
 import numpy as np
 import pandas as pd
 import pytest
-from annchain import InputPaths, get_step
+from annchain_core import InputPaths, get_step
 from anndata.acc import A
 
-from annchain_anndata import (
+from annchain import (
     add_mask,
     add_pca,
     add_split_labels,
@@ -12,7 +12,7 @@ from annchain_anndata import (
     add_zscore,
     select,
 )
-from annchain_anndata import load as load_step
+from annchain import load as load_step
 
 
 def test_split_labels_hold_out_whole_groups(adata):

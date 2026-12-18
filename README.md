@@ -9,8 +9,9 @@ AnnData is named by a JSON list: `[obsm, pca]`, `[obs, drug]` for a column, `[la
 pip install "annchain[scanpy]"
 ```
 
-This installs the engine, `annchain-core`, with it: `import annchain` is the engine and `import annchain_anndata` these
-steps. They were released as `annchain-extra` 0.1.0 and `annchain-anndata` 0.1.1; `annchain` 0.5 and earlier was the
+This installs the engine, `annchain-core`, with it. `import annchain` gives both: the engine’s API (`annchain.Plan`,
+`annchain.step`, …, from `annchain_core`) and these steps; `import annchain_anndata`, the old name, still works for
+now and warns. They were released as `annchain-extra` 0.1.0 and `annchain-anndata` 0.1.1; `annchain` 0.5 and earlier was the
 engine alone, so upgrade from it in a fresh environment. The `scanpy` extra adds scanpy (1.13 or later) and
 scikit-learn, for `add_hvg`, `add_normalized`, `add_pca` and `add_zscore`; the `squidpy` extra adds squidpy, for
 `squidpy:add_spatial_neighbors_knn`, `_radius` and `_delaunay`.
@@ -69,7 +70,7 @@ holds the obs and var names, so it can also be read as a base.
 
 ## Steps
 
-In Python each step is a function of `annchain_anndata` with the same name: `annchain_anndata.add_pca` is
+In Python each step is a function of `annchain` with the same name: `annchain.add_pca` is
 `anndata:add_pca`. Its data inputs come first; the parameters below are keyword arguments. A parameter without a
 default is required. `annchain bind STEP --set KEY=VALUE ...` shows what a step reads and writes with given parameters.
 
