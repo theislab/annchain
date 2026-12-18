@@ -3,8 +3,8 @@ build-backend = "hatchling.build"
 requires = [ "hatch-vcs", "hatchling" ]
 
 [project]
-name = "annchain-anndata"
-description = "AnnData for annchain: its type, load, write, reshaping and analysis steps"
+name = "annchain"
+description = "annchain for AnnData: its type, load, write, reshaping and analysis steps"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.13"
@@ -17,7 +17,7 @@ classifiers = [
 ]
 dynamic = [ "version" ]
 dependencies = [
-  "annchain>=0.5",
+  "annchain-core>=0.6",
   "anndata>=0.14",
   "anndata-utils>=0.3",
   "dask[array]>=2026.11",
@@ -37,8 +37,8 @@ optional-dependencies.scanpy = [
 # squidpy:add_spatial_neighbors_*; 1.8.5 no longer imports from scanpy.io (scverse/squidpy#1345)
 optional-dependencies.squidpy = [ "squidpy>=1.8.5" ]
 # https://docs.pypi.org/project_metadata/#project-urls
-urls.Homepage = "https://github.com/theislab/annchain-anndata"
-urls.Source = "https://github.com/theislab/annchain-anndata"
+urls.Homepage = "https://github.com/theislab/annchain"
+urls.Source = "https://github.com/theislab/annchain"
 entry-points."annchain.steps".annchain_anndata = "annchain_anndata"
 entry-points."annchain.types"."anndata:anndata" = "annchain_anndata"
 
@@ -58,6 +58,7 @@ typecheck = [
 
 [tool.hatch]
 version.source = "vcs"
+build.targets.wheel.packages = [ "src/annchain_anndata" ]  # the import name is still annchain_anndata
 build.targets.sdist.exclude = [ "/docs", "/tests" ]
 envs.default.installer = "uv"
 envs.default.dependency-groups = [ "dev" ]

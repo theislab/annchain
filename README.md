@@ -1,15 +1,17 @@
-# annchain-anndata
+# annchain
 
-AnnData for [annchain](https://github.com/theislab/annchain): the `anndata:anndata` type and the steps below, registered
-through the `annchain.types` and `annchain.steps` entry points. A field of an AnnData is named by a JSON list:
-`[obsm, pca]`, `[obs, drug]` for a column, `[layers, null]` for X; see [fields](#fields) and
-[bases and stores](#bases-and-stores).
+AnnData for annchain, on its engine [annchain-core](https://github.com/theislab/annchain-core): the `anndata:anndata`
+type and the steps below, registered through the `annchain.types` and `annchain.steps` entry points. A field of an
+AnnData is named by a JSON list: `[obsm, pca]`, `[obs, drug]` for a column, `[layers, null]` for X; see
+[fields](#fields) and [bases and stores](#bases-and-stores).
 
 ```bash
-pip install "annchain-anndata[scanpy]"
+pip install "annchain[scanpy]"
 ```
 
-It was released as `annchain-extra` 0.1.0 before it was renamed. The `scanpy` extra adds scanpy (1.13 or later) and
+This installs the engine, `annchain-core`, with it: `import annchain` is the engine and `import annchain_anndata` these
+steps. They were released as `annchain-extra` 0.1.0 and `annchain-anndata` 0.1.1; `annchain` 0.5 and earlier was the
+engine alone, so upgrade from it in a fresh environment. The `scanpy` extra adds scanpy (1.13 or later) and
 scikit-learn, for `add_hvg`, `add_normalized`, `add_pca` and `add_zscore`; the `squidpy` extra adds squidpy, for
 `squidpy:add_spatial_neighbors_knn`, `_radius` and `_delaunay`.
 
