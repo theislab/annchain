@@ -160,5 +160,5 @@ def test_spatial_neighbors_name_the_missing_extra(make_tissue, monkeypatch):
         importlib.util, "find_spec", lambda name, *a: None if name == "squidpy" else find_spec(name, *a)
     )
     step = {"step": "squidpy:add_spatial_neighbors_knn", "inputs": {"adata": "a"}, "use": ["obsm", "spatial"]}
-    with pytest.raises(PlanError, match=r"annchain-anndata\[squidpy\]"):
+    with pytest.raises(PlanError, match=r"annchain\[squidpy\]"):
         Plan({"a": make_tissue()}, [step]).check()
