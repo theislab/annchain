@@ -20,7 +20,7 @@ classifiers = [
 ]
 dynamic = [ "version" ]
 dependencies = [
-  "annchain-core>=0.7",
+  "annchain-core>=0.8",
   "anndata>=0.14",
   "anndata-utils>=0.3",
   "dask[array]>=2026.11",
