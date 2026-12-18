@@ -42,4 +42,3 @@ steps:
     mask_obs: [obs, fit]
   - {step: "anndata:write", inputs: {adata: adata}, target: prepared.zarr}
 ```
-

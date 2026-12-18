@@ -43,4 +43,3 @@ holds the obs and var names, so it can also be read as a base.
   `anndata:sort` with a `target` instead streams the sorted cells into a zarr store and reads it back backed.
 
 - A step that takes only some kinds of element refuses the others when it runs, before it computes anything.
-
