@@ -4,10 +4,10 @@ from typing import Any
 
 import anndata as ad
 import numpy as np
-from annchain import step
+from annchain_core import step
 from anndata.acc import GraphAcc, LayerAcc, MultiAcc
 
-from annchain_anndata.utils import ARRAY_SLOTS, HANDLER, check_out_fits_use, field_in, in_memory
+from annchain.utils import ARRAY_SLOTS, HANDLER, check_out_fits_use, field_in, in_memory
 
 
 def _check_normalized(use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc) -> None:

@@ -17,7 +17,7 @@ classifiers = [
 ]
 dynamic = [ "version" ]
 dependencies = [
-  "annchain-core>=0.6",
+  "annchain-core>=0.7",
   "anndata>=0.14",
   "anndata-utils>=0.3",
   "dask[array]>=2026.11",
@@ -39,8 +39,8 @@ optional-dependencies.squidpy = [ "squidpy>=1.8.5" ]
 # https://docs.pypi.org/project_metadata/#project-urls
 urls.Homepage = "https://github.com/theislab/annchain"
 urls.Source = "https://github.com/theislab/annchain"
-entry-points."annchain.steps".annchain_anndata = "annchain_anndata"
-entry-points."annchain.types"."anndata:anndata" = "annchain_anndata"
+entry-points."annchain.steps".annchain = "annchain"
+entry-points."annchain.types"."anndata:anndata" = "annchain"
 
 [dependency-groups]
 dev = [
@@ -58,7 +58,7 @@ typecheck = [
 
 [tool.hatch]
 version.source = "vcs"
-build.targets.wheel.packages = [ "src/annchain_anndata" ]  # the import name is still annchain_anndata
+build.targets.wheel.packages = [ "src/annchain", "src/annchain_anndata" ]  # annchain_anndata: the old name, warns
 build.targets.sdist.exclude = [ "/docs", "/tests" ]
 envs.default.installer = "uv"
 envs.default.dependency-groups = [ "dev" ]
@@ -139,7 +139,7 @@ strict = true
 testpaths = [ "tests" ]
 
 [tool.coverage]
-run.source = [ "annchain_anndata" ]
+run.source = [ "annchain" ]
 run.omit = [
   "**/test_*.py",
 ]

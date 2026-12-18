@@ -6,15 +6,15 @@ import numpy as np
 import pandas as pd
 import pytest
 import scipy.sparse as sp
-from annchain import InputPaths, Plan, PlanError
+from annchain_core import InputPaths, Plan, PlanError
 
-from annchain_anndata import (
+from annchain import (
     add_mask,
     add_spatial_neighbors_delaunay,
     add_spatial_neighbors_knn,
     add_spatial_neighbors_radius,
 )
-from annchain_anndata import load as load_step
+from annchain import load as load_step
 
 
 def _alone(adata: ad.AnnData, rows: np.ndarray, builder: str, kwargs: dict) -> dict[str, sp.csr_matrix]:
