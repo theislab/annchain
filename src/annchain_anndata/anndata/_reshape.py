@@ -19,7 +19,8 @@ from annchain.fields.utils import field_is_under_any, format_field
 from anndata.acc import AdRef, MapAcc, RefAcc
 from fast_array_utils import types as fau
 
-from annchain_anndata._fields import (
+from annchain_anndata.anndata._io import AnnDataPaths, _check_write, load, write
+from annchain_anndata.utils import (
     ARRAY_ENCODINGS,
     ARRAY_SLOTS,
     HANDLER,
@@ -29,8 +30,7 @@ from annchain_anndata._fields import (
     kind,
     path,
 )
-from annchain_anndata._fields import mask as as_mask
-from annchain_anndata._io import AnnDataPaths, _check_write, load, write
+from annchain_anndata.utils import mask as as_mask
 
 
 def _check_select(axis: str, names: Sequence[str] | None, mask: AdRef | None) -> None:
