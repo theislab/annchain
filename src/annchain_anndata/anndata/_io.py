@@ -24,7 +24,7 @@ from annchain.fields.utils import field_is_under, field_is_under_any, fields_und
 from anndata.acc import AdRef, MapAcc, RefAcc
 from anndata_utils import read_anndata
 
-from annchain_anndata._fields import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS, accessor, path
+from annchain_anndata.utils import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS, accessor, path
 
 H5 = (".h5ad", ".h5")
 

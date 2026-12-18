@@ -1,4 +1,4 @@
-"""Fit transforms on selected rows.
+"""scanpy's and scikit-learn's transforms, fitted on selected rows.
 
 Transforms fitted on the ``mask_obs`` rows and applied to every row. What they fitted is kept in ``uns`` under
 their ``out`` key: what applying them to new rows, or mapping back, needs.
@@ -19,13 +19,14 @@ from anndata.acc import A, AdRef, GraphAcc, LayerAcc, MultiAcc
 from fast_array_utils import stats
 from fast_array_utils import types as fau
 
-from annchain_anndata._fields import (
-    ARRAY_SLOTS,
+from annchain_anndata.utils import (
     HANDLER,
-    check_out_fits_use,
+    check_fit,
+    check_fit_in_shape,
     check_positive_int,
+    dense,
     field_in,
-    in_memory,
+    fitted_rows,
     is_backed,
     kind,
     mask,
@@ -38,28 +39,6 @@ PCA_INPUTS = (np.ndarray, fau.CSBase, fau.DaskArray, fau.CSDataset, fau.ZarrArra
 """What ``add_pca`` takes: in memory, lazy, or backed (a slice of a backed array is read into memory)."""
 
 
-def _dense(adata: ad.AnnData, use: LayerAcc | MultiAcc | GraphAcc) -> np.ndarray:
-    x = in_memory(adata[use], "use", use)
-    return np.asarray(x.toarray() if isinstance(x, fau.CSBase) else x, dtype=np.float64)
-
-
-def _check_fit(
-    use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc, mask_obs: AdRef | None
-) -> None:
-    field_in("use", use, ARRAY_SLOTS)
-    field_in("out", out, ("layers", "obsm"))
-    if path(out) == ("layers", None):
-        raise ValueError("out also names what is fitted in uns, so it is not X")
-    field_in("mask_obs", mask_obs, ("obs",))
-
-
-def _check_fit_in_shape(
-    use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc, mask_obs: AdRef | None
-) -> None:
-    _check_fit(use, out, mask_obs)
-    check_out_fits_use(use, out)
-
-
 def _check_pca(
     use: LayerAcc | MultiAcc | GraphAcc,
     out: LayerAcc | MultiAcc | GraphAcc,
@@ -67,19 +46,11 @@ def _check_pca(
     mask_var: AdRef | None,
     mask_obs: AdRef | None,
 ) -> None:
-    _check_fit(use, out, mask_obs)
+    check_fit(use, out, mask_obs)
     field_in("mask_var", mask_var, ("var",))
     field_in("out", out, ("obsm",))
     field_in("use", use, ("layers",))  # its loadings go to varm
     check_positive_int("n_comps", n_comps)
-
-
-def _rows(adata, mask_obs: AdRef | None) -> np.ndarray:
-    rows = np.ones(adata.n_obs, bool) if mask_obs is None else mask(adata, mask_obs)
-    if (n := rows.sum()) < 2:
-        what = "the data has" if mask_obs is None else f"mask_obs {list(path(mask_obs))} selects"
-        raise ValueError(f"{what} {n} rows; a fit needs at least 2")
-    return rows
 
 
 def _check_hvg(use: LayerAcc, out: AdRef, n_top: int, flavor: str, mask_obs: AdRef | None, batch: AdRef | None) -> None:
@@ -141,7 +112,7 @@ def add_hvg(
     x: Any = adata[use]
     if is_backed(x):
         raise TypeError(f"{format_field(path(use))} is backed; load it lazy, or into memory")
-    rows = _rows(adata, mask_obs)
+    rows = fitted_rows(adata, mask_obs)
     fit = ad.AnnData(x if rows.all() else x[np.flatnonzero(rows)])
     if batch is not None:
         fit.obs["batch"] = pd.Categorical(np.asarray(adata[batch])[rows])
@@ -207,7 +178,7 @@ def add_pca(
         raise TypeError(
             f"use {format_field(path(use))} is {kind(found)}; add_pca takes a numpy, scipy sparse, dask or backed array"
         )
-    rows = _rows(adata, mask_obs)
+    rows = fitted_rows(adata, mask_obs)
     cols = np.ones(found.shape[1], bool) if mask_var is None else mask(adata, mask_var)
     if not cols.any():
         raise ValueError(f"mask_var {list(path(mask_var))} selects no columns to fit on")  # type: ignore[arg-type]
@@ -256,7 +227,7 @@ def add_pca(
     "anndata:add_zscore",
     reads={"adata": ["use", "mask_obs"]},
     writes={"adata": ["out", ["uns", "{out[1]}"]]},
-    validate_params=_check_fit_in_shape,
+    validate_params=check_fit_in_shape,
 )
 def add_zscore(
     adata: ad.AnnData,
@@ -290,76 +261,7 @@ def add_zscore(
     """
     from sklearn.preprocessing import StandardScaler
 
-    x, rows = _dense(adata, use), _rows(adata, mask_obs)
+    x, rows = dense(adata, use), fitted_rows(adata, mask_obs)
     scaler = StandardScaler().fit(x[rows])
     HANDLER.put(adata, out, scaler.transform(x).astype(np.float32))
     HANDLER.put(adata, ("uns", path(out)[1]), {"mean": scaler.mean_, "std": scaler.scale_})
-
-
-def _check_whitening(
-    use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc, mask_obs: AdRef | None, method: str
-) -> None:
-    _check_fit_in_shape(use, out, mask_obs)
-    if method not in ("zca", "pca", "cholesky"):
-        raise ValueError(f"method is zca, pca or cholesky, not {method!r}")
-
-
-@step(
-    "anndata:add_whitening",
-    reads={"adata": ["use", "mask_obs"]},
-    writes={"adata": ["out", ["uns", "{out[1]}"]]},
-    validate_params=_check_whitening,
-)
-def add_whitening(
-    adata: ad.AnnData,
-    *,
-    use: LayerAcc | MultiAcc | GraphAcc,
-    out: LayerAcc | MultiAcc | GraphAcc,
-    method: str = "zca",
-    mask_obs: AdRef | None = None,
-    epsilon: float = 1e-8,
-):
-    """Whiten columns using the fitted covariance.
-
-    Decorrelated columns with unit variance, from the ``mask_obs`` rows' covariance: ``zca``, ``pca`` or
-    ``cholesky``. Computed with numpy: the covariance is ``np.cov`` plus ``epsilon`` on its diagonal; ``zca`` and
-    ``pca`` use its eigendecomposition (``np.linalg.eigh``), ``cholesky`` the inverse of its Cholesky factor. Every row
-    is mapped to ``(x - mean) @ W``; ``uns`` keeps the method, mean, matrix ``W`` and its inverse. Fewer than 2 fitted
-    rows are refused. A numpy or sparse ``use`` gives the same result.
-
-    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (read it with
-    ``anndata:add_materialized``). Writes ``out`` as float32, the mean and matrices as float64.
-
-    Parameters
-    ----------
-    use
-        The array to whiten.
-    out
-        A layers or obsm field, not X; its key also names the fit in ``uns``.
-    method
-        ``zca``, ``pca`` or ``cholesky``.
-    mask_obs
-        A boolean obs column; fit on these rows only.
-    epsilon
-        Added to the covariance's diagonal.
-
-    Examples
-    --------
-    - {step: "anndata:add_whitening", inputs: {adata: adata}, use: [obsm, pca_z], out: [obsm, state], mask_obs: [obs, is_fit]}
-    - {step: "anndata:add_whitening", inputs: {adata: adata}, use: [obsm, pca], out: [obsm, pca_white], method: cholesky}
-    """
-    x, rows = _dense(adata, use), _rows(adata, mask_obs)
-    fit = x[rows]
-    mean = fit.mean(0)
-    cov = np.cov(fit, rowvar=False) + epsilon * np.eye(x.shape[1])
-    if method in ("zca", "pca"):
-        vals, vecs = np.linalg.eigh(cov)
-        w = vecs / np.sqrt(vals)
-        if method == "zca":
-            w = w @ vecs.T
-    else:
-        w = np.linalg.inv(np.linalg.cholesky(cov)).T
-    HANDLER.put(adata, out, ((x - mean) @ w).astype(np.float32))
-    HANDLER.put(
-        adata, ("uns", path(out)[1]), {"method": method, "mean": mean, "matrix": w, "inverse": np.linalg.inv(w)}
-    )

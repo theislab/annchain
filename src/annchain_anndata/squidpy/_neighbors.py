@@ -15,7 +15,7 @@ from annchain.fields.utils import format_field
 from anndata.acc import AdRef, MultiAcc
 from fast_array_utils import types as fau
 
-from annchain_anndata._fields import HANDLER, field_in, kind, mask, path
+from annchain_anndata.utils import HANDLER, field_in, kind, mask, path
 
 
 def _check_spatial_neighbors(use: MultiAcc, library: list[AdRef], mask_obs: AdRef | None) -> None:
