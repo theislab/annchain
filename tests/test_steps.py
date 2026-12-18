@@ -192,7 +192,13 @@ BOUND = {
         "anndata:add_split_labels",
         {"out": ["obs", "s"], "test_frac": -0.1},
         ValueError,
-        r"fractions are not negative: test_frac=-0.1, val_frac=0.1",
+        r"fractions are between 0 and 1: test_frac=-0.1, val_frac=0.1",
+    ),
+    "fractions over one beside named groups": (
+        "anndata:add_split_labels",
+        {"out": ["obs", "s"], "group_by": [["obs", "drug"]], "test": ["d0"], "test_frac": 1.4, "val_frac": 8.0},
+        ValueError,
+        r"fractions are between 0 and 1: test_frac=1.4, val_frac=8.0",
     ),
     "a group both test and val": (
         "anndata:add_split_labels",

@@ -54,8 +54,8 @@ def _check_split(
         raise ValueError("test and val name groups; give group_by")
     if len(both := sorted(set(test) & set(val), key=str)) > 0:
         raise ValueError(f"{both} are both test and val groups")
-    if test_frac < 0 or val_frac < 0:
-        raise ValueError(f"fractions are not negative: test_frac={test_frac}, val_frac={val_frac}")
+    if not (0 <= test_frac <= 1 and 0 <= val_frac <= 1):  # used or not: a value outside is a mistake
+        raise ValueError(f"fractions are between 0 and 1: test_frac={test_frac}, val_frac={val_frac}")
     if len(test) == 0 and len(val) == 0 and test_frac + val_frac >= 1:
         raise ValueError(f"test_frac + val_frac is {test_frac + val_frac}, which leaves nothing to train on")
 
