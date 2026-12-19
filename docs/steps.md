@@ -1,6 +1,6 @@
 # Steps
 
-In a Python plan, `annchain.add_pca` and `"anndata:add_pca"` name the same registered step.
+In a Python plan, `annchain.add_pca` and `"scanpy:add_pca"` name the same registered step.
 Use `inputs` to bind data and supply parameters by name. Run the plan even for one step.
 A parameter without a default is required.
 `annchain bind STEP --set KEY=VALUE ...` shows what a step reads and writes with given parameters.
@@ -9,6 +9,7 @@ A parameter without a default is required.
 :maxdepth: 1
 
 steps/anndata
+steps/scanpy
 steps/squidpy
 ```
 
@@ -28,14 +29,15 @@ steps:
     group_by: [[obs, drug]]
     shared: [obs, is_control]
   - {step: "screen:add_fit_mask", inputs: {adata: adata}, use: [obs, split], out: [obs, fit]}
-  - {step: "anndata:add_normalized", inputs: {adata: adata}, use: [layers, counts], out: [layers, lognorm]}
-  - step: "anndata:add_hvg"
+  - {step: "scanpy:add_normalize_total", inputs: {adata: adata}, use: [layers, counts], out: [layers, norm]}
+  - {step: "scanpy:add_log1p", inputs: {adata: adata}, use: [layers, norm], out: [layers, lognorm]}
+  - step: "scanpy:add_highly_variable_genes"
     inputs: {adata: adata}
     use: [layers, lognorm]
     out: [var, hvg]
     n_top: 2000
     mask_obs: [obs, fit]
-  - step: "anndata:add_pca"
+  - step: "scanpy:add_pca"
     inputs: {adata: adata}
     use: [layers, lognorm]
     out: [obsm, pca]

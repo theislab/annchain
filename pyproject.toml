@@ -34,10 +34,7 @@ dependencies = [
   "zarr>=3.1.4",
   "zarrs",
 ]
-optional-dependencies.scanpy = [
-  "scanpy>=1.13",
-  "scikit-learn>=1.9.1",
-]  # add_hvg (batch=), add_normalized, add_pca, add_zscore
+optional-dependencies.scanpy = [ "scanpy>=1.13" ]  # scanpy:add_*
 # squidpy:add_spatial_neighbors_*; 1.8.5 no longer imports from scanpy.io (scverse/squidpy#1345)
 optional-dependencies.squidpy = [ "squidpy>=1.8.5" ]
 urls.Documentation = "https://annchain.readthedocs.io/"
@@ -144,7 +141,7 @@ lint.preview = true
 
 [tool.mypy]
 files = [ "src", "tests" ]
-overrides = [ { module = [ "h5py", "scanpy", "sklearn.*", "squidpy" ], ignore_missing_imports = true } ]
+overrides = [ { module = [ "h5py", "scanpy", "squidpy" ], ignore_missing_imports = true } ]
 
 [tool.pytest]
 addopts = [

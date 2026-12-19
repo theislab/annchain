@@ -19,7 +19,7 @@ from annchain.anndata import (
     sort,
     write,
 )
-from annchain.scanpy import add_hvg, add_normalized, add_pca, add_zscore
+from annchain.scanpy import add_highly_variable_genes, add_log1p, add_normalize_total, add_pca
 from annchain.squidpy import (
     add_spatial_neighbors_delaunay,
     add_spatial_neighbors_knn,
@@ -28,14 +28,14 @@ from annchain.squidpy import (
 
 __all__ = [
     "HANDLER",
-    "add_hvg",
-    "add_normalized",
+    "add_highly_variable_genes",
+    "add_log1p",
+    "add_normalize_total",
     "add_pca",
     "add_spatial_neighbors_delaunay",
     "add_spatial_neighbors_knn",
     "add_spatial_neighbors_radius",
     "add_split_labels",
-    "add_zscore",
     "concat",
     "load",
     "select",

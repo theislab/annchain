@@ -66,7 +66,7 @@ def test_list_bind_and_check(base, tmp_path, capsys):
     )
     main(["check", str(chain_file(base, tmp_path))])
     shown = capsys.readouterr().out
-    assert "\nanndata:add_split_labels\n" in shown  # list
+    assert "anndata:add_split_labels" in shown.splitlines()  # list
     assert '"step": "anndata:add_split_labels"' in shown and '"out": [\n' in shown  # bind, as JSON
     assert '{"plan": "prep", "step": "anndata:load"' in shown  # check: what each step reads and writes
 

@@ -1,4 +1,4 @@
-"""scanpy's and scikit-learn's transforms, fitted on selected rows.
+"""scanpy's transforms, fitted on selected rows.
 
 Transforms fitted on the ``mask_obs`` rows and applied to every row. What they fitted is kept in ``uns`` under
 their ``out`` key: what applying them to new rows, or mapping back, needs.
@@ -20,17 +20,22 @@ from fast_array_utils import stats
 from fast_array_utils import types as fau
 
 from annchain._utils import (
-    check_fit,
-    check_fit_in_shape,
     check_positive_int,
-    dense,
     field_in,
-    fitted_rows,
     is_backed,
     kind,
     mask,
     tuple_path,
 )
+
+
+def _fitted_rows(adata: ad.AnnData, mask_obs: AdRef | None) -> np.ndarray:
+    rows = np.ones(adata.n_obs, bool) if mask_obs is None else mask(adata, mask_obs)
+    if (n := rows.sum()) < 2:
+        what = "the data has" if mask_obs is None else f"mask_obs {list(tuple_path(mask_obs))} selects"
+        raise ValueError(f"{what} {n} rows; a fit needs at least 2")
+    return rows
+
 
 HVG_FLAVORS = ("seurat", "cell_ranger", "seurat_v3", "seurat_v3_paper")
 """scanpy's flavors of ``highly_variable_genes``."""
@@ -45,10 +50,10 @@ def _check_pca(
     mask_var: AdRef | None,
     mask_obs: AdRef | None,
 ) -> None:
-    check_fit(use, out, mask_obs)
-    field_in("mask_var", mask_var, ("var",))
-    field_in("out", out, ("obsm",))
     field_in("use", use, ("layers",))  # its loadings go to varm
+    field_in("out", out, ("obsm",))
+    field_in("mask_obs", mask_obs, ("obs",))
+    field_in("mask_var", mask_var, ("var",))
     check_positive_int("n_comps", n_comps)
 
 
@@ -63,12 +68,12 @@ def _check_hvg(use: LayerAcc, out: AdRef, n_top: int, flavor: str, mask_obs: AdR
 
 
 @step(
-    "anndata:add_hvg",
+    "scanpy:add_highly_variable_genes",
     reads={"adata": ["use", "mask_obs", "batch"]},
     writes={"adata": ["out"]},
     validate_params=_check_hvg,
 )
-def add_hvg(
+def add_highly_variable_genes(
     adata: ad.AnnData,
     *,
     use: LayerAcc,
@@ -103,15 +108,15 @@ def add_hvg(
 
     Examples
     --------
-    - {step: "anndata:add_hvg", inputs: {adata: adata}, use: [layers, lognorm], out: [var, hvg], n_top: 2000, mask_obs: [obs, fit]}
-    - {step: "anndata:add_hvg", inputs: {adata: adata}, use: [layers, counts], out: [var, hvg], n_top: 2000, flavor: seurat_v3, batch: [obs, batch]}
+    - {step: "scanpy:add_highly_variable_genes", inputs: {adata: adata}, use: [layers, lognorm], out: [var, hvg], n_top: 2000, mask_obs: [obs, fit]}
+    - {step: "scanpy:add_highly_variable_genes", inputs: {adata: adata}, use: [layers, counts], out: [var, hvg], n_top: 2000, flavor: seurat_v3, batch: [obs, batch]}
     """
     import scanpy as sc
 
     x: Any = adata[use]
     if is_backed(x):
         raise TypeError(f"{format_field(tuple_path(use))} is backed; load it lazy, or into memory")
-    rows = fitted_rows(adata, mask_obs)
+    rows = _fitted_rows(adata, mask_obs)
     fit = ad.AnnData(x if rows.all() else x[np.flatnonzero(rows)])
     if batch is not None:
         fit.obs["batch"] = pd.Categorical(np.asarray(adata[batch])[rows])
@@ -128,7 +133,7 @@ def add_hvg(
 
 
 @step(
-    "anndata:add_pca",
+    "scanpy:add_pca",
     reads={"adata": ["use", "mask_var", "mask_obs"]},
     writes={"adata": ["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]]},
     validate_params=_check_pca,
@@ -168,8 +173,8 @@ def add_pca(
 
     Examples
     --------
-    - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, null], mask_var: [var, hvg], out: [obsm, pca]}
-    - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, lognorm], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 20}
+    - {step: "scanpy:add_pca", inputs: {adata: adata}, use: [layers, null], mask_var: [var, hvg], out: [obsm, pca]}
+    - {step: "scanpy:add_pca", inputs: {adata: adata}, use: [layers, lognorm], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 20}
     """
     import scanpy as sc
 
@@ -177,7 +182,7 @@ def add_pca(
         raise TypeError(
             f"use {format_field(tuple_path(use))} is {kind(found)}; add_pca takes a numpy, scipy sparse, dask or backed array"
         )
-    rows = fitted_rows(adata, mask_obs)
+    rows = _fitted_rows(adata, mask_obs)
     cols = np.ones(found.shape[1], bool) if mask_var is None else mask(adata, mask_var)
     if not cols.any():
         raise ValueError(f"mask_var {list(tuple_path(mask_var))} selects no columns to fit on")  # type: ignore[arg-type]
@@ -221,50 +226,4 @@ def add_pca(
         "out": projection.astype(np.float32),
         ("varm", tuple_path(out)[1]): loadings,
         ("uns", tuple_path(out)[1]): {"mean": full_mean, "variance_ratio": np.asarray(ratio)},
-    }
-
-
-@step(
-    "anndata:add_zscore",
-    reads={"adata": ["use", "mask_obs"]},
-    writes={"adata": ["out", ["uns", "{out[1]}"]]},
-    validate_params=check_fit_in_shape,
-)
-def add_zscore(
-    adata: ad.AnnData,
-    *,
-    use: LayerAcc | MultiAcc | GraphAcc,
-    out: LayerAcc | MultiAcc | GraphAcc,
-    mask_obs: AdRef | None = None,
-) -> dict[str | tuple, Any]:
-    """``(x - mean) / std`` per column, fitted on the ``mask_obs`` rows.
-
-    scikit-learn's ``StandardScaler`` (population std), fitted on the ``mask_obs`` rows and applied to every row; a
-    constant column keeps a scale of 1, and fewer than 2 fitted rows are refused. ``uns`` keeps the mean and std, what
-    ``StandardScaler.inverse_transform`` needs. A numpy or sparse ``use`` gives the same result.
-
-    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (load it without
-    ``lazy`` or ``backed``). Writes ``out`` as float32, the mean and std as float64.
-
-    Parameters
-    ----------
-    use
-        The array to scale.
-    out
-        A layers or obsm field, not X; its key also names the fit in ``uns``.
-    mask_obs
-        A boolean obs column; fit on these rows only.
-
-    Examples
-    --------
-    - {step: "anndata:add_zscore", inputs: {adata: adata}, use: [obsm, pca], out: [obsm, pca_z], mask_obs: [obs, is_fit]}
-    - {step: "anndata:add_zscore", inputs: {adata: adata}, use: [layers, lognorm], out: [layers, scaled]}
-    """
-    from sklearn.preprocessing import StandardScaler
-
-    x, rows = dense(adata, use), fitted_rows(adata, mask_obs)
-    scaler = StandardScaler().fit(x[rows])
-    return {
-        "out": scaler.transform(x).astype(np.float32),
-        ("uns", tuple_path(out)[1]): {"mean": scaler.mean_, "std": scaler.scale_},
     }

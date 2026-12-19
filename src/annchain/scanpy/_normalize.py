@@ -10,29 +10,39 @@ from anndata.acc import GraphAcc, LayerAcc, MultiAcc
 from annchain._utils import ARRAY_SLOTS, check_out_fits_use, field_in, in_memory
 
 
-def _check_normalized(use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc) -> None:
+def _check_use_out(use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc) -> None:
     field_in("use", use, ARRAY_SLOTS)
     field_in("out", out)
     check_out_fits_use(use, out)
 
 
+def _scanpy_pp(adata: ad.AnnData, use: LayerAcc | MultiAcc | GraphAcc, name: str, **kwargs) -> Any:
+    """Scanpy's ``pp.{name}`` of ``use`` as float32, on a copy; sparse stays sparse, in its format."""
+    import scanpy as sc
+
+    x = in_memory(adata[use], "use", use)
+    tmp = ad.AnnData(x.astype(np.float32))  # scanpy works in place, on this copy
+    getattr(sc.pp, name)(tmp, **kwargs)
+    y: Any = tmp.X
+    return y if isinstance(x, np.ndarray) else y.asformat(x.format)  # scanpy makes CSC into CSR
+
+
 @step(
-    "anndata:add_normalized",
+    "scanpy:add_normalize_total",
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
-    validate_params=_check_normalized,
+    validate_params=_check_use_out,
 )
-def add_normalized(
+def add_normalize_total(
     adata: ad.AnnData,
     *,
     use: LayerAcc | MultiAcc | GraphAcc,
     out: LayerAcc | MultiAcc | GraphAcc,
     target_sum: float = 1e4,
-    log1p: bool = True,
 ) -> dict[str, Any]:
-    """Each row scaled to ``target_sum`` total counts, then ``log1p``.
+    """Each row scaled to ``target_sum`` total counts.
 
-    scanpy's ``normalize_total`` and ``log1p``; sparse stays sparse, in its format.
+    scanpy's ``normalize_total``; sparse stays sparse, in its format.
 
     Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (load it without
     ``lazy`` or ``backed``). Writes float32.
@@ -45,20 +55,42 @@ def add_normalized(
         The field to write.
     target_sum
         The total each row is scaled to.
-    log1p
-        Take ``log1p`` after scaling.
 
     Examples
     --------
-    - {step: "anndata:add_normalized", inputs: {adata: adata}, use: [layers, null], out: [layers, lognorm]}
-    - {step: "anndata:add_normalized", inputs: {adata: adata}, use: [layers, counts], out: [layers, norm], log1p: false}
+    - {step: "scanpy:add_normalize_total", inputs: {adata: adata}, use: [layers, counts], out: [layers, norm]}
     """
-    import scanpy as sc
+    return {"out": _scanpy_pp(adata, use, "normalize_total", target_sum=target_sum)}
 
-    x = in_memory(adata[use], "use", use)
-    tmp = ad.AnnData(x.astype(np.float32))  # scanpy works in place, on this copy
-    sc.pp.normalize_total(tmp, target_sum=target_sum)
-    if log1p:
-        sc.pp.log1p(tmp)
-    y: Any = tmp.X
-    return {"out": y if isinstance(x, np.ndarray) else y.asformat(x.format)}  # scanpy makes CSC into CSR
+
+@step(
+    "scanpy:add_log1p",
+    reads={"adata": ["use"]},
+    writes={"adata": ["out"]},
+    validate_params=_check_use_out,
+)
+def add_log1p(
+    adata: ad.AnnData,
+    *,
+    use: LayerAcc | MultiAcc | GraphAcc,
+    out: LayerAcc | MultiAcc | GraphAcc,
+) -> dict[str, Any]:
+    """``log(1 + x)``.
+
+    scanpy's ``log1p``; sparse stays sparse, in its format.
+
+    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (load it without
+    ``lazy`` or ``backed``). Writes float32.
+
+    Parameters
+    ----------
+    use
+        The array to transform, such as normalized counts.
+    out
+        The field to write.
+
+    Examples
+    --------
+    - {step: "scanpy:add_log1p", inputs: {adata: adata}, use: [layers, norm], out: [layers, lognorm]}
+    """
+    return {"out": _scanpy_pp(adata, use, "log1p")}

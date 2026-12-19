@@ -8,7 +8,6 @@ from plans import run_step
 from annchain import (
     add_pca,
     add_split_labels,
-    add_zscore,
     select,
 )
 
@@ -52,40 +51,40 @@ def test_split_fractions_round_to_the_nearest_group(adata):
 
 
 BOUND = {
-    "a field as a number": ("anndata:add_pca", {"use": 3, "out": ["obsm", "p"]}, TypeError, "fields are JSON lists"),
+    "a field as a number": ("scanpy:add_pca", {"use": 3, "out": ["obsm", "p"]}, TypeError, "fields are JSON lists"),
     "a field of no slot": (
-        "anndata:add_pca",
+        "scanpy:add_pca",
         {"use": ["foo", "x"], "out": ["obsm", "p"]},
         ValueError,
         "not an AnnData field",
     ),
     "a reference to a column": (
-        "anndata:add_pca",
+        "scanpy:add_pca",
         {"use": A.obsm["p"][:, 0], "out": ["obsm", "p"]},
         ValueError,
         "not an AnnData",
     ),
     "a nested uns key": ("anndata:load", {"fields": [A.uns["a"]["b"]]}, ValueError, "not an AnnData"),
     "pca out in layers": (
-        "anndata:add_pca",
+        "scanpy:add_pca",
         {"use": ["layers", None], "out": ["layers", "p"]},
         ValueError,
         "out is one field of obsm,",
     ),
     "pca out not one field": (
-        "anndata:add_pca",
+        "scanpy:add_pca",
         {"use": ["layers", None], "out": []},
         ValueError,
         r"not an AnnData field: \[\]",
     ),
     "pca of obsm": (
-        "anndata:add_pca",
+        "scanpy:add_pca",
         {"use": ["obsm", "e"], "out": ["obsm", "p"]},
         ValueError,
         "use is one field of layers,",
     ),
     "no components": (
-        "anndata:add_pca",
+        "scanpy:add_pca",
         {"use": ["layers", None], "out": ["obsm", "p"], "n_comps": 0},
         ValueError,
         "n_comps is a positive integer",
@@ -99,32 +98,13 @@ BOUND = {
     "a budget of no bytes": ("anndata:sort", {"by": [["obs", "a"]], "budget": "0 MiB"}, ValueError, "budget is a size"),
     "a budget in metres": ("anndata:sort", {"by": [["obs", "a"]], "budget": "3 m"}, ValueError, "budget is a size"),
     "a mask of the other axis": (
-        "anndata:add_pca",
+        "scanpy:add_pca",
         {"use": ["layers", None], "out": ["obsm", "p"], "mask_obs": ["var", "shared"]},
         ValueError,
         r"mask_obs is one field of obs, \[slot, key\]; got \['var', 'shared'\]",
     ),
-    "zscore into X": ("anndata:add_zscore", {"use": ["layers", None], "out": ["layers", None]}, ValueError, "not X"),
-    "zscore into obs": (
-        "anndata:add_zscore",
-        {"use": ["layers", None], "out": ["obs", "z"]},
-        ValueError,
-        "out is one field of layers or obsm",
-    ),
-    "zscore into varm": (
-        "anndata:add_zscore",
-        {"use": ["layers", None], "out": ["varm", "z"]},
-        ValueError,
-        "out is one field of layers or obsm",
-    ),
-    "zscore of obsm into layers": (
-        "anndata:add_zscore",
-        {"use": ["obsm", "p"], "out": ["layers", "z"]},
-        ValueError,
-        "out in layers needs use in layers",
-    ),
     "normalized obs of a layer": (
-        "anndata:add_normalized",
+        "scanpy:add_normalize_total",
         {"use": ["layers", None], "out": ["obs", "n"]},
         ValueError,
         "out in obs needs use in obs",
@@ -269,13 +249,6 @@ WRONG_DATA = {
     ),
     "pca of one row": (
         lambda a: run_step(add_pca, first(a, 1), use=["layers", None], mask_obs=["obs", "first"], out=["obsm", "f"])[
-            "adata"
-        ],
-        ValueError,
-        TWO_ROWS,
-    ),
-    "zscore of one row": (
-        lambda a: run_step(add_zscore, first(a, 1), use=["layers", None], mask_obs=["obs", "first"], out=["obsm", "f"])[
             "adata"
         ],
         ValueError,
