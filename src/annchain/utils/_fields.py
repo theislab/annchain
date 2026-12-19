@@ -116,9 +116,11 @@ def mask(adata: ad.AnnData, field: AdRef) -> np.ndarray:
 
 
 def _read_only(value: Any) -> Any:
-    """``value`` shared, not copied: an array read-only, a frame by pandas' copy-on-write; anything else a copy.
+    """``value`` shared, not copied: an array read-only, a frame by copy-on-write, a dict or list rebuilt around it.
 
-    Under copy-on-write a step's change to a shared frame copies what it changes and stays its own.
+    Under pandas' copy-on-write a step's change to a shared frame copies what it changes and stays its own. A dict or
+    list is a new one holding its contents shared the same way, so adding to it or replacing an entry stays the
+    step's own too.
     """
     if isinstance(value, np.ndarray):
         value = value.view()
@@ -129,8 +131,10 @@ def _read_only(value: Any) -> Any:
         value = shared
     elif isinstance(value, pd.DataFrame | pd.Series):
         value = value.copy(deep=False)
-    elif isinstance(value, dict | list):  # a change in place is lost rather than refused
-        value = copy.deepcopy(value)
+    elif isinstance(value, dict):
+        value = {k: _read_only(v) for k, v in value.items()}
+    elif isinstance(value, list):
+        value = [_read_only(v) for v in value]
     return value
 
 
