@@ -728,6 +728,25 @@ def test_run_keeps_additions_local_and_shares_input_buffers(adata):
         assert adata.X.data.flags.writeable
 
 
+def test_an_alias_of_x_stays_read_only_at_its_last_use():
+    cells = ad.AnnData(np.ones((2, 2)))
+
+    @step("tests:alias_x", reads={"adata": [["layers", None]]}, writes={"adata": [["layers", "counts"]]})
+    def alias(adata: ad.AnnData):
+        return {("layers", "counts"): adata.X}
+
+    @step("tests:change_counts", reads={"adata": [["layers", "counts"]]})
+    def change(adata: ad.AnnData):
+        counts = adata.layers["counts"]
+        assert isinstance(counts, np.ndarray) and np.shares_memory(counts, cells.X)
+        counts[0, 0] = 99
+
+    steps = [{"step": s, "inputs": {"adata": "cells"}} for s in (alias, change)]
+    with pytest.raises(ValueError, match="read-only"):
+        Plan({"cells": cells}, steps).run()
+    np.testing.assert_array_equal(cells.X, np.ones((2, 2)))
+
+
 def test_dask_assignment_does_not_replace_the_callers_graph(adata):
     adata.X = da.from_array(adata.X.toarray(), chunks=(20, 6))
     graph = adata.X.dask
