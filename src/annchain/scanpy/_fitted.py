@@ -243,8 +243,8 @@ def add_zscore(
     constant column keeps a scale of 1, and fewer than 2 fitted rows are refused. ``uns`` keeps the mean and std, what
     ``StandardScaler.inverse_transform`` needs. A numpy or sparse ``use`` gives the same result.
 
-    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (read it with
-    ``anndata:add_materialized``). Writes ``out`` as float32, the mean and std as float64.
+    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (load it without
+    ``lazy`` or ``backed``). Writes ``out`` as float32, the mean and std as float64.
 
     Parameters
     ----------

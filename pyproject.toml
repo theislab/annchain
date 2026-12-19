@@ -70,7 +70,6 @@ typecheck = [
 
 [tool.hatch]
 version.source = "vcs"
-build.targets.wheel.packages = [ "src/annchain", "src/annchain_anndata" ]  # annchain_anndata: the old name, warns
 build.targets.sdist.exclude = [ "/docs", "/tests" ]
 envs.default.installer = "uv"
 envs.default.dependency-groups = [ "dev" ]

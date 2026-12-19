@@ -15,7 +15,6 @@ from annchain_core import __all__ as _engine
 from annchain._utils import HANDLER
 from annchain.anndata import (
     add_mask,
-    add_materialized,
     add_split_labels,
     add_whitening,
     concat,
@@ -37,7 +36,6 @@ __all__ = [
     "HANDLER",
     "add_hvg",
     "add_mask",
-    "add_materialized",
     "add_normalized",
     "add_pca",
     "add_spatial_neighbors_delaunay",

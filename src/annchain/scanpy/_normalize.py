@@ -34,8 +34,8 @@ def add_normalized(
 
     scanpy's ``normalize_total`` and ``log1p``; sparse stays sparse, in its format.
 
-    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (read it with
-    ``anndata:add_materialized``). Writes float32.
+    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (load it without
+    ``lazy`` or ``backed``). Writes float32.
 
     Parameters
     ----------

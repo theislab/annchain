@@ -6,7 +6,6 @@ from typing import Any
 
 import anndata as ad
 import dask.array as da
-import h5py
 import numpy as np
 import pandas as pd
 import pytest
@@ -17,7 +16,7 @@ from anndata.acc import AdRef
 from plans import run_step
 from zarrs import ZarrsCodecPipeline
 
-from annchain import HANDLER, add_materialized, concat, select, select_fields, sort
+from annchain import HANDLER, concat, select, select_fields, sort
 from annchain import load as load_step
 from annchain import write as write_step
 
@@ -259,30 +258,6 @@ def test_a_load_names_the_index_as_anndata_does(adata, tmp_path, name, write, re
     getattr(adata, write)(path := tmp_path / name)
     loaded, expected = run_step(load_step, InputPaths(path), fields=[("layers", None)])["adata"], read(path)
     assert [loaded.obs.index.name, loaded.var.index.name] == [expected.obs.index.name, expected.var.index.name]
-
-
-@pytest.mark.parametrize(
-    ("dense", "mode"),
-    [(False, {}), (False, {"lazy": [("layers", None)]}), (False, {"backed": [("layers", None)]})]
-    + [(True, {"lazy": [("layers", None)]}), (True, {"backed": [("layers", None)]})],
-    ids=["memory", "lazy", "backed", "dense-lazy", "dense-backed"],
-)
-def test_a_materialized_field_is_a_writeable_copy_in_memory(adata, tmp_path, dense, mode):
-    if dense:
-        adata.X = adata.X.toarray()
-    adata.write_zarr(path := tmp_path / "x.zarr")
-    loaded = run_step(load_step, InputPaths(path), fields=[("layers", None)], **mode)["adata"]
-    loaded = run_step(add_materialized, loaded, use=("layers", None), out=["layers", "m"])["adata"]
-    m = loaded.layers["m"]
-    (m.data if sp.issparse(m) else m)[...] *= 2
-    np.testing.assert_array_equal(sp.csr_matrix(m).toarray(), sp.csr_matrix(adata.X).toarray() * 2)
-
-
-def test_a_dense_backed_h5ad_layer_is_materialized(adata, tmp_path):
-    with h5py.File(tmp_path / "x.h5", "w") as f:
-        adata.layers["h"] = f.create_dataset("h", data=adata.X.toarray())
-        adata = run_step(add_materialized, adata, use=("layers", "h"), out=["layers", "m"])["adata"]
-    np.testing.assert_array_equal(adata.layers["m"], adata.X.toarray())
 
 
 def test_select_fields_keeps_what_keep_names_but_drop_does_not(adata):

@@ -76,24 +76,6 @@ BOUND = {
         "not an AnnData",
     ),
     "a nested uns key": ("anndata:load", {"fields": [A.uns["a"]["b"]]}, ValueError, "not an AnnData"),
-    "out of materialized not one field": (
-        "anndata:add_materialized",
-        {"use": ["layers", None], "out": ["layers"]},
-        ValueError,
-        "out is one field",
-    ),
-    "a materialized column": (
-        "anndata:add_materialized",
-        {"use": ["obs", "a"], "out": ["obs", "m"]},
-        ValueError,
-        "use is one field of obsm or varm or obsp or varp or layers",
-    ),
-    "a materialized layer of obsm": (
-        "anndata:add_materialized",
-        {"use": ["obsm", "p"], "out": ["layers", "m"]},
-        ValueError,
-        "out in layers needs use in layers",
-    ),
     "pca out in layers": (
         "anndata:add_pca",
         {"use": ["layers", None], "out": ["layers", "p"]},

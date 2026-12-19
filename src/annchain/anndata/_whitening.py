@@ -43,8 +43,8 @@ def add_whitening(
     is mapped to ``(x - mean) @ W``; ``uns`` keeps the method, mean, matrix ``W`` and its inverse. Fewer than 2 fitted
     rows are refused. A numpy or sparse ``use`` gives the same result.
 
-    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (read it with
-    ``anndata:add_materialized``). Writes ``out`` as float32, the mean and matrices as float64.
+    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (load it without
+    ``lazy`` or ``backed``). Writes ``out`` as float32, the mean and matrices as float64.
 
     Parameters
     ----------

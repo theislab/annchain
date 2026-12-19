@@ -66,6 +66,5 @@ holds the obs and var names, so it can also be read as a base.
 - `anndata:select` and `anndata:sort` make their output in memory: a backed or lazy field is read into memory.
   `anndata:sort` with a `target` instead streams the sorted cells into a zarr store and reads it back backed.
 
-- Steps check which representations they accept before computing. If several steps need X in memory, use
-  `anndata:add_materialized` once with `use: [layers, null]` and `out: [layers, X_in_memory]`. Have those
-  steps read the new layer. The original X stays unchanged.
+- Steps check which representations they accept before computing. A step that needs a field in memory takes it
+  loaded without `lazy` or `backed`.

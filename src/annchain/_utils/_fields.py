@@ -79,7 +79,7 @@ def in_memory(x: object, name: str, field: AdRef | RefAcc) -> np.ndarray | fau.C
     if not isinstance(x, np.ndarray | fau.CSBase):
         raise TypeError(
             f"{name} {format_field(path(field))} is {kind(x)}; this step takes it in memory "
-            "(read it with anndata:add_materialized)"
+            "(load it without lazy or backed)"
         )
     return x
 
