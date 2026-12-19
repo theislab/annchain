@@ -7,7 +7,7 @@ import numpy as np
 from annchain_core import step
 from anndata.acc import AdRef, GraphAcc, LayerAcc, MultiAcc
 
-from annchain.utils import HANDLER, check_fit_in_shape, dense, fitted_rows, path
+from annchain.utils import check_fit_in_shape, dense, fitted_rows, path
 
 
 def _check_whitening(
@@ -73,7 +73,7 @@ def add_whitening(
             w = w @ vecs.T
     else:
         w = np.linalg.inv(np.linalg.cholesky(cov)).T
-    HANDLER.put(adata, out, ((x - mean) @ w).astype(np.float32))
-    HANDLER.put(
-        adata, ("uns", path(out)[1]), {"method": method, "mean": mean, "matrix": w, "inverse": np.linalg.inv(w)}
-    )
+    return {
+        "out": ((x - mean) @ w).astype(np.float32),
+        ("uns", path(out)[1]): {"method": method, "mean": mean, "matrix": w, "inverse": np.linalg.inv(w)},
+    }

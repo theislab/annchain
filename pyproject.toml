@@ -20,7 +20,7 @@ classifiers = [
 ]
 dynamic = [ "version" ]
 dependencies = [
-  "annchain-core>=0.8",
+  "annchain-core>=0.9",
   "anndata>=0.14",
   "anndata-utils>=0.3",
   "dask[array]>=2026.11",
@@ -148,6 +148,7 @@ files = [ "src", "tests" ]
 overrides = [ { module = [ "h5py", "scanpy", "sklearn.*", "squidpy" ], ignore_missing_imports = true } ]
 
 [tool.pytest]
+pythonpath = [ "tests" ]
 addopts = [
   "--import-mode=importlib", # allow using test files with same name
 ]

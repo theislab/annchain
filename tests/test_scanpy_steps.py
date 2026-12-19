@@ -7,6 +7,7 @@ import scanpy as sc
 import scipy.sparse as sp
 from annchain_core import InputPaths, Plan, get_step
 from anndata.acc import A
+from plans import run_step
 
 from annchain import (
     add_hvg,
@@ -21,19 +22,24 @@ from annchain import (
 
 
 def fitted(adata):
-    add_mask(adata, use=["obs", "drug"], values=["control"], out=["obs", "is_control"])
-    add_split_labels(adata, group_by=[["obs", "drug"]], shared=["obs", "is_control"], out=["obs", "split"], seed=1)
-    add_mask(adata, use=["obs", "split"], values=["train", "all"], out=["obs", "is_fit"])
-    add_pca(
+    adata = run_step(add_mask, adata, use=["obs", "drug"], values=["control"], out=["obs", "is_control"])["adata"]
+    adata = run_step(
+        add_split_labels, adata, group_by=[["obs", "drug"]], shared=["obs", "is_control"], out=["obs", "split"], seed=1
+    )["adata"]
+    adata = run_step(add_mask, adata, use=["obs", "split"], values=["train", "all"], out=["obs", "is_fit"])["adata"]
+    adata = run_step(
+        add_pca,
         adata,
         use=("layers", None),
         mask_var=["var", "shared"],
         mask_obs=["obs", "is_fit"],
         out=["obsm", "pca"],
         n_comps=3,
-    )
-    add_zscore(adata, use=["obsm", "pca"], mask_obs=["obs", "is_fit"], out=["obsm", "pca_z"])
-    add_whitening(adata, use=["obsm", "pca_z"], mask_obs=["obs", "is_fit"], out=["obsm", "state"])
+    )["adata"]
+    adata = run_step(add_zscore, adata, use=["obsm", "pca"], mask_obs=["obs", "is_fit"], out=["obsm", "pca_z"])["adata"]
+    adata = run_step(add_whitening, adata, use=["obsm", "pca_z"], mask_obs=["obs", "is_fit"], out=["obsm", "state"])[
+        "adata"
+    ]
     return adata
 
 
@@ -65,30 +71,32 @@ def test_fitted_values(adata):
     rng = np.random.default_rng(1)
     adata.obs["fit"] = rng.random(adata.n_obs) < 0.5
     x = adata.X.toarray().astype(np.float64)
-    add_pca(adata, use=("layers", None), mask_obs=["obs", "fit"], out=["obsm", "pca"], n_comps=6)
+    adata = run_step(add_pca, adata, use=("layers", None), mask_obs=["obs", "fit"], out=["obsm", "pca"], n_comps=6)[
+        "adata"
+    ]
     rows = adata.obs["fit"].to_numpy()
     mean = x[rows].mean(0)
     np.testing.assert_allclose(adata.uns["pca"]["mean"], mean)
     np.testing.assert_allclose(adata.obsm["pca"], (x - mean) @ adata.varm["pca"], rtol=1e-4, atol=1e-4)  # centred
     np.testing.assert_allclose(adata.uns["pca"]["variance_ratio"].sum(), 1, rtol=1e-6)  # all 6 components
-    add_zscore(adata, use=("layers", None), mask_obs=["obs", "fit"], out=["layers", "z"])
+    adata = run_step(add_zscore, adata, use=("layers", None), mask_obs=["obs", "fit"], out=["layers", "z"])["adata"]
     np.testing.assert_allclose(adata.uns["z"]["std"], x[rows].std(0))
     np.testing.assert_allclose(adata.layers["z"], (x - mean) / x[rows].std(0), rtol=1e-5, atol=1e-5)
 
 
 def test_normalized_values(adata):
     x = adata.X.toarray().astype(np.float64)
-    add_normalized(adata, use=("layers", None), out=["layers", "lognorm"], target_sum=100)
+    adata = run_step(add_normalized, adata, use=("layers", None), out=["layers", "lognorm"], target_sum=100)["adata"]
     expected = np.log1p(x / x.sum(1, keepdims=True) * 100)
     np.testing.assert_allclose(adata.layers["lognorm"].toarray(), expected, rtol=1e-5)
-    add_normalized(adata, use=("layers", None), out=["layers", "norm"], log1p=False)
+    adata = run_step(add_normalized, adata, use=("layers", None), out=["layers", "norm"], log1p=False)["adata"]
     np.testing.assert_allclose(adata.layers["norm"].toarray().sum(1), 1e4, rtol=1e-5)
 
 
 @pytest.mark.parametrize("fmt", ["csr", "csc"])
 def test_normalized_keeps_the_sparse_format_as_float32(adata, fmt):
     adata.X = adata.X.asformat(fmt).astype(np.float64)
-    add_normalized(adata, use=("layers", None), out=["layers", "n"])
+    adata = run_step(add_normalized, adata, use=("layers", None), out=["layers", "n"])["adata"]
     assert adata.layers["n"].format == fmt and adata.layers["n"].dtype == np.float32
 
 
@@ -107,16 +115,17 @@ def test_normalized_refuses_a_lazy_input(adata):
 def test_pca_of_lazy_or_backed_x_matches_in_memory(adata, tmp_path, fmt, mode):
     adata.X = adata.X.asformat(fmt)
     adata.write_zarr(base := tmp_path / "x.zarr")
-    memory = load(InputPaths(base), fields=[("layers", None)])
-    other = load(InputPaths(base), fields=[("layers", None)], **{mode: [("layers", None)]})
-    for a in (memory, other):
-        add_pca(a, use=("layers", None), out=["obsm", "pca"], n_comps=3)
+    memory = run_step(load, InputPaths(base), fields=[("layers", None)])["adata"]
+    other = run_step(load, InputPaths(base), fields=[("layers", None)], **{mode: [("layers", None)]})["adata"]
+    memory, other = [
+        run_step(add_pca, a, use=("layers", None), out=["obsm", "pca"], n_comps=3)["adata"] for a in (memory, other)
+    ]
     np.testing.assert_allclose(np.abs(other.obsm["pca"]), np.abs(memory.obsm["pca"]), rtol=1e-4, atol=1e-4)
 
 
 @pytest.mark.parametrize("method", ["zca", "pca", "cholesky"])
 def test_whitened_columns_have_identity_covariance(adata, method):
-    add_whitening(adata, use=("layers", None), out=["layers", "w"], method=method)
+    adata = run_step(add_whitening, adata, use=("layers", None), out=["layers", "w"], method=method)["adata"]
     np.testing.assert_allclose(np.cov(adata.layers["w"], rowvar=False), np.eye(adata.n_vars), atol=1e-4)
 
 
@@ -138,10 +147,12 @@ def lognormalized(n: int = 400, genes: int = 60):
 def test_hvg_are_scanpys_on_the_fitted_rows(tmp_path, mode, batch, flavor):
     adata = lognormalized()
     adata.write_zarr(path := tmp_path / "x.zarr")
-    loaded = load(InputPaths(path), **({} if mode == "memory" else {"lazy": [["layers", None]]}))
+    loaded = run_step(load, InputPaths(path), **({} if mode == "memory" else {"lazy": [["layers", None]]}))["adata"]
     loaded.obs["batch"] = loaded.obs["batch"].astype(str)  # as anndata:write keeps it: scanpy would make it categorical
     mask = ["obs", "fit"]
-    add_hvg(loaded, use=["layers", None], out=["var", "hvg"], n_top=10, flavor=flavor, mask_obs=mask, batch=batch)
+    loaded = run_step(
+        add_hvg, loaded, use=["layers", None], out=["var", "hvg"], n_top=10, flavor=flavor, mask_obs=mask, batch=batch
+    )["adata"]
     assert loaded.obs["batch"].dtype == "str"
     fit = adata[adata.obs["fit"].to_numpy()].copy()
     sc.pp.highly_variable_genes(fit, n_top_genes=10, flavor=flavor, batch=None if batch is None else A.obs["batch"])
@@ -154,14 +165,16 @@ def test_hvg_are_scanpys_on_the_fitted_rows(tmp_path, mode, batch, flavor):
 
 def test_hvg_without_a_mask_fit_every_row():
     adata, everyone = lognormalized(), lognormalized()
-    add_hvg(adata, use=["layers", None], out=["var", "hvg"], n_top=10)
+    adata = run_step(add_hvg, adata, use=["layers", None], out=["var", "hvg"], n_top=10)["adata"]
     sc.pp.highly_variable_genes(everyone, n_top_genes=10)
     np.testing.assert_array_equal(adata.var["hvg"], everyone.var["highly_variable"])
 
 
 def test_hvg_with_batches_and_no_mask_leave_obs_alone():
     adata, everyone = lognormalized(), lognormalized()
-    add_hvg(adata, use=["layers", None], out=["var", "hvg"], n_top=10, batch=["obs", "batch"])
+    adata = run_step(add_hvg, adata, use=["layers", None], out=["var", "hvg"], n_top=10, batch=["obs", "batch"])[
+        "adata"
+    ]
     sc.pp.highly_variable_genes(everyone, n_top_genes=10, batch=A.obs["batch"])
     np.testing.assert_array_equal(adata.var["hvg"], everyone.var["highly_variable"])
     assert adata.obs["batch"].dtype == "str"
@@ -170,9 +183,11 @@ def test_hvg_with_batches_and_no_mask_leave_obs_alone():
 def test_hvg_with_batches_read_a_lazy_input_once(tmp_path, reads):
     adata = lognormalized()
     adata.write_zarr(path := tmp_path / "x.zarr")
-    loaded = load(InputPaths(path), lazy=[["layers", None]])
+    loaded = run_step(load, InputPaths(path), lazy=[["layers", None]])["adata"]
     reads.clear()
-    add_hvg(loaded, use=["layers", None], out=["var", "hvg"], n_top=10, batch=["obs", "batch"])
+    loaded = run_step(add_hvg, loaded, use=["layers", None], out=["var", "hvg"], n_top=10, batch=["obs", "batch"])[
+        "adata"
+    ]
     assert sum(n for p, n in reads if p == "X/data") == adata.X.nnz
 
 
@@ -181,16 +196,22 @@ def test_hvg_refuse_fitted_rows_without_a_batch():
     adata.obs["batch"] = adata.obs["batch"].where(~adata.obs["fit"] | (np.arange(adata.n_obs) > 0))
     adata.obs.loc[adata.obs_names[0], "fit"] = True
     with pytest.raises(ValueError, match="no value in some fitted rows"):
-        add_hvg(
-            adata, use=["layers", None], out=["var", "hvg"], n_top=10, mask_obs=["obs", "fit"], batch=["obs", "batch"]
-        )
+        run_step(
+            add_hvg,
+            adata,
+            use=["layers", None],
+            out=["var", "hvg"],
+            n_top=10,
+            mask_obs=["obs", "fit"],
+            batch=["obs", "batch"],
+        )["adata"]
 
 
 def test_hvg_refuse_a_backed_input(tmp_path):
     lognormalized().write_zarr(path := tmp_path / "x.zarr")
-    loaded = load(InputPaths(path), backed=[["layers", None]])
+    loaded = run_step(load, InputPaths(path), backed=[["layers", None]])["adata"]
     with pytest.raises(TypeError, match="load it lazy"):
-        add_hvg(loaded, use=["layers", None], out=["var", "hvg"], n_top=5)
+        run_step(add_hvg, loaded, use=["layers", None], out=["var", "hvg"], n_top=5)["adata"]
 
 
 @pytest.mark.parametrize(

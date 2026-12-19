@@ -11,7 +11,7 @@ from annchain_core.fields.utils import format_field
 from anndata.acc import GraphAcc, LayerAcc, MultiAcc
 from fast_array_utils import types as fau
 
-from annchain.utils import ARRAY_SLOTS, HANDLER, check_out_fits_use, field_in, path
+from annchain.utils import ARRAY_SLOTS, check_out_fits_use, field_in, path
 
 if TYPE_CHECKING:
     from anndata.typing import AlignedArray
@@ -59,4 +59,4 @@ def add_materialized(adata: ad.AnnData, *, use: LayerAcc | MultiAcc | GraphAcc, 
         value = value.copy()
     else:
         raise TypeError(f"use {format_field(path(use))} is a {type(value).__name__}, which cannot be read into memory")
-    HANDLER.put(adata, out, value)
+    return {"out": value}

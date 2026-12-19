@@ -20,7 +20,6 @@ from fast_array_utils import stats
 from fast_array_utils import types as fau
 
 from annchain.utils import (
-    HANDLER,
     check_fit,
     check_fit_in_shape,
     check_positive_int,
@@ -125,7 +124,7 @@ def add_hvg(
     hvg = sc.pp.highly_variable_genes(
         fit, batch=None if batch is None else A.obs["batch"], n_top_genes=n_top, flavor=flavor, out=True
     )
-    HANDLER.put(adata, out, hvg["highly_variable"].to_numpy(dtype=bool))
+    return {"out": hvg["highly_variable"].to_numpy(dtype=bool)}
 
 
 @step(
@@ -218,9 +217,11 @@ def add_pca(
     loadings[cols] = ct
     full_mean = np.zeros(cols.size)
     full_mean[cols] = mean
-    HANDLER.put(adata, out, projection.astype(np.float32))
-    HANDLER.put(adata, ("varm", path(out)[1]), loadings)
-    HANDLER.put(adata, ("uns", path(out)[1]), {"mean": full_mean, "variance_ratio": np.asarray(ratio)})
+    return {
+        "out": projection.astype(np.float32),
+        ("varm", path(out)[1]): loadings,
+        ("uns", path(out)[1]): {"mean": full_mean, "variance_ratio": np.asarray(ratio)},
+    }
 
 
 @step(
@@ -263,5 +264,7 @@ def add_zscore(
 
     x, rows = dense(adata, use), fitted_rows(adata, mask_obs)
     scaler = StandardScaler().fit(x[rows])
-    HANDLER.put(adata, out, scaler.transform(x).astype(np.float32))
-    HANDLER.put(adata, ("uns", path(out)[1]), {"mean": scaler.mean_, "std": scaler.scale_})
+    return {
+        "out": scaler.transform(x).astype(np.float32),
+        ("uns", path(out)[1]): {"mean": scaler.mean_, "std": scaler.scale_},
+    }

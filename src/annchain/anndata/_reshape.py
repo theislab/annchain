@@ -19,16 +19,17 @@ from annchain_core.fields.utils import field_is_under_any, format_field
 from anndata.acc import AdRef, MapAcc, RefAcc
 from fast_array_utils import types as fau
 
-from annchain.anndata._io import AnnDataPaths, _check_write, load, write
+from annchain.anndata._io import AnnDataPaths, _check_write, _load_fields, _write_store
 from annchain.utils import (
     ARRAY_ENCODINGS,
     ARRAY_SLOTS,
-    HANDLER,
     accessor,
+    adata_fields,
     field_in,
     is_backed,
     kind,
     path,
+    project_fields,
 )
 from annchain.utils import mask as as_mask
 
@@ -136,10 +137,10 @@ def select_fields(
 ):
     """The fields ``keep`` names but ``drop`` does not, sharing ``adata``'s arrays.
 
-    End a plan with it to choose what the plan returns. NumPy arrays, SciPy sparse matrices and the NumPy columns of
+    Use this step to make a smaller object for later steps. NumPy arrays, SciPy sparse matrices and the NumPy columns of
     obs, var and any DataFrame are shared as read-only views, so writing to them raises; columns of other dtypes
     (categorical, nullable, string) are copied. Dicts, lists and tuples (in uns) are new ones holding their contents
-    shared the same way. Lazy and backed arrays are shared as they are.
+    shared the same way. Lazy arrays share their graphs. Backed arrays share their storage.
 
     Takes fields in memory, lazy or backed; arrays are shared, in their representation and dtype.
 
@@ -156,7 +157,7 @@ def select_fields(
     - {step: "anndata:select_fields", inputs: {adata: adata}, drop: [[layers, null]]}
     """
     dropped = [path(field) for field in drop]
-    return HANDLER.select(adata, [f for f in HANDLER.fields(adata) if not field_is_under_any(f, dropped)])
+    return project_fields(adata, [f for f in adata_fields(adata) if not field_is_under_any(f, dropped)])
 
 
 def budget_bytes(budget: Any) -> int:
@@ -240,7 +241,7 @@ def sort(
     - {step: "anndata:sort", inputs: {adata: adata}, by: [[obs, drug]], mask: [obs, expressed], target: sorted.zarr, budget: "512 MiB"}
     """
     if target is not None:
-        for f, x in HANDLER.fields(adata).items():
+        for f, x in adata_fields(adata).items():
             if f[0] in ("layers", "obsm", "obsp") and (
                 isinstance(x, fau.DaskArray | fau.CSCDataset) or (f[0] == "obsp" and is_backed(x))
             ):
@@ -251,12 +252,12 @@ def sort(
     rows = _order(adata, by, mask)
     if target is None:
         return _select_axis(adata, path(by[0])[0], rows)
-    write.fn(_take_rows(adata, rows, budget_bytes(budget)), target=target)
+    _write_store(_take_rows(adata, rows, budget_bytes(budget)), target=target)
     stored = AnnDataPaths(target.path)
     arrays = [
         accessor(f) for f, w in stored.listed.where.items() if f[0] in ARRAY_SLOTS and w.encoding in ARRAY_ENCODINGS
     ]
-    return load.fn(stored, fields=None, lazy=[], backed=arrays)
+    return _load_fields(stored, fields=None, lazy=[], backed=arrays)
 
 
 def _read_rows(array: Any, rows: np.ndarray) -> Any:
@@ -348,7 +349,7 @@ def concat(
     - {step: "anndata:concat", inputs: {parts: {plate1: p1, plate2: p2}}, label: plate, index_unique: "-"}
     - {step: "anndata:concat", inputs: {parts: {ctrl: c, treated: t}}, join: outer}
     """
-    backed = [format_field((k, *f)) for k, p in parts.items() for f, x in HANDLER.fields(p).items() if is_backed(x)]
+    backed = [format_field((k, *f)) for k, p in parts.items() for f, x in adata_fields(p).items() if is_backed(x)]
     if len(backed) > 0:
         raise TypeError(f"{backed} are backed; concat takes members in memory or lazy")
     names = pd.Index(np.concatenate([p.obs_names for p in parts.values()]))

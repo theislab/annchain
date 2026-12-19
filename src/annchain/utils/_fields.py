@@ -149,7 +149,7 @@ def _read_only(value: Any, *, nested: bool = False, open_: frozenset[int] = froz
     Arrays, sparse matrices' buffers and the NumPy columns of a frame are shared as read-only views. Columns of
     other dtypes are copied. A dict, list or tuple is a new one of its type holding its contents so shared, so adding
     to it stays the step's own. Immutable values are shared. Anything else inside a dict, list or tuple, and any
-    container that holds itself, is a deep copy; anything else at the top (dask, zarr, a sparse dataset) is passed as
+    container that holds itself, is a deep copy. Dask arrays share their graph. Other storage is passed as
     it is, for the step to treat as read-only.
     """
     if isinstance(value, np.ndarray):
@@ -158,6 +158,8 @@ def _read_only(value: Any, *, nested: bool = False, open_: frozenset[int] = froz
         shared = copy.copy(value)  # the same arrays, index dtypes included, and the same cached flags
         shared.data, shared.indices, shared.indptr = (_array(a) for a in (value.data, value.indices, value.indptr))
         return shared
+    if isinstance(value, fau.DaskArray):
+        return value.copy()  # separate array objects, shared graph, no computation
     if isinstance(value, pd.DataFrame):
         return _frame(value)
     if isinstance(value, pd.Series):
@@ -186,6 +188,33 @@ def _read_only(value: Any, *, nested: bool = False, open_: frozenset[int] = froz
     return copy.deepcopy(value) if nested else value
 
 
+def adata_fields(adata: ad.AnnData) -> dict[tuple, Any]:
+    """The elements of an AnnData keyed by their field paths."""
+    out: dict[tuple, Any] = {
+        (df, c): getattr(adata, df)[c] for df in ("obs", "var") for c in getattr(adata, df).columns
+    }
+    for slot in SLOTS[2:]:
+        out |= {(slot, k): v for k, v in getattr(adata, slot).items()}
+    return out
+
+
+def project_fields(adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnData:
+    """Build a new AnnData with selected fields, sharing their storage where possible."""
+    if fields is None and adata.raw is not None:
+        raise ValueError(RAW_ERROR)
+    wanted = lambda f: fields is None or field_is_under_any(f, fields)
+    fields = None if fields is None else list(fields)
+
+    def frame(df: str) -> pd.DataFrame:  # columns at once: one by one fragments a wide frame
+        return _frame(getattr(adata, df)[[c for c in getattr(adata, df).columns if wanted((df, c))]])
+
+    out = ad.AnnData(obs=frame("obs"), var=frame("var"))
+    for f, value in adata_fields(adata).items():
+        if f[0] not in ("obs", "var") and wanted(f):
+            out[accessor(f)] = _read_only(value)  # type: ignore[index]
+    return out
+
+
 class AnnDataFieldHandler:
     """The :class:`annchain_core.fields.FieldHandler` of AnnData: steps get :mod:`anndata.acc` accessors."""
 
@@ -202,33 +231,13 @@ class AnnDataFieldHandler:
     def path(self, field: AdRef | RefAcc | MapAcc) -> tuple:
         return path(field)
 
-    def fields(self, adata: ad.AnnData) -> dict[tuple, Any]:
-        out: dict[tuple, Any] = {
-            (df, c): getattr(adata, df)[c] for df in ("obs", "var") for c in getattr(adata, df).columns
-        }
-        for slot in SLOTS[2:]:
-            out |= {(slot, k): v for k, v in getattr(adata, slot).items()}
-        return out
-
-    def select(self, adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnData:
-        if fields is None and adata.raw is not None:
-            raise ValueError(RAW_ERROR)
-        wanted = lambda f: fields is None or field_is_under_any(f, fields)
-        fields = None if fields is None else list(fields)
-
-        def frame(df: str) -> pd.DataFrame:  # columns at once: one by one fragments a wide frame
-            return _frame(getattr(adata, df)[[c for c in getattr(adata, df).columns if wanted((df, c))]])
-
-        out = ad.AnnData(obs=frame("obs"), var=frame("var"))
-        for f, value in self.fields(adata).items():
-            if f[0] not in ("obs", "var") and wanted(f):
-                self.put(out, f, _read_only(value))
-        return out
+    fields = staticmethod(adata_fields)
+    select = staticmethod(project_fields)
 
     def put(self, adata: ad.AnnData, field: tuple | AdRef | RefAcc, element: Any) -> None:
         adata[self.parse(field)] = element  # type: ignore[index]
 
 
 HANDLER = AnnDataFieldHandler()
-"""The one way to add a field to an AnnData."""
+"""The adapter registered with the plan engine."""
 register_type(ad.AnnData, name="anndata:anndata", handler=HANDLER)

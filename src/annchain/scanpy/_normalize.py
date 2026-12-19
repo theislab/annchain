@@ -7,7 +7,7 @@ import numpy as np
 from annchain_core import step
 from anndata.acc import GraphAcc, LayerAcc, MultiAcc
 
-from annchain.utils import ARRAY_SLOTS, HANDLER, check_out_fits_use, field_in, in_memory
+from annchain.utils import ARRAY_SLOTS, check_out_fits_use, field_in, in_memory
 
 
 def _check_normalized(use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc) -> None:
@@ -61,4 +61,4 @@ def add_normalized(
     if log1p:
         sc.pp.log1p(tmp)
     y: Any = tmp.X
-    HANDLER.put(adata, out, y if isinstance(x, np.ndarray) else y.asformat(x.format))  # scanpy makes CSC into CSR
+    return {"out": y if isinstance(x, np.ndarray) else y.asformat(x.format)}  # scanpy makes CSC into CSR
