@@ -749,3 +749,50 @@ def test_partial_return_does_not_copy_unrelated_fields(adata):
     assert list(result.obs) == ["picked"]
     assert "picked" not in adata.obs
     assert adata.raw is not None
+
+
+def test_an_intermediate_layer_is_released_before_the_next_step(adata):
+    import gc
+    import weakref
+
+    buffers = []
+
+    @step("tests:make_layer", reads={"adata": [["layers", None]]}, writes={"adata": [["layers", "tmp"]]})
+    def make_layer(adata: ad.AnnData):
+        assert isinstance(adata.X, sp.csr_matrix)
+        x = adata.X.toarray()
+        buffers.append(weakref.ref(x))
+        return {("layers", "tmp"): x}
+
+    @step("tests:summarize_layer", reads={"adata": [["layers", "tmp"]]}, writes={"adata": [["obs", "total"]]})
+    def summarize(adata: ad.AnnData):
+        assert buffers[0]() is not None
+        tmp = adata.layers["tmp"]
+        assert isinstance(tmp, np.ndarray)
+        return {("obs", "total"): tmp.sum(axis=1)}
+
+    @step("tests:check_release", reads={"adata": [["obs", "total"]]})
+    def check_release(adata: ad.AnnData):
+        gc.collect()  # AnnData containers can form cycles
+        assert buffers[0]() is None
+
+    steps = [{"step": s, "inputs": {"adata": "cells"}} for s in (make_layer, summarize, check_release)]
+    result = Plan({"cells": adata}, steps, returns={"cells": [["obs", "total"]]}).run()["cells"]
+    np.testing.assert_allclose(result.obs["total"], adata.X.toarray().sum(axis=1))
+    assert result.obs_names.equals(adata.obs_names) and result.var_names.equals(adata.var_names)
+    assert "tmp" not in adata.layers and "total" not in adata.obs
+
+
+def test_a_lazy_result_still_computes_after_its_input_is_dropped(adata):
+    @step("tests:lazy_double", reads={"adata": [["layers", None]]}, writes={"adata": [["layers", "twice"]]})
+    def twice(adata: ad.AnnData):
+        assert isinstance(adata.X, da.Array)
+        return {("layers", "twice"): adata.X * 2}
+
+    x = adata.X.toarray()
+    adata.X = da.from_array(x, chunks=(20, 6))
+    plan = Plan({"a": adata}, [{"step": twice, "inputs": {"adata": "a"}}], returns={"a": [["layers", "twice"]]})
+    result = plan.run()["a"]
+    assert result.X is None
+    assert isinstance(result.layers["twice"], da.Array)
+    np.testing.assert_array_equal(result.layers["twice"].compute(), x * 2)

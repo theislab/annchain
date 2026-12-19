@@ -14,7 +14,7 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 from annchain_core import register_type
-from annchain_core.fields.utils import field_is_under_any, format_field
+from annchain_core.fields.utils import format_field
 from anndata.acc import A, AdRef, DFAcc, MapAcc, RefAcc
 from fast_array_utils import types as fau
 
@@ -202,8 +202,9 @@ def project_fields(adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnD
     """Build a new AnnData with selected fields, sharing their storage where possible."""
     if fields is None and adata.raw is not None:
         raise ValueError(RAW_ERROR)
-    wanted = lambda f: fields is None or field_is_under_any(f, fields)
-    fields = None if fields is None else list(fields)
+    # Retaining most of a wide frame can give us thousands of individual column names.
+    paths = None if fields is None else set(fields)
+    wanted = lambda f: paths is None or f in paths or f[:1] in paths
 
     def frame(df: str) -> pd.DataFrame:  # columns at once: one by one fragments a wide frame
         return _frame(getattr(adata, df)[[c for c in getattr(adata, df).columns if wanted((df, c))]])

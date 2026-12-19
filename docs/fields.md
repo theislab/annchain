@@ -24,6 +24,10 @@ A field of an AnnData is named by a JSON list: `[obsm, pca]`, `[obs, drug]` for 
 Run registered steps in a plan. Writes stay local to that run. Use `returns={"cells": None}` for the complete
 result or `returns={"cells": [["obs", "expressed"]]}` for one column. Neither adds fields to the supplied AnnData.
 
+The engine drops fields after their last use. For example, if only PCA reads a normalized layer and you
+return just the projection, the layer leaves the plan after PCA. A later read of `[layers]` keeps all layers,
+including X. A lazy projection can still depend on the layer's data.
+
 Treat every input as read-only, including values nested in `uns`. Mutate private working data freely and return
 the fields you want to add. For example, copy a sparse matrix before sorting its indices. In a Dask task, copy
 a block before passing it to a function that modifies it in place. Other tasks can depend on the same block.
