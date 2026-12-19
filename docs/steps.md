@@ -16,7 +16,7 @@ steps/squidpy
 
 A perturbation screen prepared for sckitflow: drugs held out whole with the controls in every split, normalized, and
 highly variable genes and a PCA fitted on the training cells. annchain has no step that makes a mask: the screen
-holds `is_control`, and the project's own step writes `fit`, the cells labelled `train` or `all`.
+holds `is_control`, and the project’s own step writes `fit`, the cells labelled `train` or `all`.
 
 ```yaml
 inputs: {cells: screen.zarr}
