@@ -19,7 +19,7 @@ from anndata.acc import A, AdRef, GraphAcc, LayerAcc, MultiAcc
 from fast_array_utils import stats
 from fast_array_utils import types as fau
 
-from annchain.utils import (
+from annchain._utils import (
     check_fit,
     check_fit_in_shape,
     check_positive_int,

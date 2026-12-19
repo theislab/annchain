@@ -1,6 +1,6 @@
 """What the steps of every library share: the ``anndata:anndata`` type's field handler and field checks, and fitting."""
 
-from annchain.utils._fields import (
+from annchain._utils._fields import (
     ARRAY_ENCODINGS,
     ARRAY_SLOTS,
     HANDLER,
@@ -18,7 +18,7 @@ from annchain.utils._fields import (
     path,
     project_fields,
 )
-from annchain.utils._fitting import check_fit, check_fit_in_shape, dense, fitted_rows
+from annchain._utils._fitting import check_fit, check_fit_in_shape, dense, fitted_rows
 
 __all__ = [
     "ARRAY_ENCODINGS",

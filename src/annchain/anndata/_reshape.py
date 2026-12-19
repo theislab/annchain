@@ -17,10 +17,10 @@ from annchain_core import OutputPath, step
 from annchain_core.fields import SameFieldsAs
 from annchain_core.fields.utils import field_is_under_any, format_field
 from anndata.acc import AdRef, MapAcc, RefAcc
+from anndata_utils import memory_size
 from fast_array_utils import types as fau
 
-from annchain.anndata._io import AnnDataPaths, _check_write, _load_fields, _write_store
-from annchain.utils import (
+from annchain._utils import (
     ARRAY_ENCODINGS,
     ARRAY_SLOTS,
     accessor,
@@ -31,7 +31,8 @@ from annchain.utils import (
     path,
     project_fields,
 )
-from annchain.utils import mask as as_mask
+from annchain._utils import mask as as_mask
+from annchain.anndata._io import AnnDataPaths, check_write, load_fields, write_store
 
 
 def _check_select(axis: str, names: Sequence[str] | None, mask: AdRef | None) -> None:
@@ -179,18 +180,7 @@ def _check_sort(by: list[AdRef], mask: AdRef | None, target: Path | None, budget
     if target is not None:
         if columns[0][0] != "obs":
             raise ValueError("a sort into a target orders cells: sort by obs columns")
-        _check_write(target)
-
-
-def _order(adata: ad.AnnData, by: list[AdRef], mask: AdRef | None) -> np.ndarray:
-    columns = [path(column) for column in by]
-    axis = columns[0][0]
-    frame = getattr(adata, axis).reset_index(drop=True)
-    if mask is not None:
-        frame = frame[as_mask(adata, mask)]
-        if len(frame) == 0:
-            raise ValueError(f"nothing selected along {axis}")
-    return frame.sort_values([f[1] for f in columns], kind="stable").index.to_numpy()
+        check_write(target)
 
 
 @step(
@@ -246,64 +236,55 @@ def sort(
                     f"{format_field(f)} is {kind(x)}; a sort into a target copies X, layers and obsm in memory "
                     "or backed as a dense array or CSR, and obsp in memory"
                 )
-    rows = _order(adata, by, mask)
+    columns = [path(column) for column in by]
+    axis = columns[0][0]
+    frame = getattr(adata, axis).reset_index(drop=True)
+    if mask is not None:
+        frame = frame[as_mask(adata, mask)]
+        if len(frame) == 0:
+            raise ValueError(f"nothing selected along {axis}")
+    rows = frame.sort_values([f[1] for f in columns], kind="stable").index.to_numpy()
     if target is None:
-        return _select_axis(adata, path(by[0])[0], rows)
-    _write_store(_take_rows(adata, rows, budget_bytes(budget)), target=target)
+        return _select_axis(adata, axis, rows)
+    size = budget_bytes(budget)
+    taken = ad.AnnData(  # backed arrays become dask arrays, read a block at a time when written
+        X=None if adata.X is None else _take(adata.X, ("layers", None), rows, size),
+        obs=adata.obs.iloc[rows],
+        var=adata.var,
+        uns=dict(adata.uns),
+        obsm={k: _take(v, ("obsm", k), rows, size) for k, v in adata.obsm.items()},
+        layers={k: _take(v, ("layers", k), rows, size) for k, v in adata.layers.items() if k is not None},  # None is X
+        obsp={k: v[rows][:, rows] for k, v in adata.obsp.items()},  # type: ignore[index, call-overload]
+        varm=dict(adata.varm),
+        varp=dict(adata.varp),
+    )
+    write_store(taken, target=target)
     stored = AnnDataPaths(target.path)
     arrays = [
         accessor(f) for f, w in stored.listed.where.items() if f[0] in ARRAY_SLOTS and w.encoding in ARRAY_ENCODINGS
     ]
-    return _load_fields(stored, fields=None, lazy=[], backed=arrays)
+    return load_fields(stored, fields=None, lazy=[], backed=arrays)
 
 
-def _read_rows(array: Any, rows: np.ndarray) -> Any:
-    """``array``'s ``rows``, in that order."""
-    return array.oindex[rows] if isinstance(array, fau.ZarrArray) else array[rows]
-
-
-def _block_rows(array: Any, budget: int) -> int:
-    """How many rows of backed ``array``, dense or CSR, take about ``budget`` bytes; at least 1."""
-    if isinstance(array, fau.ZarrArray):
-        row = int(np.prod(array.shape[1:])) * array.dtype.itemsize
-    else:  # stored bytes per row on average: data and indices, from indptr's last entry
-        nnz = int(array.group["indptr"][-1])
-        row = nnz * (array.dtype.itemsize + array.group["indices"].dtype.itemsize) / max(array.shape[0], 1)
-    return max(1, int(budget // row)) if row > 0 else max(1, array.shape[0])
-
-
-def _take(array: Any, rows: np.ndarray, budget: int) -> Any:
-    """``array``'s ``rows``.
+def _take(array: Any, field: tuple, rows: np.ndarray, budget: int) -> Any:
+    """``array``, the stored ``field``, at ``rows``.
 
     Indexed in memory, or, if backed, a dask array of blocks of about ``budget`` bytes, read when it is written.
     """
     if not is_backed(array):
         return array.iloc[rows] if isinstance(array, pd.DataFrame) else array[rows]
-    block_rows = _block_rows(array, budget)
     dense = isinstance(array, fau.ZarrArray)
+    store = (array if dense else array.group).store
+    names = memory_size(store, fields=[], ignore_obs_names=True)  # the var names, which every read holds
+    held = memory_size(store, fields=accessor(field), ignore_obs_names=True) - names  # in memory, from metadata
+    block_rows = max(1, int(budget * array.shape[0] // held)) if held > 0 else max(1, array.shape[0])
     meta = np.empty((0,) * len(array.shape), dtype=array.dtype) if dense else sp.csr_matrix((0, 0), dtype=array.dtype)
+    read = array.oindex.__getitem__ if dense else array.__getitem__
     blocks = [
-        da.from_delayed(
-            dask.delayed(_read_rows)(array, part), shape=(len(part), *array.shape[1:]), dtype=array.dtype, meta=meta
-        )
+        da.from_delayed(dask.delayed(read)(part), shape=(len(part), *array.shape[1:]), dtype=array.dtype, meta=meta)
         for part in np.split(rows, range(block_rows, len(rows), block_rows))  # equal blocks: regular zarr chunks
     ]
     return da.concatenate(blocks)
-
-
-def _take_rows(adata: ad.AnnData, rows: np.ndarray, budget: int) -> ad.AnnData:
-    """``adata``'s ``rows``, in that order; backed arrays become dask arrays read a block at a time when written."""
-    return ad.AnnData(
-        X=None if adata.X is None else _take(adata.X, rows, budget),
-        obs=adata.obs.iloc[rows],
-        var=adata.var,
-        uns=dict(adata.uns),
-        obsm={k: _take(v, rows, budget) for k, v in adata.obsm.items()},
-        layers={k: _take(v, rows, budget) for k, v in adata.layers.items() if k is not None},  # None is X
-        obsp={k: v[rows][:, rows] for k, v in adata.obsp.items()},  # type: ignore[index, call-overload]
-        varm=dict(adata.varm),
-        varp=dict(adata.varp),
-    )
 
 
 def _check_concat(join: str) -> None:

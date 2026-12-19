@@ -15,7 +15,7 @@ from annchain_core.fields.utils import format_field
 from anndata.acc import A, AdRef, MultiAcc
 from fast_array_utils import types as fau
 
-from annchain.utils import field_in, kind, mask, path
+from annchain._utils import field_in, kind, mask, path
 
 
 def _check_spatial_neighbors(use: MultiAcc, library: list[AdRef], mask_obs: AdRef | None) -> None:
@@ -44,10 +44,12 @@ def _check_radius(use: MultiAcc, library: list[AdRef], mask_obs: AdRef | None, r
     _check_spatial_neighbors(use, library, mask_obs)
 
 
-def _cells(
-    adata: ad.AnnData, use: MultiAcc, library: list[AdRef], mask_obs: AdRef | None
-) -> tuple[np.ndarray, ad.AnnData]:
-    """The rows to connect, and their coordinates and library codes."""
+def _neighbors(
+    adata: ad.AnnData, use: MultiAcc, library: list[AdRef], mask_obs: AdRef | None, key: str, method: str, **kwargs
+) -> dict[tuple, sp.csr_matrix]:
+    """``squidpy.gr.{method}``'s graphs as ``[obsp, {key}_*]``, empty with no row to connect."""
+    import squidpy as sq
+
     coords = adata[use]
     if not (
         isinstance(coords, np.ndarray | fau.ZarrArray)
@@ -56,21 +58,12 @@ def _cells(
         raise TypeError(f"{format_field(path(use))} is {kind(coords)}; spatial neighbours take dense coordinates")
     keep = np.ones(adata.n_obs, dtype=bool) if mask_obs is None else mask(adata, mask_obs)
     library_values: pd.DataFrame = adata.obs[[path(f)[1] for f in library]]  # type: ignore[assignment]  # in memory
-    rows = np.flatnonzero(keep & ~library_values.isna().any(axis=1).to_numpy())
+    rows = np.flatnonzero(keep & ~library_values.isna().any(axis=1).to_numpy())  # the rows to connect
     codes = np.zeros(rows.size, dtype=int)
     if len(library) > 0:
         codes = library_values.iloc[rows].groupby(list(library_values.columns), observed=True).ngroup().to_numpy()
     obs = pd.DataFrame({"library": pd.Categorical(codes)}, index=rows.astype(str))
-    return rows, ad.AnnData(obs=obs, obsm={"spatial": np.asarray(coords)[rows]})
-
-
-def _neighbors(
-    adata: ad.AnnData, use: MultiAcc, library: list[AdRef], mask_obs: AdRef | None, key: str, method: str, **kwargs
-) -> dict[tuple, sp.csr_matrix]:
-    """``squidpy.gr.{method}``'s graphs as ``[obsp, {key}_*]``, empty with no row to connect."""
-    import squidpy as sq
-
-    rows, cells = _cells(adata, use, library, mask_obs)
+    cells = ad.AnnData(obs=obs, obsm={"spatial": np.asarray(coords)[rows]})
     graphs = None if rows.size == 0 else getattr(sq.gr, method)(cells, library_key="library", copy=True, **kwargs)
     fields = {}
     for name, dtype in (("connectivities", np.float32), ("distances", np.float64)):  # squidpy's dtypes

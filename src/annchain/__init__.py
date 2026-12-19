@@ -12,6 +12,7 @@ field handler of ``anndata:anndata``. Run steps in a plan and request results wi
 from annchain_core import *  # noqa: F403  the engine's API
 from annchain_core import __all__ as _engine
 
+from annchain._utils import HANDLER
 from annchain.anndata import (
     add_mask,
     add_materialized,
@@ -30,7 +31,6 @@ from annchain.squidpy import (
     add_spatial_neighbors_knn,
     add_spatial_neighbors_radius,
 )
-from annchain.utils import HANDLER
 
 __all__ = [
     *_engine,

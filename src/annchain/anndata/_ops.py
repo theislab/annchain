@@ -11,7 +11,7 @@ from annchain_core.fields.utils import format_field
 from anndata.acc import GraphAcc, LayerAcc, MultiAcc
 from fast_array_utils import types as fau
 
-from annchain.utils import ARRAY_SLOTS, check_out_fits_use, field_in, path
+from annchain._utils import ARRAY_SLOTS, check_out_fits_use, field_in, path
 
 if TYPE_CHECKING:
     from anndata.typing import AlignedArray

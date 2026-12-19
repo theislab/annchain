@@ -1,4 +1,4 @@
-"""Each folder's steps use only what ``utils`` shares, and only their own library: scanpy's steps run without
+"""Each folder's steps use only what ``_utils`` shares, and only their own library: scanpy's steps run without
 squidpy's, and the AnnData steps without either."""
 
 import ast
@@ -21,9 +21,9 @@ def imports(folder: str):
 
 def test_a_folder_imports_only_utils_and_its_own_library():
     found = set()
-    for folder in ("anndata", "scanpy", "squidpy", "utils"):
+    for folder in ("anndata", "scanpy", "squidpy", "_utils"):
         for name, parts in imports(folder):
-            other_folder = parts[0] == "annchain" and len(parts) > 1 and parts[1] not in (folder, "utils")
+            other_folder = parts[0] == "annchain" and len(parts) > 1 and parts[1] not in (folder, "_utils")
             other_library = LIBRARIES.get(parts[0], folder) != folder
             if other_folder or other_library:
                 found.add((f"{folder}/{name}", ".".join(parts)))

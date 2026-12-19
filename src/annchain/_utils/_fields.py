@@ -137,25 +137,6 @@ def _element(value: Any) -> Any:
     return value
 
 
-def _metadata(value: Any) -> Any:
-    """Let deepcopy handle nested containers and cycles, substituting shared views for arrays."""
-    memo: dict[int, Any] = {}
-    seen = set()
-    pending = [value]
-    while pending:
-        item = pending.pop()
-        if id(item) in seen:
-            continue
-        seen.add(id(item))
-        if isinstance(item, dict):
-            pending.extend(item.values())
-        elif isinstance(item, list | tuple):
-            pending.extend(item)
-        elif isinstance(item, np.ndarray | fau.CSBase | fau.DaskArray) or is_backed(item):
-            memo[id(item)] = _element(item)
-    return copy.deepcopy(value, memo)
-
-
 def adata_fields(adata: ad.AnnData) -> dict[tuple, Any]:
     """The elements of an AnnData keyed by their field paths."""
     out: dict[tuple, Any] = {
@@ -181,8 +162,27 @@ def project_fields(adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnD
     out = ad.AnnData(obs=frame("obs"), var=frame("var"), raw=adata.raw if paths is None else None)
     for slot in SLOTS[2:]:
         for key, value in getattr(adata, slot).items():
-            if wanted((slot, key)):
-                out[accessor((slot, key))] = _metadata(value) if slot == "uns" else _element(value)  # type: ignore[index]
+            if not wanted((slot, key)):
+                continue
+            if slot != "uns":
+                out[accessor((slot, key))] = _element(value)  # type: ignore[index]
+                continue
+            # deepcopy handles nested containers and cycles; arrays in it are replaced by shared views
+            memo: dict[int, Any] = {}
+            seen = set()
+            pending = [value]
+            while pending:
+                item = pending.pop()
+                if id(item) in seen:
+                    continue
+                seen.add(id(item))
+                if isinstance(item, dict):
+                    pending.extend(item.values())
+                elif isinstance(item, list | tuple):
+                    pending.extend(item)
+                elif isinstance(item, np.ndarray | fau.CSBase | fau.DaskArray) or is_backed(item):
+                    memo[id(item)] = _element(item)
+            out[accessor((slot, key))] = copy.deepcopy(value, memo)  # type: ignore[index]
     return out
 
 

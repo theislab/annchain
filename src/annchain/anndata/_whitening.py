@@ -9,7 +9,7 @@ import numpy as np
 from annchain_core import step
 from anndata.acc import AdRef, GraphAcc, LayerAcc, MultiAcc
 
-from annchain.utils import check_fit_in_shape, dense, fitted_rows, path
+from annchain._utils import check_fit_in_shape, dense, fitted_rows, path
 
 
 def _check_whitening(

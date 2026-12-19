@@ -7,7 +7,7 @@ import numpy as np
 from annchain_core import step
 from anndata.acc import GraphAcc, LayerAcc, MultiAcc
 
-from annchain.utils import ARRAY_SLOTS, check_out_fits_use, field_in, in_memory
+from annchain._utils import ARRAY_SLOTS, check_out_fits_use, field_in, in_memory
 
 
 def _check_normalized(use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc) -> None:
