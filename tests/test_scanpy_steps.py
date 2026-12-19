@@ -11,22 +11,20 @@ from plans import run_step
 
 from annchain import (
     add_hvg,
-    add_mask,
     add_normalized,
     add_pca,
     add_split_labels,
-    add_whitening,
     add_zscore,
     load,
 )
 
 
 def fitted(adata):
-    adata = run_step(add_mask, adata, use=["obs", "drug"], values=["control"], out=["obs", "is_control"])["adata"]
+    adata.obs["is_control"] = (adata.obs["drug"] == "control").to_numpy()
     adata = run_step(
         add_split_labels, adata, group_by=[["obs", "drug"]], shared=["obs", "is_control"], out=["obs", "split"], seed=1
     )["adata"]
-    adata = run_step(add_mask, adata, use=["obs", "split"], values=["train", "all"], out=["obs", "is_fit"])["adata"]
+    adata.obs["is_fit"] = adata.obs["split"].isin(["train", "all"]).to_numpy()
     adata = run_step(
         add_pca,
         adata,
@@ -37,9 +35,6 @@ def fitted(adata):
         n_comps=3,
     )["adata"]
     adata = run_step(add_zscore, adata, use=["obsm", "pca"], mask_obs=["obs", "is_fit"], out=["obsm", "pca_z"])["adata"]
-    adata = run_step(add_whitening, adata, use=["obsm", "pca_z"], mask_obs=["obs", "is_fit"], out=["obsm", "state"])[
-        "adata"
-    ]
     return adata
 
 
@@ -48,7 +43,6 @@ def test_fitted_steps_fit_on_mask_rows_only(adata, make):
     fit = a.obs["is_fit"].to_numpy()
     assert (a.varm["pca"][~a.var["shared"].to_numpy()] == 0).all()
     np.testing.assert_allclose(a.obsm["pca_z"][fit].mean(0), 0, atol=1e-5)
-    np.testing.assert_allclose(np.cov(a.obsm["state"][fit], rowvar=False), np.eye(3), atol=1e-3)
 
     # held-out rows changed, differently per column: nothing fitted may move
     changed = make()
@@ -59,12 +53,6 @@ def test_fitted_steps_fit_on_mask_rows_only(adata, make):
     np.testing.assert_allclose(b.uns["pca"]["mean"], a.uns["pca"]["mean"], rtol=1e-5)
     np.testing.assert_allclose(np.abs(b.varm["pca"]), np.abs(a.varm["pca"]), atol=1e-8)
     np.testing.assert_allclose(b.uns["pca_z"]["std"], a.uns["pca_z"]["std"], rtol=1e-4)
-    np.testing.assert_allclose(
-        np.abs(b.uns["state"]["matrix"]),
-        np.abs(a.uns["state"]["matrix"]),
-        rtol=1e-3,
-        atol=1e-5,
-    )
 
 
 def test_fitted_values(adata):
@@ -121,15 +109,6 @@ def test_pca_of_lazy_or_backed_x_matches_in_memory(adata, tmp_path, fmt, mode):
         run_step(add_pca, a, use=("layers", None), out=["obsm", "pca"], n_comps=3)["adata"] for a in (memory, other)
     ]
     np.testing.assert_allclose(np.abs(other.obsm["pca"]), np.abs(memory.obsm["pca"]), rtol=1e-4, atol=1e-4)
-
-
-@pytest.mark.parametrize("method", ["zca", "pca", "cholesky"])
-def test_whitened_columns_have_identity_covariance(adata, method):
-    adata = run_step(add_whitening, adata, use=("layers", None), out=["layers", "w"], method=method)["adata"]
-    fit = adata.uns["w"]
-    assert fit["method"] == method
-    np.testing.assert_allclose(fit["matrix"] @ fit["inverse"], np.eye(adata.n_vars), atol=1e-6)
-    np.testing.assert_allclose(np.cov(adata.layers["w"], rowvar=False), np.eye(adata.n_vars), atol=1e-4)
 
 
 def lognormalized(n: int = 400, genes: int = 60):

@@ -11,9 +11,7 @@ field handler of ``anndata:anndata``. Run steps in a plan and request results wi
 
 from annchain._utils import HANDLER
 from annchain.anndata import (
-    add_mask,
     add_split_labels,
-    add_whitening,
     concat,
     load,
     select,
@@ -31,14 +29,12 @@ from annchain.squidpy import (
 __all__ = [
     "HANDLER",
     "add_hvg",
-    "add_mask",
     "add_normalized",
     "add_pca",
     "add_spatial_neighbors_delaunay",
     "add_spatial_neighbors_knn",
     "add_spatial_neighbors_radius",
     "add_split_labels",
-    "add_whitening",
     "add_zscore",
     "concat",
     "load",

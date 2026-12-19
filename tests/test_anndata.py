@@ -618,20 +618,13 @@ def test_a_sort_is_in_memory_or_backed_from_its_target(base, tmp_path, target, c
     assert isinstance(seen[0], cls)
 
 
-@pytest.mark.parametrize(
-    ("step", "params"),
-    [
-        ("anndata:add_mask", {"use": ["layers", None], "out": ["obs", "e"]}),
-        ("anndata:sort", {"by": [["obs", "split"], ["obs", "sample"]], "target": "s.zarr"}),
-    ],
-)
-def test_a_backed_csc_matrix_is_refused(tmp_path, make_tissue, step, params):
+def test_a_backed_csc_matrix_is_refused_by_a_sort_into_a_target(tmp_path, make_tissue):
     adata = make_tissue()
     adata.X = adata.X.tocsc()
     adata.write_zarr(tmp_path / "t.zarr")
     steps = [
         {"step": "anndata:load", "inputs": {"source": "t"}, "backed": [["layers", None]]},
-        {"step": step, "inputs": {"adata": "adata"}, **params},
+        {"step": "anndata:sort", "inputs": {"adata": "adata"}, "by": [["obs", "split"]], "target": "s.zarr"},
     ]
     with pytest.raises(TypeError, match=r"\[layers, null\] is backed, a \w*CSCDataset"):
         Plan({"t": InputPaths(tmp_path / "t.zarr")}, steps).run()
@@ -651,11 +644,9 @@ def test_a_backed_sparse_field_is_opened_under_zarrs_reading_nothing(tmp_path, m
 
 
 def _chain(source: str, target=None, **load) -> list[dict]:
-    """Drop empty cells, sort: in memory, or streamed into ``target`` in blocks of 4 KiB (many, the last one short)."""
-    mask = {"use": ["layers", None], "out": ["obs", "expressed"], "block_rows": 97}
+    """Sort the cells of ``obs["expressed"]``: in memory, or streamed into ``target`` in blocks of 4 KiB (many, the last one short)."""
     return [
         {"step": "anndata:load", "inputs": {"source": source}, **load},
-        {"step": "anndata:add_mask", "inputs": {"adata": "adata"}, **mask},
         {
             "step": "anndata:sort",
             "inputs": {"adata": "adata"},
@@ -675,6 +666,7 @@ def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, mak
     adata.uns["note"] = "kept"
     adata.uns["features"] = np.arange(3.0)  # an array outside X, layers and obsm stays in memory
     adata.obsp["graph"] = sp.random(adata.n_obs, adata.n_obs, density=0.01, format="csr", random_state=0)
+    adata.obs["expressed"] = np.diff(adata.X.indptr) > 0
     adata.write_zarr(store := tmp_path / "t.zarr")
     memory = Plan({"t": InputPaths(store)}, _chain("t"), returns={"sorted": None}).run()["sorted"]
     target = tmp_path / "sorted.zarr"

@@ -109,9 +109,7 @@ def mask(adata: ad.AnnData, field: AdRef) -> np.ndarray:
     """A boolean field as a numpy array; anything else is refused rather than cast."""
     values = np.asarray(adata[field])
     if values.dtype != bool:
-        raise TypeError(
-            f"{format_field(path(field))} is a mask, so boolean; it is {values.dtype} (make one with anndata:add_mask)"
-        )
+        raise TypeError(f"{format_field(path(field))} is a mask, so boolean; it is {values.dtype}")
     return values
 
 

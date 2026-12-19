@@ -1,22 +1,17 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from typing import Any, Literal
+from typing import Any
 
 import anndata as ad
 import numpy as np
 import pandas as pd
 from annchain_core import step
 from annchain_core.fields.utils import format_field
-from anndata.acc import AdRef, GraphAcc, LayerAcc, MultiAcc
-from fast_array_utils import stats
-from fast_array_utils import types as fau
+from anndata.acc import AdRef
 
 from annchain._utils import (
-    check_positive_int,
     field_in,
-    is_backed,
-    kind,
     mask,
     path,
 )
@@ -97,7 +92,7 @@ def add_split_labels(
     group_by
         Obs columns whose values, or combinations of values, are held out whole.
     shared
-        An obs mask; rows where it is true get ``all`` (make it with ``anndata:add_mask``).
+        A boolean obs column; rows where it is true get ``all``.
     test
         The groups to hold out as test. With ``test`` or ``val``, the fractions are not used.
     val
@@ -126,91 +121,3 @@ def add_split_labels(
         labels = np.where(draw < test_frac, "test", np.where(draw < test_frac + val_frac, "val", "train"))
     labels = np.where(is_shared, "all", labels)
     return {"out": pd.Categorical(labels, categories=["train", "val", "test", "all", "none"])}
-
-
-def _check_mask(
-    use: AdRef | LayerAcc | MultiAcc | GraphAcc, out: AdRef, values: Collection | None, block_rows: int
-) -> None:
-    check_positive_int("block_rows", block_rows)
-    if isinstance(values, str):
-        raise TypeError(f"values is a list of values, e.g. [{values!r}]")
-    if values is None:
-        field_in("out", out, ("obs", "var"))
-        axis = path(out)[0]
-        field_in("use", use, ("layers", f"{axis}m", f"{axis}p"))
-    else:
-        field_in("use", use, ("obs", "var"))
-        field_in("out", out, (path(use)[0],))  # a column of the same axis
-
-
-def _nonzero(x: Any, along: Literal[0, 1], block_rows: int) -> np.ndarray:
-    """Whether each row (``along=1``) or column (``along=0``) of ``x`` has a non-zero entry.
-
-    A backed ``x`` is read ``block_rows`` rows at a time.
-    """
-
-    def count(block) -> np.ndarray:  # entries per row (column); asarray computes a dask sum
-        return np.asarray(stats.sum(block.astype(bool), axis=along)).ravel()  # astype: != canonicalizes in place
-
-    if is_backed(x):  # a block of rows at a time
-        blocks = (count(x[i : i + block_rows]) for i in range(0, x.shape[0], block_rows))
-        counts = np.concatenate([np.zeros(0, int), *blocks]) if along == 1 else sum(blocks, np.zeros(x.shape[1], int))
-    else:
-        counts = count(x)
-    return counts > 0
-
-
-@step(
-    "anndata:add_mask",
-    reads={"adata": ["use"]},
-    writes={"adata": ["out"]},
-    validate_params=_check_mask,
-)
-def add_mask(
-    adata: ad.AnnData,
-    *,
-    use: AdRef | LayerAcc | MultiAcc | GraphAcc,
-    out: AdRef,
-    values: Collection | None = None,
-    block_rows: int = 65536,
-) -> dict[str, np.ndarray]:
-    """A boolean obs or var field: where ``use``, a column of the same axis, is one of ``values``.
-
-    pandas' ``isin`` on the column; a value not among a categorical column's categories, or not in a column of another
-    dtype, is refused, and a missing value is false. Without ``values``, ``use`` is X, a layer, or an obsm or obsp
-    field (varm or varp for a var ``out``), and the mask is true where its row (column) has a non-zero entry: with ``anndata:select``'s ``mask``, it drops cells with no expression. The mask is
-    the same for every representation of ``use``.
-
-    Without ``values``, ``use`` is in memory, lazy, or backed as a dense array or CSR; a backed CSC array is refused.
-    Writes a numpy ``bool`` array.
-
-    Parameters
-    ----------
-    use
-        The column to compare with ``values``; without ``values``, the array whose non-zero rows (columns) are true.
-    out
-        The boolean column to write, on the same axis as ``use``.
-    values
-        The values for which the mask is true.
-    block_rows
-        Rows of a backed ``use`` read at a time.
-
-    Examples
-    --------
-    - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, drug], values: [DMSO], out: [obs, is_control]}
-    - {step: "anndata:add_mask", inputs: {adata: adata}, use: [layers, null], out: [obs, expressed]}
-    - {step: "anndata:add_mask", inputs: {adata: adata}, use: [layers, counts], out: [var, expressed]}
-    """
-    if values is None:
-        along: Literal[0, 1] = (
-            0 if path(out)[0] == "var" and path(use)[0] == "layers" else 1
-        )  # varm and varp rows are features
-        if isinstance(x := adata[use], fau.CSCDataset):  # a block of rows would read it whole
-            raise TypeError(f"{format_field(path(use))} is {kind(x)}; load it in memory, lazy, or backed as CSR")
-        return {"out": _nonzero(x, along, block_rows)}
-    column = pd.Series(adata[use], copy=False)  # an accessor gives the column's array, not a Series
-    possible = column.cat.categories if isinstance(column.dtype, pd.CategoricalDtype) else column.unique()
-    wanted = pd.Index(list(values))
-    if len(missing := wanted[~wanted.isin(possible)]) > 0:
-        raise ValueError(f"{list(path(use))} has no value {list(missing)}")
-    return {"out": column.isin(wanted).to_numpy(dtype=bool, na_value=False)}

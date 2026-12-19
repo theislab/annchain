@@ -10,7 +10,6 @@ from annchain_core import InputPaths, Plan, PlanError
 from plans import run_step
 
 from annchain import (
-    add_mask,
     add_spatial_neighbors_delaunay,
     add_spatial_neighbors_knn,
     add_spatial_neighbors_radius,
@@ -40,7 +39,7 @@ def _alone(adata: ad.AnnData, rows: np.ndarray, builder: str, kwargs: dict) -> d
 def test_spatial_neighbors_never_cross_libraries_nor_reach_masked_rows(make_tissue, step, params):
     adata = make_tissue()
     adata.obs.loc[adata.obs_names[:5], "sample"] = np.nan  # no library: no neighbours
-    adata = run_step(add_mask, adata, use=["layers", None], out=["obs", "expressed"])["adata"]
+    adata.obs["expressed"] = np.asarray((adata.X != 0).sum(axis=1)).ravel() > 0
     adata = run_step(
         step,
         adata,
