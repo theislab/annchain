@@ -24,8 +24,12 @@ A field of an AnnData is named by a JSON list: `[obsm, pca]`, `[obs, drug]` for 
 Run registered steps in a plan. Writes stay local to that run. Use `returns={"cells": None}` for the complete
 result or `returns={"cells": [["obs", "expressed"]]}` for one column. Neither adds fields to the supplied AnnData.
 
-A step borrows every field it reads, even at its last use. Returning `{"out": adata[use]}` can share
-storage with the original after the engine drops `use`. A later step must still copy before changing it.
+A step receives the selected fields together with `obs_names` and `var_names`. Preserve both axes and
+their order. To subset or reorder an axis, return a new AnnData as `anndata:select` and `anndata:sort` do.
+
+A step borrows every field it reads, even at its last use. For example, returning `{"out": adata[use]}`
+with `use=A.X` and `out=A.layers["counts"]` can leave the layer sharing the caller’s X after the engine
+drops X. A later step must still copy before changing the layer.
 A read of `[layers]` keeps all layers, including X. See the
 [execution rules](https://github.com/theislab/annchain-core/blob/main/docs/spec.md#36-execution-state-and-memory).
 
@@ -37,18 +41,18 @@ A read of `[layers]` keeps all layers, including X. See the
   Other tasks can depend on the same block.
 - Backed arrays can refer to the source store. Never write through them, even if the backend allows it.
 
-A whole in-memory result preserves `.raw`. A step that reads the whole AnnData still refuses `.raw`.
-Select explicit fields or remove `.raw` from a private copy first.
+A whole in-memory result preserves `.raw`. Reading the whole AnnData in a step, including loading a
+base with `fields=None`, fails if it has `.raw`. Select explicit fields or remove `.raw` from a private copy.
 
 ## Bases and stores
 
 A **store** is one written by `anndata:write`; any other AnnData file, zarr or `.h5ad`, is a **base**. A written store
 holds the obs and var names, so it can also be read as a base.
 
-- `anndata:load` reads a base and the stores written for it, `[base, *stores]`, as one AnnData. Its `source` is an
-  `AnnDataPaths`, which plain paths become: its handler lists each field's store and encoding from metadata, without
-  reading obs or var names, and refuses a store of another shape than its base or a field in two stores. Each store is
-  read with anndata-utils' `read_anndata`, the obs and var names from the base.
+- `anndata:load` reads a base and its stores, `[base, *stores]`, as one AnnData. The `AnnDataPaths` handler
+  reads shapes and field encodings from metadata without loading axis names. Every store must match the
+  base’s shape and each field may occur only once across all paths. The loader uses `read_anndata` from
+  anndata-utils and takes observation and variable names from the base.
 
 - Each field is read into memory, or `lazy` (a dask array), or `backed`
   (left on disk: a zarr array or a sparse dataset). `obs` and `var` columns are pandas Series.
@@ -57,9 +61,11 @@ holds the obs and var names, so it can also be read as a base.
   A field in both `lazy` and `backed`, or in either but not in `fields`, is refused.
 
 - `anndata:write` writes the fields it reads, with the obs and var names, to a new zarr store, as anndata writes it.
-  A field may be in only one of a base's stores.
+  For example, a later plan can load `[cells.zarr, pca.zarr]` to read the original X and a saved `[obsm, pca]` together.
 
 - `anndata:select` and `anndata:sort` make their output in memory: a backed or lazy field is read into memory.
   `anndata:sort` with a `target` instead streams the sorted cells into a zarr store and reads it back backed.
 
-- A step that takes only some kinds of element refuses the others when it runs, before it computes anything.
+- Steps check which representations they accept before computing. If several steps need X in memory, use
+  `anndata:add_materialized` once with `use: [layers, null]` and `out: [layers, X_in_memory]`. Have those
+  steps read the new layer. The original X stays unchanged.
