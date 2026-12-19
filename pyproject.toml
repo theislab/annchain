@@ -20,14 +20,14 @@ classifiers = [
 ]
 dynamic = [ "version" ]
 dependencies = [
-  "annchain-core>=0.8",
+  "annchain-core>=0.9",
   "anndata>=0.14",
   "anndata-utils>=0.3",
   "dask[array]>=2026.11",
   "fast-array-utils>=1.5.1",
   "h5py",
   "numpy",
-  "pandas",
+  "pandas>=3",               # copy-on-write: a step gets frames shared, not copied
   "pint",
   "pyyaml",
   "scipy",
@@ -152,6 +152,7 @@ addopts = [
   "--import-mode=importlib", # allow using test files with same name
 ]
 filterwarnings = [ "error" ]
+pythonpath = [ "tests" ]
 strict = true
 testpaths = [ "tests" ]
 

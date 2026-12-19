@@ -9,16 +9,28 @@ A field of an AnnData is named by a JSON list: `[obsm, pca]`, `[obs, drug]` for 
   field is `null` (`None`), for a parameter that allows it, such as `anndata:load`'s `fields`. A field is a list (a tuple in Python too); a string such as `"obsm.pca"` is refused.
 - A step gets each field as its `anndata.acc` accessor: `A.X`, `A.layers["k"]`, `A.obsm["k"]`, `A.obs["c"]`,
   `A.uns["k"]`, or `A.obsm` for `[obsm]`, and annotates the parameter with those classes (`use: LayerAcc | MultiAcc |
-  GraphAcc`, `mask_obs: AdRef | None`). In Python a field may be given either way, as in
-  `add_mask(adata, use=A.X, out=A.obs["expressed"])`; a plan holds it as its JSON list.
-- An input of several AnnData, such as `anndata:concat`'s `parts`, is annotated `dict[str, ad.AnnData]`. A plan
-  binds it to `{member: object}`, as in `inputs: {parts: {plate1: p1, plate2: p2}}`; in Python, call the step with a
-  dict. A field the step reads, such as `[obsm, pca]`, is read of every member.
+  GraphAcc`, `mask_obs: AdRef | None`). In Python a plan can use either notation, for example
+  `{"step": add_mask, "inputs": {"adata": "cells"}, "use": A.X, "out": A.obs["expressed"]}`.
+- A collection input binds each member to a named object, as in `inputs: {parts: {plate1: p1, plate2: p2}}`.
+  The step receives a dict of AnnData objects and reads the declared fields of each member.
 - An **array element** is X, a layer, or an `obsm`, `varm`, `obsp` or `varp` entry: numpy, scipy sparse, dask, zarr
   or a sparse dataset. Every other element (`obs` and `var` columns, `uns` entries, DataFrames under `obsm`) is a
   **metadata element**.
 - A mask is an `obs` or `var` field of numpy dtype `bool`. A step taking one refuses anything else, pandas' nullable
   `boolean` included; the planner does not check it.
+
+## Working with borrowed fields
+
+Run registered steps in a plan. Writes stay local to that run. Use `returns={"cells": None}` for the complete
+result or `returns={"cells": [["obs", "expressed"]]}` for one column. Neither adds fields to the supplied AnnData.
+
+Treat every input as read-only, including values nested in `uns`. Mutate private working data freely and return
+the fields you want to add. For example, copy a sparse matrix before sorting its indices. In a Dask task, copy
+a block before passing it to a function that modifies it in place. Other tasks can depend on the same block.
+
+The handler guards common mistakes. It shares NumPy arrays and sparse buffers through read-only views and
+copies columns that cannot be shared safely. Dask arrays have separate array objects sharing a graph. Backed
+arrays can still refer to the source store. A successful assignment does not imply permission to write.
 
 ## Bases and stores
 
@@ -43,3 +55,6 @@ holds the obs and var names, so it can also be read as a base.
   `anndata:sort` with a `target` instead streams the sorted cells into a zarr store and reads it back backed.
 
 - A step that takes only some kinds of element refuses the others when it runs, before it computes anything.
+
+Whole-object reads of AnnData with `.raw` are refused. Select the fields you need explicitly or remove
+`.raw` from a private copy first.

@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 import scipy.sparse as sp
 from annchain_core import InputPaths, Plan, PlanError
+from plans import run_step
 
 from annchain import (
     add_mask,
@@ -39,15 +40,16 @@ def _alone(adata: ad.AnnData, rows: np.ndarray, builder: str, kwargs: dict) -> d
 def test_spatial_neighbors_never_cross_libraries_nor_reach_masked_rows(make_tissue, step, params):
     adata = make_tissue()
     adata.obs.loc[adata.obs_names[:5], "sample"] = np.nan  # no library: no neighbours
-    add_mask(adata, use=["layers", None], out=["obs", "expressed"])
-    step(
+    adata = run_step(add_mask, adata, use=["layers", None], out=["obs", "expressed"])["adata"]
+    adata = run_step(
+        step,
         adata,
         use=["obsm", "spatial"],
         key="nb",
         library=[["obs", "split"], ["obs", "sample"]],
         mask_obs=["obs", "expressed"],
         **params,
-    )
+    )["adata"]
     keep = adata.obs["expressed"].to_numpy() & adata.obs["sample"].notna().to_numpy()
     libraries = [
         np.flatnonzero(keep & (adata.obs["split"] == s).to_numpy() & (adata.obs["sample"] == t).to_numpy())
@@ -99,8 +101,8 @@ def test_spatial_neighbors_refuse_bad_parameters(make_tissue, name, params, mess
 def test_spatial_neighbors_with_no_row_to_connect_are_empty(make_tissue, step, params):
     adata, full = make_tissue(), make_tissue()
     adata.obs["none"] = False
-    step(adata, use=["obsm", "spatial"], mask_obs=["obs", "none"], **params)
-    step(full, use=["obsm", "spatial"], **params)
+    adata = run_step(step, adata, use=["obsm", "spatial"], mask_obs=["obs", "none"], **params)["adata"]
+    full = run_step(step, full, use=["obsm", "spatial"], **params)["adata"]
     for kind in ("connectivities", "distances"):
         graph = adata.obsp[f"spatial_{kind}"]
         assert graph.shape == (adata.n_obs,) * 2 and graph.nnz == 0
@@ -111,12 +113,12 @@ def test_spatial_neighbors_with_no_row_to_connect_are_empty(make_tissue, step, p
 def test_spatial_neighbors_of_coordinates_left_on_disk(tmp_path, make_tissue, reads, mode):
     adata = make_tissue()
     adata.write_zarr(store := tmp_path / "t.zarr")
-    got = load_step(InputPaths(store), **{mode: [["obsm", "spatial"]]})
+    got = run_step(load_step, InputPaths(store), **{mode: [["obsm", "spatial"]]})["adata"]
     assert not isinstance(got.obsm["spatial"], np.ndarray)
     reads.clear()
-    add_spatial_neighbors_radius(got, use=["obsm", "spatial"], radius=20)
+    got = run_step(add_spatial_neighbors_radius, got, use=["obsm", "spatial"], radius=20)["adata"]
     assert [r for r in reads if r[0] == "obsm/spatial"] == [("obsm/spatial", 2 * adata.n_obs)]  # read once
-    add_spatial_neighbors_radius(adata, use=["obsm", "spatial"], radius=20)
+    adata = run_step(add_spatial_neighbors_radius, adata, use=["obsm", "spatial"], radius=20)["adata"]
     for kind in ("connectivities", "distances"):
         assert got.obsp[f"spatial_{kind}"].nnz > 0
         assert (got.obsp[f"spatial_{kind}"] != adata.obsp[f"spatial_{kind}"]).nnz == 0
@@ -134,8 +136,8 @@ def test_spatial_neighbors_of_coordinates_left_on_disk(tmp_path, make_tissue, re
 )
 def test_a_parameter_may_be_a_numpy_number(make_tissue, step, params):
     numpy, plain = make_tissue(), make_tissue()
-    step(numpy, use=["obsm", "spatial"], **params)
-    step(plain, use=["obsm", "spatial"], **{k: v.item() for k, v in params.items()})
+    numpy = run_step(step, numpy, use=["obsm", "spatial"], **params)["adata"]
+    plain = run_step(step, plain, use=["obsm", "spatial"], **{k: v.item() for k, v in params.items()})["adata"]
     assert (numpy.obsp["spatial_distances"] != plain.obsp["spatial_distances"]).nnz == 0
 
 
@@ -175,10 +177,12 @@ def test_spatial_neighbors_name_the_missing_extra(make_tissue, monkeypatch):
 )
 def test_coordinates_default_to_obsm_spatial(make_tissue, step, params):
     adata, given = make_tissue(), make_tissue()
-    plan = Plan({"adata": adata}, [{"step": step.name, "inputs": {"adata": "adata"}, **params}])
+    plan = Plan(
+        {"adata": adata}, [{"step": step.name, "inputs": {"adata": "adata"}, **params}], returns={"adata": None}
+    )
     assert plan.check()[0]["reads"]["adata"][0] == ["obsm", "spatial"]
     assert plan.steps[0].to_dict()["use"] == ["obsm", "spatial"]  # a plan file names it, as every default
-    plan.run()
-    step(given, use=["obsm", "spatial"], **params)
+    adata = plan.run()["adata"]
+    given = run_step(step, given, use=["obsm", "spatial"], **params)["adata"]
     for kind in ("connectivities", "distances"):
         assert (adata.obsp[f"spatial_{kind}"] != given.obsp[f"spatial_{kind}"]).nnz == 0
