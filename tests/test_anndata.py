@@ -343,6 +343,24 @@ def test_a_step_cannot_change_what_it_read(adata):
     assert (adata.X != before).nnz == 0
 
 
+def test_a_step_cannot_change_an_obs_column_it_read(adata):
+    @step("tests:shift_in_place", reads={"adata": [("obs", "dose")]})
+    def shift_in_place(adata: ad.AnnData):
+        obs: Any = adata.obs
+        obs.loc[adata.obs_names[0], "dose"] = -1.0
+
+    adata.obs["dose"] = np.arange(adata.n_obs, dtype=float)
+    with pytest.raises(ValueError, match="replaced"):
+        shift_in_place(adata)
+    assert adata.obs["dose"].iloc[0] == 0.0
+
+
+def test_a_step_gets_the_obs_columns_it_reads_shared_not_copied(adata):
+    adata.obs["dose"] = np.arange(adata.n_obs, dtype=float)
+    given = HANDLER.select(adata, [("obs", "dose")])
+    assert np.shares_memory(given.obs["dose"].to_numpy(), adata.obs["dose"].to_numpy())
+
+
 def test_concat_takes_a_dict_of_anndata(make):
     joined = concat({"a": make()[:30].copy(), "b": make()[30:50].copy()}, label="donor", index_unique="-")
     assert joined.obs["donor"].value_counts().to_dict() == {"a": 30, "b": 20}
