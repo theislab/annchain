@@ -39,8 +39,6 @@ def _fitted_rows(adata: ad.AnnData, mask_obs: AdRef | None) -> np.ndarray:
 
 HVG_FLAVORS = ("seurat", "cell_ranger", "seurat_v3", "seurat_v3_paper")
 """scanpy's flavors of ``highly_variable_genes``."""
-PCA_INPUTS = (np.ndarray, fau.CSBase, fau.DaskArray, fau.CSDataset, fau.ZarrArray, fau.H5Dataset)
-"""What ``add_pca`` takes: in memory, lazy, or backed (a slice of a backed array is read into memory)."""
 
 
 def _check_pca(
@@ -178,7 +176,10 @@ def add_pca(
     """
     import scanpy as sc
 
-    if not isinstance(found := adata[use], PCA_INPUTS):
+    # in memory, lazy, or backed: a slice of a backed array is read into memory
+    if not isinstance(
+        found := adata[use], np.ndarray | fau.CSBase | fau.DaskArray | fau.CSDataset | fau.ZarrArray | fau.H5Dataset
+    ):
         raise TypeError(
             f"use {format_field(tuple_path(use))} is {kind(found)}; add_pca takes a numpy, scipy sparse, dask or backed array"
         )

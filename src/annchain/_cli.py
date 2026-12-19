@@ -28,24 +28,6 @@ def _absolute(p: str | Path, folder: str | Path | None) -> Path:
     return (Path(folder or ".") / p).resolve()
 
 
-def _inline(tokens: list[str]) -> list[PlanStep]:
-    """``STEP k=v ... then STEP k=v ...`` as steps; a key naming one of the step's inputs binds it."""
-    steps, segment = [], []
-    for t in [*tokens, "then"]:
-        if t != "then":
-            segment.append(t)
-            continue
-        if not segment:
-            raise SystemExit("an empty step between 'then's")
-        name, *kv = segment
-        inputs = set(get_step(name).inputs)
-        pairs = {k: yaml.safe_load(v) for k, v in _pairs(kv, name).items()}
-        given = {k: v for k, v in pairs.items() if k in inputs}
-        steps.append(PlanStep(name, inputs=given, params={k: v for k, v in pairs.items() if k not in inputs}))
-        segment = []
-    return steps
-
-
 def main(argv: list[str] | None = None) -> None:
     """Run the ``annchain`` command."""
     argv = sys.argv[1:] if argv is None else argv
@@ -90,8 +72,22 @@ def main(argv: list[str] | None = None) -> None:
             if not a.file and (a.plan or a.target):
                 raise SystemExit("--plan and --target choose in a chain file; inline steps are one plan")
             inputs = {k: yaml.safe_load(v) for k, v in _pairs(a.input, "--input").items()}
-            if not a.file:
-                Plan.from_dict({"inputs": inputs, "steps": _inline(tokens)}, folder=Path.cwd()).run()
+            if not a.file:  # STEP k=v ... then STEP k=v ...; a key naming one of the step's inputs binds it
+                steps, segment = [], []
+                for t in [*tokens, "then"]:
+                    if t != "then":
+                        segment.append(t)
+                        continue
+                    if not segment:
+                        raise SystemExit("an empty step between 'then's")
+                    step_name, *kv = segment
+                    step_inputs = set(get_step(step_name).inputs)
+                    pairs = {k: yaml.safe_load(v) for k, v in _pairs(kv, step_name).items()}
+                    given = {k: v for k, v in pairs.items() if k in step_inputs}
+                    params = {k: v for k, v in pairs.items() if k not in step_inputs}
+                    steps.append(PlanStep(step_name, inputs=given, params=params))
+                    segment = []
+                Plan.from_dict({"inputs": inputs, "steps": steps}, folder=Path.cwd()).run()
                 return
             chain = Chain.load(a.file)
             name = a.plan or (next(iter(chain.plans)) if len(chain.plans) == 1 else None)
