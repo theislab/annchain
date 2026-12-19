@@ -26,7 +26,7 @@ result or `returns={"cells": [["obs", "expressed"]]}` for one column. Neither ad
 
 The engine drops fields after their last use. For example, if only PCA reads a normalized layer and you
 return just the projection, the layer leaves the plan after PCA. A later read of `[layers]` keeps all layers,
-including X. A lazy projection can still depend on the layer's data.
+including X. A lazy projection can still depend on the layer’s data.
 
 Treat every input as read-only, including values nested in `uns`. Mutate private working data freely and return
 the fields you want to add. For example, copy a sparse matrix before sorting its indices. In a Dask task, copy
