@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 from annchain_core import InputPaths, get_step
 from anndata.acc import A
+from plans import run_step
 
 from annchain import (
     add_mask,
@@ -16,8 +17,10 @@ from annchain import load as load_step
 
 
 def test_split_labels_hold_out_whole_groups(adata):
-    add_mask(adata, use=["obs", "drug"], values=["control"], out=["obs", "is_control"])
-    add_split_labels(adata, group_by=[["obs", "drug"]], shared=["obs", "is_control"], out=["obs", "split"], seed=1)
+    adata = run_step(add_mask, adata, use=["obs", "drug"], values=["control"], out=["obs", "is_control"])["adata"]
+    adata = run_step(
+        add_split_labels, adata, group_by=[["obs", "drug"]], shared=["obs", "is_control"], out=["obs", "split"], seed=1
+    )["adata"]
     per_drug = adata.obs.groupby("drug", observed=True)["split"].agg(lambda s: set(s.astype(str)))
     assert all(len(labels) == 1 for labels in per_drug)
     assert per_drug["control"] == {"all"}
@@ -30,12 +33,12 @@ def test_split_labels_hold_out_whole_groups(adata):
 def test_mask_values_match_by_value(adata):
     adata.obs["dose"] = pd.array(np.repeat(np.arange(11), 20), dtype="Int64")
     adata.obs.loc["c0", "dose"] = pd.NA
-    add_mask(adata, use=["obs", "dose"], values=[0.0], out=["obs", "m"])
+    adata = run_step(add_mask, adata, use=["obs", "dose"], values=[0.0], out=["obs", "m"])["adata"]
     assert adata.obs["m"].to_numpy().nonzero()[0].tolist() == list(range(1, 20))
 
 
 def test_split_fractions_without_groups_label_each_cell(adata):
-    add_split_labels(adata, out=["obs", "split"], test_frac=0.3, val_frac=0.2, seed=0)
+    adata = run_step(add_split_labels, adata, out=["obs", "split"], test_frac=0.3, val_frac=0.2, seed=0)["adata"]
     counts = adata.obs["split"].value_counts()
     assert counts["all"] == counts["none"] == 0
     assert abs(counts["test"] - 66) < 20 and abs(counts["val"] - 44) < 20 and counts.sum() == 220
@@ -43,10 +46,19 @@ def test_split_fractions_without_groups_label_each_cell(adata):
 
 def test_split_fractions_round_to_the_nearest_group(adata):
     groups = col(adata, "obs", "g", [f"g{i % 100}" for i in range(adata.n_obs)])
-    add_split_labels(groups, group_by=[["obs", "g"]], test_frac=0.29, val_frac=0.1, out=["obs", "s"])
+    groups = run_step(
+        add_split_labels, groups, group_by=[["obs", "g"]], test_frac=0.29, val_frac=0.1, out=["obs", "s"]
+    )["adata"]
     assert groups.obs.groupby("s", observed=True)["g"].nunique().to_dict() == {"train": 61, "val": 10, "test": 29}
     with pytest.raises(ValueError, match="too few"):
-        add_split_labels(groups[:3].copy(), group_by=[["obs", "g"]], test_frac=0.5, val_frac=0.49, out=["obs", "s2"])
+        run_step(
+            add_split_labels,
+            groups[:3].copy(),
+            group_by=[["obs", "g"]],
+            test_frac=0.5,
+            val_frac=0.49,
+            out=["obs", "s2"],
+        )["adata"]
 
 
 BOUND = {
@@ -307,8 +319,8 @@ def test_an_anndata_acc_reference_is_bound_as_its_field(ref, field):
 
 
 def test_a_step_called_with_references_writes_what_it_does_with_fields(adata):
-    add_mask(adata, use=["obs", "drug"], values=["control"], out=["obs", "by_list"])
-    add_mask(adata, use=A.obs["drug"], values=["control"], out=A.obs["by_ref"])
+    adata = run_step(add_mask, adata, use=["obs", "drug"], values=["control"], out=["obs", "by_list"])["adata"]
+    adata = run_step(add_mask, adata, use=A.obs["drug"], values=["control"], out=A.obs["by_ref"])["adata"]
     assert adata.obs["by_ref"].any() and (adata.obs["by_ref"] == adata.obs["by_list"]).all()
 
 
@@ -337,11 +349,11 @@ def test_nonzero_mask_marks_rows_and_columns_with_an_entry(tmp_path, make_tissue
         assert expected[3] and not expected[5]
     else:
         assert expected[6] and not expected[7]
-    got = load_step(InputPaths(tmp_path / "t.zarr"), fields=[["layers", None]], **mode)
+    got = run_step(load_step, InputPaths(tmp_path / "t.zarr"), fields=[["layers", None]], **mode)["adata"]
     reads.clear()
-    add_mask(
-        got, use=["layers", None], out=[axis, "expressed"], block_rows=7
-    )  # many blocks of rows, the last one short
+    got = run_step(add_mask, got, use=["layers", None], out=[axis, "expressed"], block_rows=7)[
+        "adata"
+    ]  # many blocks of rows, the last one short
     if "backed" in mode:  # a block at a time, never all of it
         assert 0 < max(n for p, n in reads if p in ("X/data", "X/indices")) < x.nnz
     assert getattr(got, axis)["expressed"].dtype == bool
@@ -351,8 +363,8 @@ def test_nonzero_mask_marks_rows_and_columns_with_an_entry(tmp_path, make_tissue
 @MODES
 def test_nonzero_mask_of_no_rows(tmp_path, make_tissue, mode):
     make_tissue()[:0].copy().write_zarr(tmp_path / "t.zarr")
-    adata = load_step(InputPaths(tmp_path / "t.zarr"), fields=[["layers", None]], **mode)
-    add_mask(adata, use=["layers", None], out=["obs", "expressed"])
+    adata = run_step(load_step, InputPaths(tmp_path / "t.zarr"), fields=[["layers", None]], **mode)["adata"]
+    adata = run_step(add_mask, adata, use=["layers", None], out=["obs", "expressed"])["adata"]
     assert adata.obs["expressed"].shape == (0,)
 
 
@@ -361,7 +373,7 @@ def test_nonzero_mask_of_varm_marks_features(make_tissue):
     pca = np.ones((adata.n_vars, 3))
     pca[2] = 0
     adata.varm["pca"] = pca
-    add_mask(adata, use=["varm", "pca"], out=["var", "loaded"])
+    adata = run_step(add_mask, adata, use=["varm", "pca"], out=["var", "loaded"])["adata"]
     np.testing.assert_array_equal(adata.var["loaded"], np.arange(adata.n_vars) != 2)
 
 
@@ -383,68 +395,95 @@ TWO_ROWS = r"mask_obs \['obs', 'first'\] selects 1 rows; a fit needs at least 2"
 
 WRONG_DATA = {
     "pca of no columns": (
-        lambda a: add_pca(
-            col(a, "var", "none", False), use=["layers", None], mask_var=["var", "none"], out=["obsm", "pca"]
-        ),
+        lambda a: run_step(
+            add_pca, col(a, "var", "none", False), use=["layers", None], mask_var=["var", "none"], out=["obsm", "pca"]
+        )["adata"],
         ValueError,
         r"mask_var \['var', 'none'\] selects no columns",
     ),
     "pca of one row": (
-        lambda a: add_pca(first(a, 1), use=["layers", None], mask_obs=["obs", "first"], out=["obsm", "f"]),
+        lambda a: run_step(add_pca, first(a, 1), use=["layers", None], mask_obs=["obs", "first"], out=["obsm", "f"])[
+            "adata"
+        ],
         ValueError,
         TWO_ROWS,
     ),
     "zscore of one row": (
-        lambda a: add_zscore(first(a, 1), use=["layers", None], mask_obs=["obs", "first"], out=["obsm", "f"]),
+        lambda a: run_step(add_zscore, first(a, 1), use=["layers", None], mask_obs=["obs", "first"], out=["obsm", "f"])[
+            "adata"
+        ],
         ValueError,
         TWO_ROWS,
     ),
     "whitening of one row": (
-        lambda a: add_whitening(first(a, 1), use=["layers", None], mask_obs=["obs", "first"], out=["obsm", "f"]),
+        lambda a: run_step(
+            add_whitening, first(a, 1), use=["layers", None], mask_obs=["obs", "first"], out=["obsm", "f"]
+        )["adata"],
         ValueError,
         TWO_ROWS,
     ),
     "a mask value of another type": (
-        lambda a: add_mask(
-            col(a, "obs", "dose", np.repeat(np.arange(11), 20)), use=["obs", "dose"], values=["0"], out=["obs", "m"]
-        ),
+        lambda a: run_step(
+            add_mask,
+            col(a, "obs", "dose", np.repeat(np.arange(11), 20)),
+            use=["obs", "dose"],
+            values=["0"],
+            out=["obs", "m"],
+        )["adata"],
         ValueError,
         r"has no value \['0'\]",
     ),
     "a test group that is not there": (
-        lambda a: add_split_labels(a, group_by=[["obs", "drug"]], test=["d99"], out=["obs", "s"]),
+        lambda a: run_step(add_split_labels, a, group_by=[["obs", "drug"]], test=["d99"], out=["obs", "s"])["adata"],
         ValueError,
         r"\['d99'\] are not groups",
     ),
     "shared rows not boolean": (
-        lambda a: add_split_labels(
+        lambda a: run_step(
+            add_split_labels,
             col(a, "obs", "dose", np.repeat(np.arange(11), 20)),
             group_by=[["obs", "drug"]],
             shared=["obs", "dose"],
             out=["obs", "s"],
-        ),
+        )["adata"],
         TypeError,
         r"\[obs, dose\] is a mask, so boolean",
     ),
-    "select names not there": (lambda a: select(a, names=["c0", "x"]), KeyError, r"1 obs names are not there"),
-    "select names repeated": (lambda a: select(a, names=["c0", "c0"]), ValueError, "names repeat"),
-    "select nothing": (lambda a: select(first(a, 0), mask=["obs", "first"]), ValueError, "nothing selected along obs"),
+    "select names not there": (
+        lambda a: run_step(select, a, names=["c0", "x"])["selected"],
+        KeyError,
+        r"1 obs names are not there",
+    ),
+    "select names repeated": (
+        lambda a: run_step(select, a, names=["c0", "c0"])["selected"],
+        ValueError,
+        "names repeat",
+    ),
+    "select nothing": (
+        lambda a: run_step(select, first(a, 0), mask=["obs", "first"])["selected"],
+        ValueError,
+        "nothing selected along obs",
+    ),
     "rename one not there": (
-        lambda a: select(a, axis="var", rename={"x": "y"}),
+        lambda a: run_step(select, a, axis="var", rename={"x": "y"})["selected"],
         KeyError,
         r"rename names \['x'\], which are not var names",
     ),
     "select an old name after renaming it": (
-        lambda a: select(a, axis="var", names=["m0"], rename={"m0": "CD41"}),
+        lambda a: run_step(select, a, axis="var", names=["m0"], rename={"m0": "CD41"})["selected"],
         KeyError,
         r"1 var names are not there, e.g. \['m0'\]",
     ),
     "rename into a repeat": (
-        lambda a: select(a, axis="var", names=["m2"], rename={"m0": "m1"}),
+        lambda a: run_step(select, a, axis="var", names=["m2"], rename={"m0": "m1"})["selected"],
         ValueError,
         r"rename makes var names repeat: \['m1'\]",
     ),
-    "a whole object with raw": (lambda a: select(with_raw(a), names=["c0"]), ValueError, "AnnData.raw"),
+    "a whole object with raw": (
+        lambda a: run_step(select, with_raw(a), names=["c0"])["selected"],
+        ValueError,
+        "AnnData.raw",
+    ),
 }
 
 
@@ -457,22 +496,28 @@ def test_data_a_step_cannot_use_is_refused(adata, do, error, message):
 def test_a_wide_obs_is_read_whole_without_fragmenting(adata):
     wide = pd.DataFrame({f"c{i}": np.full(adata.n_obs, i) for i in range(120)}, index=adata.obs_names)
     adata.obs = pd.concat([adata.obs, wide], axis=1)
-    assert select(adata).obs.shape[1] == adata.obs.shape[1]  # a fragmented frame warns, which fails the test
+    assert (
+        run_step(select, adata)["selected"].obs.shape[1] == adata.obs.shape[1]
+    )  # a fragmented frame warns, which fails the test
 
 
 @pytest.mark.parametrize("method", ["zca", "pca", "cholesky"])
 def test_whitening_regularizes_a_constant_column(adata, method):
     adata.X = adata.X.toarray()
     adata.X[:, 0] = 1
-    add_whitening(adata, use=("layers", None), out=["layers", "w"], method=method)
+    adata = run_step(add_whitening, adata, use=("layers", None), out=["layers", "w"], method=method)["adata"]
     assert np.isfinite(adata.layers["w"]).all()
-    add_whitening(adata, use=("layers", None), out=["layers", "w2"], method=method, epsilon=1.0)
+    adata = run_step(add_whitening, adata, use=("layers", None), out=["layers", "w2"], method=method, epsilon=1.0)[
+        "adata"
+    ]
     assert not np.allclose(adata.layers["w"], adata.layers["w2"])
 
 
 def test_named_groups_of_one_column_match_by_value(adata):
     adata.obs["donor"] = np.repeat(np.arange(11), 20)
-    add_split_labels(adata, group_by=[["obs", "donor"]], test=[1], val=[2.0], out=["obs", "split"])
+    adata = run_step(add_split_labels, adata, group_by=[["obs", "donor"]], test=[1], val=[2.0], out=["obs", "split"])[
+        "adata"
+    ]
     assert adata.obs.groupby("split", observed=True)["donor"].unique().map(list).to_dict() == {
         "train": [0, *range(3, 11)],
         "val": [2],
@@ -481,5 +526,7 @@ def test_named_groups_of_one_column_match_by_value(adata):
 
 
 def test_shared_rows_are_labelled_all(adata):
-    add_split_labels(first(adata, 20), group_by=[["obs", "drug"]], shared=["obs", "first"], out=["obs", "split"])
+    adata = run_step(
+        add_split_labels, first(adata, 20), group_by=[["obs", "drug"]], shared=["obs", "first"], out=["obs", "split"]
+    )["adata"]
     assert (adata.obs["split"] == "all").to_numpy().nonzero()[0].tolist() == list(range(20))

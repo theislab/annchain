@@ -24,7 +24,7 @@ from annchain_core.fields.utils import field_is_under, field_is_under_any, field
 from anndata.acc import AdRef, MapAcc, RefAcc
 from anndata_utils import read_anndata
 
-from annchain.utils import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS, accessor, path
+from annchain.utils import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS, accessor, adata_fields, path
 
 H5 = (".h5ad", ".h5")
 
@@ -196,6 +196,16 @@ def load(
     - {step: "anndata:load", inputs: {source: cells}, fields: [[layers, null], [var, hvg]], lazy: [[layers, null]]}
     - {step: "anndata:load", inputs: {source: cells}, backed: [[layers, null], [obsm, pca]]}
     """
+    return _load_fields(source, fields=fields, lazy=lazy, backed=backed)
+
+
+def _load_fields(
+    source: AnnDataPaths,
+    *,
+    fields: list[AdRef | RefAcc | MapAcc] | None,
+    lazy: list[AdRef | RefAcc | MapAcc],
+    backed: list[AdRef | RefAcc | MapAcc],
+) -> ad.AnnData:
     stores = source.listed
     lazy_paths, backed_paths = list(map(path, lazy)), list(map(path, backed))
     mode_of = lambda f: _mode(f, lazy_paths, backed_paths)
@@ -227,12 +237,12 @@ def load(
     )
     adata = ad.AnnData(obs=obs, var=var)  # before the fields: setting obs re-indexes obsm dataframes
     for part in (base, *parts.values()):
-        for f, value in HANDLER.fields(part).items():
+        for f, value in adata_fields(part).items():
             if f[0] in ("obs", "var"):
                 continue
             if part is not base and f[0] == "obsm" and isinstance(value, pd.DataFrame):  # numbered obs names
                 value.index = adata.obs_names.rename(value.index.name)  # with its own index name, as anndata reads it
-            HANDLER.put(adata, f, value)
+            adata[accessor(f)] = value  # type: ignore[index]
     return adata
 
 
@@ -261,6 +271,10 @@ def write(adata: ad.AnnData, *, target: OutputPath, fields: list[AdRef | RefAcc 
     --------
     - {step: "anndata:write", inputs: {adata: adata}, target: pca.zarr, fields: [[obsm, pca], [varm, pca], [uns, pca]]}
     """
+    _write_store(adata, target=target)
+
+
+def _write_store(adata: ad.AnnData, *, target: OutputPath) -> None:
     target.path.mkdir()  # fails if the path exists: a target is never replaced
     with zarrs(), ad.settings.override(auto_shard_zarr_v3=True):
         adata.write_zarr(target.path, convert_strings_to_categoricals=False)  # converting changes adata in place

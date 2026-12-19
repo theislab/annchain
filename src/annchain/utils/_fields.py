@@ -14,7 +14,7 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 from annchain_core import register_type
-from annchain_core.fields.utils import field_is_under_any, format_field
+from annchain_core.fields.utils import format_field
 from anndata.acc import A, AdRef, DFAcc, MapAcc, RefAcc
 from fast_array_utils import types as fau
 
@@ -115,18 +115,75 @@ def mask(adata: ad.AnnData, field: AdRef) -> np.ndarray:
     return values
 
 
-def _read_only(value: Any) -> Any:
-    """``value`` shared, not copied, but read-only where it is an array; anything else is a copy."""
+def _array(a: np.ndarray) -> np.ndarray:
+    """Keep NumPy subclasses, except AnnData views whose setters write through the parent."""
+    if getattr(a, "_view_args", None) is not None:
+        a = a.view(np.ndarray)
+    view = copy.deepcopy(a) if a.dtype.hasobject or np.ma.isMaskedArray(a) else a.view()
+    view.flags.writeable = False
+    return view
+
+
+def _element(value: Any) -> Any:
+    """Share array storage, detaching AnnData view setters and Dask graph assignment."""
     if isinstance(value, np.ndarray):
-        value = value.view()
-        value.flags.writeable = False
-    elif isinstance(value, fau.CSBase):
-        shared = copy.copy(value)  # the same arrays, index dtypes included, and the same cached flags
-        shared.data, shared.indices, shared.indptr = (_read_only(a) for a in (value.data, value.indices, value.indptr))
-        value = shared
-    elif isinstance(value, pd.DataFrame | pd.Series | dict | list):  # a change in place is lost rather than refused
-        value = copy.deepcopy(value)
+        return _array(value)
+    if isinstance(value, fau.CSBase):
+        shared = value.copy() if getattr(value, "_view_args", None) is not None else copy.copy(value)
+        shared.data, shared.indices, shared.indptr = (_array(a) for a in (value.data, value.indices, value.indptr))
+        return shared
+    if isinstance(value, fau.DaskArray | pd.DataFrame | pd.Series):
+        return value.copy()
     return value
+
+
+def _metadata(value: Any) -> Any:
+    """Let deepcopy handle nested containers and cycles, substituting shared views for arrays."""
+    memo: dict[int, Any] = {}
+    seen = set()
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if id(item) in seen:
+            continue
+        seen.add(id(item))
+        if isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list | tuple):
+            pending.extend(item)
+        elif isinstance(item, np.ndarray | fau.CSBase | fau.DaskArray) or is_backed(item):
+            memo[id(item)] = _element(item)
+    return copy.deepcopy(value, memo)
+
+
+def adata_fields(adata: ad.AnnData) -> dict[tuple, Any]:
+    """The elements of an AnnData keyed by their field paths."""
+    out: dict[tuple, Any] = {
+        (df, c): getattr(adata, df)[c] for df in ("obs", "var") for c in getattr(adata, df).columns
+    }
+    for slot in SLOTS[2:]:
+        out |= {(slot, k): v for k, v in getattr(adata, slot).items()}
+    return out
+
+
+def project_fields(adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnData:
+    """Build a new AnnData with selected fields, sharing their storage where possible."""
+    # AnnData paths are either a slot or a (slot, key) pair.
+    paths = None if fields is None else set(fields)
+    wanted = lambda f: paths is None or f in paths or f[:1] in paths
+
+    def frame(slot: str) -> pd.DataFrame:
+        df = getattr(adata, slot)
+        if paths is None or (slot,) in paths:
+            return df.copy()
+        return df[[c for c in df.columns if wanted((slot, c))]].copy()
+
+    out = ad.AnnData(obs=frame("obs"), var=frame("var"), raw=adata.raw if paths is None else None)
+    for slot in SLOTS[2:]:
+        for key, value in getattr(adata, slot).items():
+            if wanted((slot, key)):
+                out[accessor((slot, key))] = _metadata(value) if slot == "uns" else _element(value)  # type: ignore[index]
+    return out
 
 
 class AnnDataFieldHandler:
@@ -145,33 +202,18 @@ class AnnDataFieldHandler:
     def path(self, field: AdRef | RefAcc | MapAcc) -> tuple:
         return path(field)
 
-    def fields(self, adata: ad.AnnData) -> dict[tuple, Any]:
-        out: dict[tuple, Any] = {
-            (df, c): getattr(adata, df)[c] for df in ("obs", "var") for c in getattr(adata, df).columns
-        }
-        for slot in SLOTS[2:]:
-            out |= {(slot, k): v for k, v in getattr(adata, slot).items()}
-        return out
+    fields = staticmethod(adata_fields)
+    project = staticmethod(project_fields)
 
     def select(self, adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnData:
         if fields is None and adata.raw is not None:
             raise ValueError(RAW_ERROR)
-        wanted = lambda f: fields is None or field_is_under_any(f, fields)
-        fields = None if fields is None else list(fields)
-
-        def frame(df: str) -> pd.DataFrame:  # columns at once: one by one fragments a wide frame
-            return getattr(adata, df)[[c for c in getattr(adata, df).columns if wanted((df, c))]].copy()
-
-        out = ad.AnnData(obs=frame("obs"), var=frame("var"))
-        for f, value in self.fields(adata).items():
-            if f[0] not in ("obs", "var") and wanted(f):
-                self.put(out, f, _read_only(value))
-        return out
+        return project_fields(adata, fields)
 
     def put(self, adata: ad.AnnData, field: tuple | AdRef | RefAcc, element: Any) -> None:
         adata[self.parse(field)] = element  # type: ignore[index]
 
 
 HANDLER = AnnDataFieldHandler()
-"""The one way to add a field to an AnnData."""
+"""The field handler of ``anndata:anndata``."""
 register_type(ad.AnnData, name="anndata:anndata", handler=HANDLER)

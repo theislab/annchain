@@ -7,6 +7,7 @@ from annchain.utils._fields import (
     RAW_ERROR,
     SLOTS,
     accessor,
+    adata_fields,
     check_out_fits_use,
     check_positive_int,
     field_in,
@@ -15,6 +16,7 @@ from annchain.utils._fields import (
     kind,
     mask,
     path,
+    project_fields,
 )
 from annchain.utils._fitting import check_fit, check_fit_in_shape, dense, fitted_rows
 
@@ -25,6 +27,7 @@ __all__ = [
     "RAW_ERROR",
     "SLOTS",
     "accessor",
+    "adata_fields",
     "check_fit",
     "check_fit_in_shape",
     "check_out_fits_use",
@@ -37,4 +40,5 @@ __all__ = [
     "kind",
     "mask",
     "path",
+    "project_fields",
 ]

@@ -6,7 +6,7 @@ and AnnData's steps: the ``anndata:anndata`` type, the steps that load, write an
 ``anndata:load`` and ``anndata:write`` read and write zarr (or ``.h5ad``) stores with zarrs' codec pipeline;
 ``anndata:select_fields`` keeps some fields; ``anndata:select``, ``anndata:sort`` and ``anndata:concat`` make a new
 AnnData; ``anndata:sort`` with a ``target`` writes sorted cells to a zarr store a block at a time. ``HANDLER`` is the
-field handler of ``anndata:anndata``, for steps that parse or list fields of an AnnData.
+field handler of ``anndata:anndata``. Run steps in a plan and request results with ``returns``.
 """
 
 from annchain_core import *  # noqa: F403  the engine's API

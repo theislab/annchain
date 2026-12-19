@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import anndata as ad
 import numpy as np
@@ -11,7 +11,7 @@ from annchain_core.fields.utils import format_field
 from anndata.acc import GraphAcc, LayerAcc, MultiAcc
 from fast_array_utils import types as fau
 
-from annchain.utils import ARRAY_SLOTS, HANDLER, check_out_fits_use, field_in, path
+from annchain.utils import ARRAY_SLOTS, check_out_fits_use, field_in, path
 
 if TYPE_CHECKING:
     from anndata.typing import AlignedArray
@@ -29,7 +29,9 @@ def _check_materialized(use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | Mul
     writes={"adata": ["out"]},
     validate_params=_check_materialized,
 )
-def add_materialized(adata: ad.AnnData, *, use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc):
+def add_materialized(
+    adata: ad.AnnData, *, use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc
+) -> dict[str, Any]:
     """``use`` read into memory as ``out``: the same layout and dtype.
 
     The values are the stored ones, unchanged; a ``use`` already in memory is copied.
@@ -59,4 +61,4 @@ def add_materialized(adata: ad.AnnData, *, use: LayerAcc | MultiAcc | GraphAcc, 
         value = value.copy()
     else:
         raise TypeError(f"use {format_field(path(use))} is a {type(value).__name__}, which cannot be read into memory")
-    HANDLER.put(adata, out, value)
+    return {"out": value}

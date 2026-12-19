@@ -15,7 +15,7 @@ from annchain_core.fields.utils import format_field
 from anndata.acc import A, AdRef, MultiAcc
 from fast_array_utils import types as fau
 
-from annchain.utils import HANDLER, field_in, kind, mask, path
+from annchain.utils import field_in, kind, mask, path
 
 
 def _check_spatial_neighbors(use: MultiAcc, library: list[AdRef], mask_obs: AdRef | None) -> None:
@@ -66,19 +66,21 @@ def _cells(
 
 def _neighbors(
     adata: ad.AnnData, use: MultiAcc, library: list[AdRef], mask_obs: AdRef | None, key: str, method: str, **kwargs
-) -> None:
-    """Puts ``squidpy.gr.{method}``'s graphs as ``[obsp, {key}_*]``, empty with no row to connect."""
+) -> dict[tuple, sp.csr_matrix]:
+    """``squidpy.gr.{method}``'s graphs as ``[obsp, {key}_*]``, empty with no row to connect."""
     import squidpy as sq
 
     rows, cells = _cells(adata, use, library, mask_obs)
     graphs = None if rows.size == 0 else getattr(sq.gr, method)(cells, library_key="library", copy=True, **kwargs)
+    fields = {}
     for name, dtype in (("connectivities", np.float32), ("distances", np.float64)):  # squidpy's dtypes
         if graphs is None:
             graph = sp.csr_matrix((adata.n_obs, adata.n_obs), dtype=dtype)
         else:
             m = sp.coo_matrix(getattr(graphs, name))
             graph = sp.csr_matrix((m.data, (rows[m.row], rows[m.col])), shape=(adata.n_obs, adata.n_obs))
-        HANDLER.put(adata, ("obsp", f"{key}_{name}"), graph)
+        fields["obsp", f"{key}_{name}"] = graph
+    return fields
 
 
 @step(
@@ -95,7 +97,7 @@ def add_spatial_neighbors_knn(
     key: str = "spatial",
     library: list[AdRef] = [],  # noqa: B006
     mask_obs: AdRef | None = None,
-) -> None:
+) -> dict[tuple, sp.csr_matrix]:
     """The ``n_neighs`` nearest neighbours of each cell, within its library.
 
     squidpy's ``gr.spatial_neighbors_knn``. Each library needs more than ``n_neighs`` cells.
@@ -122,7 +124,7 @@ def add_spatial_neighbors_knn(
     - {step: "squidpy:add_spatial_neighbors_knn", inputs: {adata: adata}, use: [obsm, spatial],
        library: [[obs, sample], [obs, fov]], mask_obs: [obs, expressed], key: knn}
     """
-    _neighbors(adata, use, library, mask_obs, key, "spatial_neighbors_knn", n_neighs=n_neighs)
+    return _neighbors(adata, use, library, mask_obs, key, "spatial_neighbors_knn", n_neighs=n_neighs)
 
 
 @step(
@@ -139,7 +141,7 @@ def add_spatial_neighbors_radius(
     key: str = "spatial",
     library: list[AdRef] = [],  # noqa: B006
     mask_obs: AdRef | None = None,
-) -> None:
+) -> dict[tuple, sp.csr_matrix]:
     """Every neighbour within ``radius`` of each cell, within its library.
 
     squidpy's ``gr.spatial_neighbors_radius``, with ``radius`` in the coordinates' units.
@@ -165,7 +167,7 @@ def add_spatial_neighbors_radius(
     --------
     - {step: "squidpy:add_spatial_neighbors_radius", inputs: {adata: adata}, use: [obsm, spatial], radius: 50}
     """
-    _neighbors(adata, use, library, mask_obs, key, "spatial_neighbors_radius", radius=float(radius))
+    return _neighbors(adata, use, library, mask_obs, key, "spatial_neighbors_radius", radius=float(radius))
 
 
 @step(
@@ -182,7 +184,7 @@ def add_spatial_neighbors_delaunay(
     key: str = "spatial",
     library: list[AdRef] = [],  # noqa: B006
     mask_obs: AdRef | None = None,
-) -> None:
+) -> dict[tuple, sp.csr_matrix]:
     """The Delaunay triangulation's neighbours of each cell, within its library.
 
     squidpy's ``gr.spatial_neighbors_delaunay``. Each library needs cells that span the coordinates' dimensions (in
@@ -209,7 +211,7 @@ def add_spatial_neighbors_delaunay(
     --------
     - {step: "squidpy:add_spatial_neighbors_delaunay", inputs: {adata: adata}, use: [obsm, spatial]}
     """
-    _neighbors(
+    return _neighbors(
         adata,
         use,
         library,

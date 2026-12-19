@@ -13,7 +13,6 @@ from fast_array_utils import stats
 from fast_array_utils import types as fau
 
 from annchain.utils import (
-    HANDLER,
     check_positive_int,
     field_in,
     is_backed,
@@ -77,7 +76,7 @@ def add_split_labels(
     test_frac: float = 0.2,
     val_frac: float = 0.1,
     seed: int = 0,
-) -> None:
+) -> dict[str, pd.Categorical]:
     """``train`` / ``val`` / ``test`` per row into an obs column; nothing is cut.
 
     With ``group_by``, whole groups (values of one column, or combinations of several, written ``"a|b"``) are held out:
@@ -126,7 +125,7 @@ def add_split_labels(
         draw = np.random.default_rng(seed).random(adata.n_obs)
         labels = np.where(draw < test_frac, "test", np.where(draw < test_frac + val_frac, "val", "train"))
     labels = np.where(is_shared, "all", labels)
-    HANDLER.put(adata, out, pd.Categorical(labels, categories=["train", "val", "test", "all", "none"]))
+    return {"out": pd.Categorical(labels, categories=["train", "val", "test", "all", "none"])}
 
 
 def _check_mask(
@@ -174,7 +173,7 @@ def add_mask(
     out: AdRef,
     values: Collection | None = None,
     block_rows: int = 65536,
-):
+) -> dict[str, np.ndarray]:
     """A boolean obs or var field: where ``use``, a column of the same axis, is one of ``values``.
 
     pandas' ``isin`` on the column; a value not among a categorical column's categories, or not in a column of another
@@ -208,11 +207,10 @@ def add_mask(
         )  # varm and varp rows are features
         if isinstance(x := adata[use], fau.CSCDataset):  # a block of rows would read it whole
             raise TypeError(f"{format_field(path(use))} is {kind(x)}; load it in memory, lazy, or backed as CSR")
-        HANDLER.put(adata, out, _nonzero(x, along, block_rows))
-        return
+        return {"out": _nonzero(x, along, block_rows)}
     column = pd.Series(adata[use], copy=False)  # an accessor gives the column's array, not a Series
     possible = column.cat.categories if isinstance(column.dtype, pd.CategoricalDtype) else column.unique()
     wanted = pd.Index(list(values))
     if len(missing := wanted[~wanted.isin(possible)]) > 0:
         raise ValueError(f"{list(path(use))} has no value {list(missing)}")
-    HANDLER.put(adata, out, column.isin(wanted).to_numpy(dtype=bool, na_value=False))
+    return {"out": column.isin(wanted).to_numpy(dtype=bool, na_value=False)}

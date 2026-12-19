@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import anndata as ad
 import numpy as np
 from annchain_core import step
 from anndata.acc import AdRef, GraphAcc, LayerAcc, MultiAcc
 
-from annchain.utils import HANDLER, check_fit_in_shape, dense, fitted_rows, path
+from annchain.utils import check_fit_in_shape, dense, fitted_rows, path
 
 
 def _check_whitening(
@@ -32,7 +34,7 @@ def add_whitening(
     method: str = "zca",
     mask_obs: AdRef | None = None,
     epsilon: float = 1e-8,
-):
+) -> dict[str | tuple, Any]:
     """Whiten columns using the fitted covariance.
 
     Decorrelated columns with unit variance, from the ``mask_obs`` rows' covariance: ``zca``, ``pca`` or
@@ -73,7 +75,7 @@ def add_whitening(
             w = w @ vecs.T
     else:
         w = np.linalg.inv(np.linalg.cholesky(cov)).T
-    HANDLER.put(adata, out, ((x - mean) @ w).astype(np.float32))
-    HANDLER.put(
-        adata, ("uns", path(out)[1]), {"method": method, "mean": mean, "matrix": w, "inverse": np.linalg.inv(w)}
-    )
+    return {
+        "out": ((x - mean) @ w).astype(np.float32),
+        ("uns", path(out)[1]): {"method": method, "mean": mean, "matrix": w, "inverse": np.linalg.inv(w)},
+    }
