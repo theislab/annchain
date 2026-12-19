@@ -1,7 +1,8 @@
 # Steps
 
-In Python each step is a function of `annchain` with the same name: `annchain.add_pca` is `anndata:add_pca`. Its data
-inputs come first; its parameters are keyword arguments. A parameter without a default is required.
+In a Python plan, `annchain.add_pca` and `"anndata:add_pca"` name the same registered step.
+Use `inputs` to bind data and supply parameters by name. Run the plan even for one step.
+A parameter without a default is required.
 `annchain bind STEP --set KEY=VALUE ...` shows what a step reads and writes with given parameters.
 
 ```{toctree}

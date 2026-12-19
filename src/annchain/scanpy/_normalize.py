@@ -29,7 +29,7 @@ def add_normalized(
     out: LayerAcc | MultiAcc | GraphAcc,
     target_sum: float = 1e4,
     log1p: bool = True,
-):
+) -> dict[str, Any]:
     """Each row scaled to ``target_sum`` total counts, then ``log1p``.
 
     scanpy's ``normalize_total`` and ``log1p``; sparse stays sparse, in its format.

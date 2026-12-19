@@ -76,7 +76,7 @@ def add_split_labels(
     test_frac: float = 0.2,
     val_frac: float = 0.1,
     seed: int = 0,
-) -> dict:
+) -> dict[str, pd.Categorical]:
     """``train`` / ``val`` / ``test`` per row into an obs column; nothing is cut.
 
     With ``group_by``, whole groups (values of one column, or combinations of several, written ``"a|b"``) are held out:
@@ -173,7 +173,7 @@ def add_mask(
     out: AdRef,
     values: Collection | None = None,
     block_rows: int = 65536,
-):
+) -> dict[str, np.ndarray]:
     """A boolean obs or var field: where ``use``, a column of the same axis, is one of ``values``.
 
     pandas' ``isin`` on the column; a value not among a categorical column's categories, or not in a column of another

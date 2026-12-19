@@ -24,17 +24,21 @@ A field of an AnnData is named by a JSON list: `[obsm, pca]`, `[obs, drug]` for 
 Run registered steps in a plan. Writes stay local to that run. Use `returns={"cells": None}` for the complete
 result or `returns={"cells": [["obs", "expressed"]]}` for one column. Neither adds fields to the supplied AnnData.
 
-The engine drops fields after their last use. For example, if only PCA reads a normalized layer and you
-return just the projection, the layer leaves the plan after PCA. A later read of `[layers]` keeps all layers,
-including X. A lazy projection can still depend on the layer’s data.
+A step borrows every field it reads, even at its last use. Returning `{"out": adata[use]}` can share
+storage with the original after the engine drops `use`. A later step must still copy before changing it.
+A read of `[layers]` keeps all layers, including X. See the
+[execution rules](https://github.com/theislab/annchain-core/blob/main/docs/spec.md#36-execution-state-and-memory).
 
-Treat every input as read-only, including values nested in `uns`. Mutate private working data freely and return
-the fields you want to add. For example, copy a sparse matrix before sorting its indices. In a Dask task, copy
-a block before passing it to a function that modifies it in place. Other tasks can depend on the same block.
+- NumPy arrays and SciPy sparse buffers normally share storage through read-only views. Copy a sparse matrix
+  before sorting its indices. The handler copies masked and object arrays and preserves record array access.
+- The handler copies pandas frames and metadata containers, including those in `uns`. Numeric arrays inside
+  metadata can still share storage. Treat nested values as borrowed too.
+- Dask arrays share a graph. Copy a block inside a task before calling an in-place function on it.
+  Other tasks can depend on the same block.
+- Backed arrays can refer to the source store. Never write through them, even if the backend allows it.
 
-The handler guards common mistakes. It shares NumPy arrays and sparse buffers through read-only views and
-copies columns that cannot be shared safely. Dask arrays have separate array objects sharing a graph. Backed
-arrays can still refer to the source store. A successful assignment does not imply permission to write.
+A whole in-memory result preserves `.raw`. A step that reads the whole AnnData still refuses `.raw`.
+Select explicit fields or remove `.raw` from a private copy first.
 
 ## Bases and stores
 
@@ -59,6 +63,3 @@ holds the obs and var names, so it can also be read as a base.
   `anndata:sort` with a `target` instead streams the sorted cells into a zarr store and reads it back backed.
 
 - A step that takes only some kinds of element refuses the others when it runs, before it computes anything.
-
-Whole-object reads of AnnData with `.raw` are refused. Select the fields you need explicitly or remove
-`.raw` from a private copy first.

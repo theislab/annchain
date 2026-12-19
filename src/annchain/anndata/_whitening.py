@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import anndata as ad
 import numpy as np
 from annchain_core import step
@@ -32,7 +34,7 @@ def add_whitening(
     method: str = "zca",
     mask_obs: AdRef | None = None,
     epsilon: float = 1e-8,
-):
+) -> dict[str | tuple, Any]:
     """Whiten columns using the fitted covariance.
 
     Decorrelated columns with unit variance, from the ``mask_obs`` rows' covariance: ``zca``, ``pca`` or

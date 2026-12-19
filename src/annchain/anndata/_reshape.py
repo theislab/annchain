@@ -137,12 +137,9 @@ def select_fields(
 ):
     """The fields ``keep`` names but ``drop`` does not, sharing ``adata``'s arrays.
 
-    Use this step to make a smaller object for later steps. NumPy arrays, SciPy sparse matrices and the NumPy columns of
-    obs, var and any DataFrame are shared as read-only views, so writing to them raises; columns of other dtypes
-    (categorical, nullable, string) are copied. Dicts, lists and tuples (in uns) are new ones holding their contents
-    shared the same way. Lazy arrays share their graphs. Backed arrays share their storage.
-
-    Takes fields in memory, lazy or backed; arrays are shared, in their representation and dtype.
+    Use this step when a later step reads a whole object but should see only a subset of its fields.
+    The original object remains available to other steps. Arrays can share storage, including lazy graphs
+    and backed data. Frames are copied.
 
     Parameters
     ----------

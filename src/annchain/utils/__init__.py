@@ -28,7 +28,6 @@ __all__ = [
     "SLOTS",
     "accessor",
     "adata_fields",
-    "project_fields",
     "check_fit",
     "check_fit_in_shape",
     "check_out_fits_use",
@@ -41,4 +40,5 @@ __all__ = [
     "kind",
     "mask",
     "path",
+    "project_fields",
 ]

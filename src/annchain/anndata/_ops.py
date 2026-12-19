@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import anndata as ad
 import numpy as np
@@ -29,7 +29,9 @@ def _check_materialized(use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | Mul
     writes={"adata": ["out"]},
     validate_params=_check_materialized,
 )
-def add_materialized(adata: ad.AnnData, *, use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc):
+def add_materialized(
+    adata: ad.AnnData, *, use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc
+) -> dict[str, Any]:
     """``use`` read into memory as ``out``: the same layout and dtype.
 
     The values are the stored ones, unchanged; a ``use`` already in memory is copied.

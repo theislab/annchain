@@ -1,5 +1,4 @@
 import collections
-import contextlib
 import itertools
 import subprocess
 import sys
@@ -231,6 +230,16 @@ def test_a_whole_object_with_raw_is_refused(adata, tmp_path):
         Plan({"cells": InputPaths(path)}, [load()]).check()
 
 
+def test_a_whole_return_preserves_raw_without_a_whole_read(adata):
+    adata.raw = adata
+    result = Plan({"adata": adata}, [mask()], returns={"adata": None}).run()["adata"]
+    assert "picked" in result.obs and "picked" not in adata.obs
+    np.testing.assert_array_equal(result.raw.X.toarray(), adata.raw.X.toarray())
+    assert result.raw.var_names.equals(adata.raw.var_names)
+    with pytest.raises(ValueError, match="AnnData.raw"):
+        run_step(select_fields, adata)
+
+
 def test_a_lazy_field_is_written_as_it_is_computed(base, adata, tmp_path):
     Plan(
         {"cells": InputPaths(base)},
@@ -331,7 +340,7 @@ def test_rename_keeps_names_that_already_repeat_and_refuses_new_repeats(adata):
         "CD41",
     ]
     with pytest.raises(ValueError, match=r"rename makes var names repeat: \['m0'\]"):
-        run_step(select, adata, axis="var", rename={"m2": "m0"})["selected"]
+        run_step(select, adata, axis="var", rename={"m2": "m0"})
 
 
 @pytest.mark.filterwarnings("ignore:Observation names are not unique")
@@ -365,10 +374,10 @@ def test_a_step_cannot_change_an_obs_column_it_read(adata):
     assert adata.obs["dose"].iloc[0] == 0.0
 
 
-def test_a_step_gets_the_obs_columns_it_reads_shared_not_copied(adata):
+def test_selected_obs_columns_are_independent(adata):
     adata.obs["dose"] = np.arange(adata.n_obs, dtype=float)
     given = HANDLER.select(adata, [("obs", "dose")])
-    assert np.shares_memory(given.obs["dose"].to_numpy(), adata.obs["dose"].to_numpy())
+    assert not np.shares_memory(given.obs["dose"].to_numpy(), adata.obs["dose"].to_numpy())
 
 
 def test_a_step_cannot_write_into_an_array_in_uns_it_read(adata):
@@ -382,12 +391,12 @@ def test_a_step_cannot_write_into_an_array_in_uns_it_read(adata):
     assert (adata.uns["fit"]["mean"] == 1).all()
 
 
-def test_a_step_gets_what_is_in_uns_shared_not_copied(adata):
+def test_uns_copies_frames_and_shares_numeric_arrays(adata):
     frames = [pd.DataFrame({"x": np.arange(3.0)}), pd.DataFrame({"y": np.arange(3.0)})]
     adata.uns["frames"], adata.uns["fit"] = frames, {"mean": np.ones(3)}
     given = HANDLER.select(adata, [("uns", "frames"), ("uns", "fit")])
     assert given.uns["frames"] is not frames  # the step's own list
-    assert np.shares_memory(given.uns["frames"][0]["x"].to_numpy(), frames[0]["x"].to_numpy())
+    assert not np.shares_memory(given.uns["frames"][0]["x"].to_numpy(), frames[0]["x"].to_numpy())
     assert np.shares_memory(given.uns["fit"]["mean"], adata.uns["fit"]["mean"])
 
 
@@ -411,34 +420,82 @@ def test_a_step_writing_through_a_columns_array_leaves_the_callers_obs(adata, ki
     adata = adata[:6].copy()
     adata.obs["col"] = column
     before = adata.obs["col"].copy()
-    with contextlib.suppress(ValueError):  # refused where the column is shared read-only, lost where it is a copy
-        run_step(write_through, adata)
+    run_step(write_through, adata)
     pd.testing.assert_series_equal(adata.obs["col"], before)
 
 
-def test_a_step_cannot_change_a_frame_in_obsm_in_place(adata):
+def test_a_change_to_an_obsm_frame_stays_local(adata):
     @step("tests:frame_in_place", reads={"adata": [("obsm", "df")]})
     def frame_in_place(adata: ad.AnnData):
         df: Any = adata.obsm["df"]
         df.iloc[0, 0] = -1.0
 
     adata.obsm["df"] = pd.DataFrame({"x": np.arange(adata.n_obs, dtype=float)}, index=adata.obs_names)
-    with pytest.raises(ValueError, match="read-only"):
-        run_step(frame_in_place, adata)
+    run_step(frame_in_place, adata)
     assert adata.obsm["df"].iloc[0, 0] == 0.0
 
 
 def test_what_is_nested_in_uns_is_shared_read_only_or_copied(adata):
     seen, pair = {1}, (np.ones(2), [np.ones(2)])
-    adata.uns["fit"] = {"seen": seen, "pair": pair, "cat": pd.Categorical(["a"]), "dd": collections.defaultdict(int)}
+    adata.uns["fit"] = {
+        "seen": seen,
+        "pair": pair,
+        "cat": pd.Categorical(["a"], categories=["a", "b"]),
+        "dd": collections.defaultdict(int),
+    }
     given = HANDLER.select(adata, [("uns", "fit")]).uns["fit"]
     given["seen"].add(2)
-    given["cat"][0] = "a"  # a copy: its categories are its own
+    given["cat"][0] = "b"
+    assert adata.uns["fit"]["cat"][0] == "a"
     given["dd"]["new"] += 1  # still a defaultdict
     for a in (given["pair"][0], given["pair"][1][0]):
         with pytest.raises(ValueError, match="read-only"):
             a[0] = 0
     assert seen == {1} and (pair[0] == 1).all() and (pair[1][0] == 1).all() and "new" not in adata.uns["fit"]["dd"]
+
+
+def test_uns_preserves_array_semantics_and_isolates_mutable_metadata(adata):
+    records = np.rec.array([(1,)], dtype=[("score", int)])
+    adata.uns["fit"] = {"records": records, "row": records[0], "masked": np.ma.array([1, 9], mask=[False, True])}
+    adata.uns["labels"] = {"a"}
+    selected = HANDLER.select(adata, [("uns",)])
+    fit = selected.uns["fit"]
+    assert fit["masked"].mean() == 1
+    assert fit["records"].score[0] == 1
+    fit["row"]["score"] = 2
+    selected.uns["labels"].add("b")
+    assert records.score[0] == 1 and adata.uns["labels"] == {"a"}
+
+
+def test_frame_index_names_are_local(adata):
+    adata.obsm["frame"] = adata.obs.copy()
+    adata.uns["frame"] = adata.obs.copy()
+    given = HANDLER.select(adata, [("obsm", "frame"), ("uns", "frame")])
+    given.obsm["frame"].index.name = "new"
+    given.uns["frame"].index.name = "new"
+    assert adata.obsm["frame"].index.name is None and adata.uns["frame"].index.name is None
+
+
+def test_returned_columns_can_be_edited_independently(adata):
+    @step("tests:copy_dose", reads={"adata": [["obs", "dose"]]}, writes={"adata": [["obs", "d2"]]})
+    def copy_dose(adata: ad.AnnData):
+        return {("obs", "d2"): adata.obs["dose"]}
+
+    adata.obs["dose"] = 1
+    steps = [{"step": copy_dose, "inputs": {"adata": "a"}}]
+    result = Plan({"a": adata}, steps, returns={"a": [["obs", "d2"]]}).run()["a"]
+    adata.obs.loc["c0", "dose"] = 2
+    assert result.obs.loc["c0", "d2"] == 1
+    result.obs.loc["c0", "d2"] = 3
+    assert adata.obs.loc["c0", "dose"] == 2
+
+
+def test_selected_sparse_view_cannot_write_back_to_parent(adata):
+    view = adata[:5]
+    given = HANDLER.select(view, [("layers", None)])
+    with pytest.raises(ValueError, match="read-only"):
+        given.X[0, 0] = -1
+    assert adata.X[0, 0] != -1 and view.is_view
 
 
 def test_a_dict_in_uns_that_holds_itself_is_copied(adata):
@@ -479,7 +536,7 @@ def test_a_collection_reads_a_field_of_every_member(make):
     with pytest.raises(PlanError, match=r"reads \['\[obs, x\]'\] of 'b'"):
         run_step(count_each, {"a": a, "b": make()[30:50].copy()})
     with pytest.raises(PlanError, match="'adata' is of type dict; the step takes anndata:anndata"):
-        run_step(select, {"a": a}, names=["c0"])["selected"]
+        run_step(select, {"a": a}, names=["c0"])
 
 
 def test_sort_is_stable():
@@ -511,7 +568,7 @@ def test_a_write_to_an_h5ad_target_is_refused(base, tmp_path, name):
 def test_concat_refuses_repeated_obs_names_unless_made_unique(make):
     parts = {"a": make()[:30].copy(), "b": make()[:30].copy()}
     with pytest.raises(ValueError, match=r"obs names repeat across parts, e.g. \['c0'.*index_unique"):
-        run_step(concat, parts)["adata"]
+        run_step(concat, parts)
     assert run_step(concat, parts, index_unique="-")["adata"].obs_names.is_unique
 
 
@@ -522,7 +579,7 @@ def test_concat_takes_in_memory_and_lazy_members_not_backed_ones(base):
     lazy = {"a": part(lazy=[("layers", None)]), "b": part(lazy=[("layers", None)])}
     assert isinstance(run_step(concat, lazy, index_unique="-")["adata"].X, da.Array)
     with pytest.raises(TypeError, match=r"\['\[a, layers, null\]'\] are backed"):
-        run_step(concat, {"a": part(backed=[("layers", None)]), "b": part()}, index_unique="-")["adata"]
+        run_step(concat, {"a": part(backed=[("layers", None)]), "b": part()}, index_unique="-")
     frames = {"a": part(), "b": part()}
     for m in frames.values():
         m.obsm["df"] = pd.DataFrame({"x": range(m.n_obs)}, index=m.obs_names)
@@ -561,7 +618,7 @@ def test_the_write_never_replaces_an_existing_path(adata, tmp_path):
 def test_a_sort_with_a_mask_that_keeps_nothing_raises(adata):
     adata.obs["keep"] = False
     with pytest.raises(ValueError, match="nothing selected along obs"):
-        run_step(sort, adata, by=[["obs", "drug"]], mask=["obs", "keep"])["sorted"]
+        run_step(sort, adata, by=[["obs", "drug"]], mask=["obs", "keep"])
 
 
 def test_sort_with_a_mask_is_select_then_sort(adata):
@@ -802,16 +859,14 @@ def test_an_intermediate_layer_is_released_before_the_next_step(adata):
     assert "tmp" not in adata.layers and "total" not in adata.obs
 
 
-def test_a_lazy_result_still_computes_after_its_input_is_dropped(adata):
+def test_a_lazy_result_still_computes_after_its_input_is_dropped(base, adata):
     @step("tests:lazy_double", reads={"adata": [["layers", None]]}, writes={"adata": [["layers", "twice"]]})
     def twice(adata: ad.AnnData):
         assert isinstance(adata.X, da.Array)
         return {("layers", "twice"): adata.X * 2}
 
-    x = adata.X.toarray()
-    adata.X = da.from_array(x, chunks=(20, 6))
-    plan = Plan({"a": adata}, [{"step": twice, "inputs": {"adata": "a"}}], returns={"a": [["layers", "twice"]]})
-    result = plan.run()["a"]
+    steps = [load(fields=[["layers", None]], lazy=[["layers", None]]), {"step": twice, "inputs": {"adata": "adata"}}]
+    result = Plan({"cells": InputPaths(base)}, steps, returns={"adata": [["layers", "twice"]]}).run()["adata"]
     assert result.X is None
     assert isinstance(result.layers["twice"], da.Array)
-    np.testing.assert_array_equal(result.layers["twice"].compute(), x * 2)
+    np.testing.assert_array_equal(result.layers["twice"].compute().toarray(), adata.X.toarray() * 2)

@@ -77,12 +77,12 @@ def add_hvg(
     flavor: str = "seurat",
     mask_obs: AdRef | None = None,
     batch: AdRef | None = None,
-):
+) -> dict[str, np.ndarray]:
     """The ``n_top`` highly variable genes of ``use``, fitted on the ``mask_obs`` rows, as the ``var`` column ``out``.
 
     scanpy's ``highly_variable_genes`` with ``n_top_genes=n_top`` and ``flavor``, in memory or lazy.
 
-    A backed ``use`` is refused, and ``adata`` is not changed. Ties at the cutoff can give more than ``n_top`` genes.
+    A backed ``use`` is refused. Ties at the cutoff can give more than ``n_top`` genes.
 
     Parameters
     ----------
@@ -141,7 +141,7 @@ def add_pca(
     n_comps: int = 50,
     mask_var: AdRef | None = None,
     mask_obs: AdRef | None = None,
-):
+) -> dict[str | tuple, Any]:
     """Fit PCA on selected rows and project all rows.
 
     scanpy's PCA (``svd_solver="covariance_eigh"``, ``dtype="float64"``) of ``use`` over the ``mask_var`` columns,
@@ -236,7 +236,7 @@ def add_zscore(
     use: LayerAcc | MultiAcc | GraphAcc,
     out: LayerAcc | MultiAcc | GraphAcc,
     mask_obs: AdRef | None = None,
-):
+) -> dict[str | tuple, Any]:
     """``(x - mean) / std`` per column, fitted on the ``mask_obs`` rows.
 
     scikit-learn's ``StandardScaler`` (population std), fitted on the ``mask_obs`` rows and applied to every row; a

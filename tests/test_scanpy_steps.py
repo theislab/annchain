@@ -126,6 +126,9 @@ def test_pca_of_lazy_or_backed_x_matches_in_memory(adata, tmp_path, fmt, mode):
 @pytest.mark.parametrize("method", ["zca", "pca", "cholesky"])
 def test_whitened_columns_have_identity_covariance(adata, method):
     adata = run_step(add_whitening, adata, use=("layers", None), out=["layers", "w"], method=method)["adata"]
+    fit = adata.uns["w"]
+    assert fit["method"] == method
+    np.testing.assert_allclose(fit["matrix"] @ fit["inverse"], np.eye(adata.n_vars), atol=1e-6)
     np.testing.assert_allclose(np.cov(adata.layers["w"], rowvar=False), np.eye(adata.n_vars), atol=1e-4)
 
 
@@ -211,7 +214,7 @@ def test_hvg_refuse_a_backed_input(tmp_path):
     lognormalized().write_zarr(path := tmp_path / "x.zarr")
     loaded = run_step(load, InputPaths(path), backed=[["layers", None]])["adata"]
     with pytest.raises(TypeError, match="load it lazy"):
-        run_step(add_hvg, loaded, use=["layers", None], out=["var", "hvg"], n_top=5)["adata"]
+        run_step(add_hvg, loaded, use=["layers", None], out=["var", "hvg"], n_top=5)
 
 
 @pytest.mark.parametrize(

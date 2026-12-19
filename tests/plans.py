@@ -4,7 +4,7 @@ from annchain_core import Plan
 
 
 def run_step(step, value, **params):
-    """Run a single-input step and return its named results."""
+    """Run a step with one input or collection and return its named results."""
     (name,) = step.input_names
     if name in step.collections:
         objects = value

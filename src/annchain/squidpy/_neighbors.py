@@ -72,15 +72,15 @@ def _neighbors(
 
     rows, cells = _cells(adata, use, library, mask_obs)
     graphs = None if rows.size == 0 else getattr(sq.gr, method)(cells, library_key="library", copy=True, **kwargs)
-    out = {}
+    fields = {}
     for name, dtype in (("connectivities", np.float32), ("distances", np.float64)):  # squidpy's dtypes
         if graphs is None:
             graph = sp.csr_matrix((adata.n_obs, adata.n_obs), dtype=dtype)
         else:
             m = sp.coo_matrix(getattr(graphs, name))
             graph = sp.csr_matrix((m.data, (rows[m.row], rows[m.col])), shape=(adata.n_obs, adata.n_obs))
-        out["obsp", f"{key}_{name}"] = graph
-    return out
+        fields["obsp", f"{key}_{name}"] = graph
+    return fields
 
 
 @step(
