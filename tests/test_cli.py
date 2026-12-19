@@ -10,7 +10,7 @@ main = entry_points(group="console_scripts")["annchain"].load()  # the command a
 
 
 def chain_file(base: Path, folder: Path) -> Path:
-    """Two plans: `prep` masks the controls into a store; `use` reads the dataset and that store as one AnnData."""
+    """Two plans: `prep` labels the controls into a store; `use` reads the dataset and that store as one AnnData."""
     load = lambda fields: {"step": "anndata:load", "inputs": {"source": "raw"}, "fields": fields}
     plans = {
         "prep": {
@@ -18,36 +18,30 @@ def chain_file(base: Path, folder: Path) -> Path:
             "steps": [
                 load([["obs", "drug"]]),
                 {
-                    "step": "anndata:add_mask",
+                    "step": "anndata:add_split_labels",
                     "inputs": {"adata": "adata"},
-                    "use": ["obs", "drug"],
-                    "values": ["control"],
-                    "out": ["obs", "is_control"],
+                    "out": ["obs", "held"],
+                    "group_by": [["obs", "drug"]],
+                    "test": ["control"],
                 },  # fmt: skip
                 {
                     "step": "anndata:write",
                     "inputs": {"adata": "adata"},
                     "target": "mask.zarr",
-                    "fields": [["obs", "is_control"]],
+                    "fields": [["obs", "held"]],
                 },  # fmt: skip
             ],
         },
         "use": {
             "inputs": {"raw": [str(base), "mask.zarr"]},
             "steps": [
-                load([["obs", "drug"], ["obs", "is_control"]]),
-                {
-                    "step": "anndata:add_split_labels",
-                    "inputs": {"adata": "adata"},
-                    "out": ["obs", "split"],
-                    "group_by": [["obs", "drug"]],
-                    "shared": ["obs", "is_control"],
-                },  # fmt: skip
+                load([["obs", "drug"], ["obs", "held"]]),
+                {"step": "anndata:sort", "inputs": {"adata": "adata"}, "by": [["obs", "held"]]},
                 {
                     "step": "anndata:write",
-                    "inputs": {"adata": "adata"},
+                    "inputs": {"adata": "sorted"},
                     "target": "split.zarr",
-                    "fields": [["obs", "split"]],
+                    "fields": [["obs", "drug"]],
                 },  # fmt: skip
             ],
         },
@@ -58,11 +52,22 @@ def chain_file(base: Path, folder: Path) -> Path:
 
 def test_list_bind_and_check(base, tmp_path, capsys):
     main(["list"])
-    main(["bind", "anndata:add_mask", "--set", "use=[obs, drug]", "--set", "values=[control]", "--set", "out=[obs, m]"])
+    main(
+        [
+            "bind",
+            "anndata:add_split_labels",
+            "--set",
+            "group_by=[[obs, drug]]",
+            "--set",
+            "test=[control]",
+            "--set",
+            "out=[obs, m]",
+        ]
+    )
     main(["check", str(chain_file(base, tmp_path))])
     shown = capsys.readouterr().out
-    assert "\nanndata:add_mask\n" in shown  # list
-    assert '"step": "anndata:add_mask"' in shown and '"out": [\n' in shown  # bind, as JSON
+    assert "anndata:add_split_labels" in shown.splitlines()  # list
+    assert '"step": "anndata:add_split_labels"' in shown and '"out": [\n' in shown  # bind, as JSON
     assert '{"plan": "prep", "step": "anndata:load"' in shown  # check: what each step reads and writes
 
 
@@ -70,18 +75,18 @@ def test_one_plan_at_a_time_with_staged_paths(base, tmp_path, monkeypatch):
     f = chain_file(base, tmp_path)
     monkeypatch.chdir(tmp_path)
     main(["chain", "-f", str(f), "--plan", "prep", "--target", "mask.zarr=staged.zarr"])
-    assert "is_control" in ad.read_zarr(tmp_path / "staged.zarr").obs
+    assert "held" in ad.read_zarr(tmp_path / "staged.zarr").obs
     main(["chain", "-f", str(f), "--plan", "use", "--input", f"raw=[{base}, staged.zarr]"])
-    split = ad.read_zarr(tmp_path / "split.zarr").obs["split"]
-    assert (split[ad.read_zarr(base).obs["drug"] == "control"] == "all").all()
+    drug = ad.read_zarr(tmp_path / "split.zarr").obs["drug"]
+    assert (drug.iloc[-20:] == "control").all() and (drug.iloc[:-20] != "control").all()  # held out: test, after train
 
 
 def test_inline_steps(base, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     main(["chain", "--input", f"raw={base}", "then", "anndata:load", "source=raw", "fields=[[obs, drug]]",
-          "then", "anndata:add_mask", "adata=adata", "use=[obs, drug]", "values=[control]", "out=[obs, c]",
+          "then", "anndata:add_split_labels", "adata=adata", "group_by=[[obs, drug]]", "test=[control]", "out=[obs, c]",
           "then", "anndata:write", "adata=adata", "target=inline.zarr", "fields=[[obs, c]]"])  # fmt: skip
-    assert ad.read_zarr(tmp_path / "inline.zarr").obs["c"].sum() == 20
+    assert (ad.read_zarr(tmp_path / "inline.zarr").obs["c"] == "test").sum() == 20
 
 
 def test_a_moved_target_stays_an_overwrite(base, tmp_path, monkeypatch):
@@ -106,8 +111,8 @@ def test_a_moved_target_stays_an_overwrite(base, tmp_path, monkeypatch):
         (["chain", "--plan", "p", "then", "anndata:load"], r"--plan and --target choose in a chain file"),
         (["chain", "--target", "a=b", "then", "anndata:load"], r"--plan and --target choose in a chain file"),
         (["bind", "nosuch:step"], r"no step 'nosuch:step'"),
-        (["bind", "anndata:add_mask", "--set", "use=[obs, drug]"], r"needs the parameters \['out'\]"),
-        (["bind", "anndata:add_mask", "--set", "use"], r"--set takes KEY=VALUE, got 'use'"),
+        (["bind", "anndata:add_split_labels", "--set", "test=[control]"], r"needs the parameters \['out'\]"),
+        (["bind", "anndata:add_split_labels", "--set", "test"], r"--set takes KEY=VALUE, got 'test'"),
         (["chain", "then", "then", "anndata:load"], r"an empty step between 'then's"),
         (["chain", "-f", "{chain}", "then", "anndata:load"], r"give a chain file \(-f\) or inline steps .*, not both"),
         (["chain", "-f", "{chain}", "--input", "raw=x"], r"--input and --target replace one plan's"),

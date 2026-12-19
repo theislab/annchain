@@ -10,7 +10,7 @@ A field of an AnnData is named by a JSON list: `[obsm, pca]`, `[obs, drug]` for 
 - A step gets each field as its `anndata.acc` accessor: `A.X`, `A.layers["k"]`, `A.obsm["k"]`, `A.obs["c"]`,
   `A.uns["k"]`, or `A.obsm` for `[obsm]`, and annotates the parameter with those classes (`use: LayerAcc | MultiAcc |
   GraphAcc`, `mask_obs: AdRef | None`). In Python a plan can use either notation, for example
-  `{"step": add_mask, "inputs": {"adata": "cells"}, "use": A.X, "out": A.obs["expressed"]}`.
+  `{"step": add_pca, "inputs": {"adata": "cells"}, "use": A.X, "out": A.obsm["pca"]}`.
 - A collection input binds each member to a named object, as in `inputs: {parts: {plate1: p1, plate2: p2}}`.
   The step receives a dict of AnnData objects and reads the declared fields of each member.
 - An **array element** is X, a layer, or an `obsm`, `varm`, `obsp` or `varp` entry: numpy, scipy sparse, dask, zarr
@@ -66,6 +66,5 @@ holds the obs and var names, so it can also be read as a base.
 - `anndata:select` and `anndata:sort` make their output in memory: a backed or lazy field is read into memory.
   `anndata:sort` with a `target` instead streams the sorted cells into a zarr store and reads it back backed.
 
-- Steps check which representations they accept before computing. If several steps need X in memory, use
-  `anndata:add_materialized` once with `use: [layers, null]` and `out: [layers, X_in_memory]`. Have those
-  steps read the new layer. The original X stays unchanged.
+- Each step says whether it takes a field in memory, lazy or backed, and refuses the others before computing.
+  For a step that takes a field only in memory, load that field without `lazy` or `backed`.

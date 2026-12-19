@@ -13,19 +13,20 @@ pip install "annchain[scanpy]"
 inputs: {cells: cells.zarr}
 steps:
   - {step: "anndata:load", inputs: {source: cells}}
-  - {step: "anndata:add_normalized", inputs: {adata: adata}, use: [layers, null], out: [layers, lognorm]}
-  - {step: "anndata:add_hvg", inputs: {adata: adata}, use: [layers, lognorm], n_top: 2000, out: [var, hvg]}
-  - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, lognorm], mask_var: [var, hvg], out: [obsm, pca]}
+  - {step: "scanpy:add_normalize_total", inputs: {adata: adata}, use: [layers, null], out: [layers, norm]}
+  - {step: "scanpy:add_log1p", inputs: {adata: adata}, use: [layers, norm], out: [layers, lognorm]}
+  - {step: "scanpy:add_highly_variable_genes", inputs: {adata: adata}, use: [layers, lognorm], n_top: 2000, out: [var, hvg]}
+  - {step: "scanpy:add_pca", inputs: {adata: adata}, use: [layers, lognorm], mask_var: [var, hvg], out: [obsm, pca]}
   - {step: "anndata:write", inputs: {adata: adata}, target: pca.zarr, fields: [[obsm, pca], [varm, pca], [uns, pca]]}
 ```
 
-Point it at a `counts` layer that `cells.zarr` does not have and drop the `add_hvg` step, and the check reports both
+Point it at a `counts` layer that `cells.zarr` does not have and drop the `add_highly_variable_genes` step, and the check reports both
 problems at once:
 
 ```pycon
->>> annchain.Plan.load("plan.yaml").check()
-PlanError: step 2 (anndata:add_normalized): reads ['[layers, counts]'] of 'adata', which no input or earlier step provides
-step 3 (anndata:add_pca): reads ['[var, hvg]'] of 'adata', which no input or earlier step provides
+>>> annchain_core.Plan.load("plan.yaml").check()
+PlanError: step 2 (scanpy:add_normalize_total): reads ['[layers, counts]'] of 'adata', which no input or earlier step provides
+step 4 (scanpy:add_pca): reads ['[var, hvg]'] of 'adata', which no input or earlier step provides
 ```
 
 From a shell or a workflow engine, the `annchain` command does the same: `annchain check plan.yaml`, then

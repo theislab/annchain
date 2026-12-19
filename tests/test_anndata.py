@@ -6,7 +6,6 @@ from typing import Any
 
 import anndata as ad
 import dask.array as da
-import h5py
 import numpy as np
 import pandas as pd
 import pytest
@@ -17,7 +16,7 @@ from anndata.acc import AdRef
 from plans import run_step
 from zarrs import ZarrsCodecPipeline
 
-from annchain import HANDLER, add_materialized, concat, select, select_fields, sort
+from annchain import HANDLER, concat, select, select_fields, sort
 from annchain import load as load_step
 from annchain import write as write_step
 
@@ -259,30 +258,6 @@ def test_a_load_names_the_index_as_anndata_does(adata, tmp_path, name, write, re
     getattr(adata, write)(path := tmp_path / name)
     loaded, expected = run_step(load_step, InputPaths(path), fields=[("layers", None)])["adata"], read(path)
     assert [loaded.obs.index.name, loaded.var.index.name] == [expected.obs.index.name, expected.var.index.name]
-
-
-@pytest.mark.parametrize(
-    ("dense", "mode"),
-    [(False, {}), (False, {"lazy": [("layers", None)]}), (False, {"backed": [("layers", None)]})]
-    + [(True, {"lazy": [("layers", None)]}), (True, {"backed": [("layers", None)]})],
-    ids=["memory", "lazy", "backed", "dense-lazy", "dense-backed"],
-)
-def test_a_materialized_field_is_a_writeable_copy_in_memory(adata, tmp_path, dense, mode):
-    if dense:
-        adata.X = adata.X.toarray()
-    adata.write_zarr(path := tmp_path / "x.zarr")
-    loaded = run_step(load_step, InputPaths(path), fields=[("layers", None)], **mode)["adata"]
-    loaded = run_step(add_materialized, loaded, use=("layers", None), out=["layers", "m"])["adata"]
-    m = loaded.layers["m"]
-    (m.data if sp.issparse(m) else m)[...] *= 2
-    np.testing.assert_array_equal(sp.csr_matrix(m).toarray(), sp.csr_matrix(adata.X).toarray() * 2)
-
-
-def test_a_dense_backed_h5ad_layer_is_materialized(adata, tmp_path):
-    with h5py.File(tmp_path / "x.h5", "w") as f:
-        adata.layers["h"] = f.create_dataset("h", data=adata.X.toarray())
-        adata = run_step(add_materialized, adata, use=("layers", "h"), out=["layers", "m"])["adata"]
-    np.testing.assert_array_equal(adata.layers["m"], adata.X.toarray())
 
 
 def test_select_fields_keeps_what_keep_names_but_drop_does_not(adata):
@@ -590,8 +565,8 @@ def test_loading_and_writing_need_no_extra(tmp_path):
     code = f"""
 import sys
 sys.modules["scanpy"] = sys.modules["sklearn"] = sys.modules["squidpy"] = None
-import anndata as ad, numpy as np, annchain
-annchain.Plan({{"a": ad.AnnData(np.ones((2, 2)))}}, [{{"step":annchain.write,"inputs":{{"adata":"a"}},"target":{str(tmp_path / "a.zarr")!r}}}]).run()
+import anndata as ad, numpy as np, annchain, annchain_core
+annchain_core.Plan({{"a": ad.AnnData(np.ones((2, 2)))}}, [{{"step":annchain.write,"inputs":{{"adata":"a"}},"target":{str(tmp_path / "a.zarr")!r}}}]).run()
 """
     subprocess.run([sys.executable, "-c", code], check=True)
 
@@ -643,20 +618,13 @@ def test_a_sort_is_in_memory_or_backed_from_its_target(base, tmp_path, target, c
     assert isinstance(seen[0], cls)
 
 
-@pytest.mark.parametrize(
-    ("step", "params"),
-    [
-        ("anndata:add_mask", {"use": ["layers", None], "out": ["obs", "e"]}),
-        ("anndata:sort", {"by": [["obs", "split"], ["obs", "sample"]], "target": "s.zarr"}),
-    ],
-)
-def test_a_backed_csc_matrix_is_refused(tmp_path, make_tissue, step, params):
+def test_a_backed_csc_matrix_is_refused_by_a_sort_into_a_target(tmp_path, make_tissue):
     adata = make_tissue()
     adata.X = adata.X.tocsc()
     adata.write_zarr(tmp_path / "t.zarr")
     steps = [
         {"step": "anndata:load", "inputs": {"source": "t"}, "backed": [["layers", None]]},
-        {"step": step, "inputs": {"adata": "adata"}, **params},
+        {"step": "anndata:sort", "inputs": {"adata": "adata"}, "by": [["obs", "split"]], "target": "s.zarr"},
     ]
     with pytest.raises(TypeError, match=r"\[layers, null\] is backed, a \w*CSCDataset"):
         Plan({"t": InputPaths(tmp_path / "t.zarr")}, steps).run()
@@ -676,11 +644,9 @@ def test_a_backed_sparse_field_is_opened_under_zarrs_reading_nothing(tmp_path, m
 
 
 def _chain(source: str, target=None, **load) -> list[dict]:
-    """Drop empty cells, sort: in memory, or streamed into ``target`` in blocks of 4 KiB (many, the last one short)."""
-    mask = {"use": ["layers", None], "out": ["obs", "expressed"], "block_rows": 97}
+    """Sort the cells of ``obs["expressed"]``: in memory, or streamed into ``target`` in blocks of 4 KiB (many, the last one short)."""
     return [
         {"step": "anndata:load", "inputs": {"source": source}, **load},
-        {"step": "anndata:add_mask", "inputs": {"adata": "adata"}, **mask},
         {
             "step": "anndata:sort",
             "inputs": {"adata": "adata"},
@@ -700,6 +666,7 @@ def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, mak
     adata.uns["note"] = "kept"
     adata.uns["features"] = np.arange(3.0)  # an array outside X, layers and obsm stays in memory
     adata.obsp["graph"] = sp.random(adata.n_obs, adata.n_obs, density=0.01, format="csr", random_state=0)
+    adata.obs["expressed"] = np.diff(adata.X.indptr) > 0
     adata.write_zarr(store := tmp_path / "t.zarr")
     memory = Plan({"t": InputPaths(store)}, _chain("t"), returns={"sorted": None}).run()["sorted"]
     target = tmp_path / "sorted.zarr"

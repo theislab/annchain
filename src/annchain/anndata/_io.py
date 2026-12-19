@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Generator, Iterable
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 
@@ -24,7 +24,7 @@ from annchain_core.fields.utils import field_is_under, field_is_under_any, field
 from anndata.acc import AdRef, MapAcc, RefAcc
 from anndata_utils import read_anndata
 
-from annchain.utils import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS, accessor, adata_fields, path
+from annchain._utils import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS, accessor, adata_fields, tuple_path
 
 H5 = (".h5ad", ".h5")
 
@@ -34,18 +34,6 @@ def zarrs() -> Generator[None]:
     """Zarrs' codec pipeline, for the arrays opened inside the block (lazy arrays, opened when computed, use zarr's)."""
     with zarr.config.set({"codec_pipeline.path": "zarrs.ZarrsCodecPipeline"}):
         yield
-
-
-@contextmanager
-def _open(path: Path) -> Generator[Any]:
-    """The root group of a store: zarr, or an h5py file for ``.h5ad``."""
-    if path.suffix not in H5:
-        yield zarr.open_group(path, mode="r")
-        return
-    import h5py
-
-    with h5py.File(path, "r") as g:
-        yield g
 
 
 def _elements(g: Any) -> dict[tuple, Any]:
@@ -79,7 +67,13 @@ class _Stores:
 
     def __init__(self, source: InputPaths) -> None:
         self.base, *self.stores = source.paths
-        with _open(self.base) as g:
+        if self.base.suffix in H5:
+            import h5py
+
+            opened = h5py.File(self.base, "r")
+        else:
+            opened = nullcontext(zarr.open_group(self.base, mode="r"))
+        with opened as g:
             self.has_raw = "raw" in g and g["raw"].attrs.get("encoding-type") != "null"
             self.where = {f: Stored(self.base, e.attrs.get("encoding-type")) for f, e in _elements(g).items()}
             shape = _shape(g)
@@ -102,10 +96,6 @@ class _Stores:
             return dict(self.where)
         fields = tuple(fields)
         return {f: w for f, w in self.where.items() if field_is_under_any(f, fields)}
-
-
-def _mode(f: tuple, lazy: Iterable[tuple], backed: Iterable[tuple]) -> str | None:
-    return "lazy" if field_is_under_any(f, lazy) else "backed" if field_is_under_any(f, backed) else None
 
 
 class AnnDataPaths(InputPaths):
@@ -144,8 +134,8 @@ def _check_load(
     lazy: list[AdRef | RefAcc | MapAcc],
     backed: list[AdRef | RefAcc | MapAcc],
 ) -> None:
-    loaded = None if fields is None else list(map(path, fields))
-    lazy_paths, backed_paths = list(map(path, lazy)), list(map(path, backed))
+    loaded = None if fields is None else list(map(tuple_path, fields))
+    lazy_paths, backed_paths = list(map(tuple_path, lazy)), list(map(tuple_path, backed))
     for name, given in (("lazy", lazy_paths), ("backed", backed_paths)):
         if loaded is not None and len(extra := [format_field(f) for f in fields_under_none(given, loaded)]) > 0:
             raise ValueError(f"{name} names {extra}, which are not among the fields loaded")
@@ -196,10 +186,10 @@ def load(
     - {step: "anndata:load", inputs: {source: cells}, fields: [[layers, null], [var, hvg]], lazy: [[layers, null]]}
     - {step: "anndata:load", inputs: {source: cells}, backed: [[layers, null], [obsm, pca]]}
     """
-    return _load_fields(source, fields=fields, lazy=lazy, backed=backed)
+    return load_fields(source, fields=fields, lazy=lazy, backed=backed)
 
 
-def _load_fields(
+def load_fields(
     source: AnnDataPaths,
     *,
     fields: list[AdRef | RefAcc | MapAcc] | None,
@@ -207,10 +197,12 @@ def _load_fields(
     backed: list[AdRef | RefAcc | MapAcc],
 ) -> ad.AnnData:
     stores = source.listed
-    lazy_paths, backed_paths = list(map(path, lazy)), list(map(path, backed))
-    mode_of = lambda f: _mode(f, lazy_paths, backed_paths)
+    lazy_paths, backed_paths = list(map(tuple_path, lazy)), list(map(tuple_path, backed))
+    mode_of = lambda f: (
+        "lazy" if field_is_under_any(f, lazy_paths) else "backed" if field_is_under_any(f, backed_paths) else None
+    )
     by_path: dict[Path, list[tuple]] = {}
-    selected = stores.selected(None if fields is None else map(path, fields))
+    selected = stores.selected(None if fields is None else map(tuple_path, fields))
     for f, (where, encoding) in selected.items():  # refused before anything is read
         mode = mode_of(f)
         if mode is not None and (where.suffix in H5 or encoding not in ARRAY_ENCODINGS):
@@ -246,12 +238,12 @@ def _load_fields(
     return adata
 
 
-def _check_write(target: Path) -> None:
+def check_write(target: Path) -> None:
     if target.suffix in H5:
         raise ValueError(f"the target is a zarr store, not {target.suffix}: {target}")
 
 
-@step("anndata:write", reads={"adata": ["fields"]}, validate_params=_check_write)
+@step("anndata:write", reads={"adata": ["fields"]}, validate_params=check_write)
 def write(adata: ad.AnnData, *, target: OutputPath, fields: list[AdRef | RefAcc | MapAcc] | None = None):
     """``fields`` of ``adata``, with its obs and var names, as a zarr store: a later load takes it after its base.
 
@@ -271,10 +263,10 @@ def write(adata: ad.AnnData, *, target: OutputPath, fields: list[AdRef | RefAcc 
     --------
     - {step: "anndata:write", inputs: {adata: adata}, target: pca.zarr, fields: [[obsm, pca], [varm, pca], [uns, pca]]}
     """
-    _write_store(adata, target=target)
+    write_store(adata, target=target)
 
 
-def _write_store(adata: ad.AnnData, *, target: OutputPath) -> None:
+def write_store(adata: ad.AnnData, *, target: OutputPath) -> None:
     target.path.mkdir()  # fails if the path exists: a target is never replaced
     with zarrs(), ad.settings.override(auto_shard_zarr_v3=True):
         adata.write_zarr(target.path, convert_strings_to_categoricals=False)  # converting changes adata in place

@@ -1,4 +1,6 @@
-"""AnnData as an annchain type: its fields are :mod:`anndata.acc` accessors, selected without copying arrays.
+"""What the steps of every library share: AnnData as an annchain type, field checks, and fitting on selected rows.
+
+AnnData's fields are :mod:`anndata.acc` accessors, selected without copying arrays.
 
 A plan names a field by its JSON list (``["obsm", "pca"]``, ``["layers", null]`` for X, ``["obsm"]`` for every obsm
 field); a step gets its accessor (``A.obsm["pca"]``, ``A.X``, ``A.obsm``).
@@ -42,7 +44,7 @@ def checked(field: list | tuple) -> tuple:
     return field
 
 
-def path(field: AdRef | RefAcc | MapAcc) -> tuple:
+def tuple_path(field: AdRef | RefAcc | MapAcc) -> tuple:
     """The tuple path of an accessor: ``A.obsm["pca"]`` is ``("obsm", "pca")``, ``A.X`` is ``("layers", None)``."""
     if isinstance(field, MapAcc | DFAcc) and field in WHOLE:
         return WHOLE[field]
@@ -78,8 +80,8 @@ def in_memory(x: object, name: str, field: AdRef | RefAcc) -> np.ndarray | fau.C
     """``x``, the element of parameter ``name``, ``field``, if it is a numpy array or a SciPy sparse matrix; else raise."""
     if not isinstance(x, np.ndarray | fau.CSBase):
         raise TypeError(
-            f"{name} {format_field(path(field))} is {kind(x)}; this step takes it in memory "
-            "(read it with anndata:add_materialized)"
+            f"{name} {format_field(tuple_path(field))} is {kind(x)}; this step takes it in memory "
+            "(load it without lazy or backed)"
         )
     return x
 
@@ -92,14 +94,14 @@ def check_positive_int(name: str, value: Any) -> None:
 
 def field_in(name: str, field: AdRef | RefAcc | MapAcc | None, slots: tuple[str, ...] = SLOTS) -> None:
     """Raise unless ``field``, parameter ``name``, if given, is one field, ``[slot, key]``, of one of ``slots``."""
-    if field is not None and (len(p := path(field)) != 2 or p[0] not in slots):
+    if field is not None and (len(p := tuple_path(field)) != 2 or p[0] not in slots):
         of = "" if slots == SLOTS else f" of {' or '.join(slots)}"
         raise ValueError(f"{name} is one field{of}, [slot, key]; got {list(p)}")
 
 
 def check_out_fits_use(use: AdRef | RefAcc, out: AdRef | RefAcc) -> None:
     """Raise unless a result of the shape of ``use`` fits where ``out`` is."""
-    use_path, out_path = path(use), path(out)
+    use_path, out_path = tuple_path(use), tuple_path(out)
     fits = {"obsm": ("layers", "obsm", "obsp"), "varm": ("varm", "varp")}.get(out_path[0], (out_path[0],))
     if use_path[0] not in fits:
         raise ValueError(f"out in {out_path[0]} needs use in {' or '.join(fits)}, so it fits; got {list(use_path)}")
@@ -109,9 +111,7 @@ def mask(adata: ad.AnnData, field: AdRef) -> np.ndarray:
     """A boolean field as a numpy array; anything else is refused rather than cast."""
     values = np.asarray(adata[field])
     if values.dtype != bool:
-        raise TypeError(
-            f"{format_field(path(field))} is a mask, so boolean; it is {values.dtype} (make one with anndata:add_mask)"
-        )
+        raise TypeError(f"{format_field(tuple_path(field))} is a mask, so boolean; it is {values.dtype}")
     return values
 
 
@@ -135,25 +135,6 @@ def _element(value: Any) -> Any:
     if isinstance(value, fau.DaskArray | pd.DataFrame | pd.Series):
         return value.copy()
     return value
-
-
-def _metadata(value: Any) -> Any:
-    """Let deepcopy handle nested containers and cycles, substituting shared views for arrays."""
-    memo: dict[int, Any] = {}
-    seen = set()
-    pending = [value]
-    while pending:
-        item = pending.pop()
-        if id(item) in seen:
-            continue
-        seen.add(id(item))
-        if isinstance(item, dict):
-            pending.extend(item.values())
-        elif isinstance(item, list | tuple):
-            pending.extend(item)
-        elif isinstance(item, np.ndarray | fau.CSBase | fau.DaskArray) or is_backed(item):
-            memo[id(item)] = _element(item)
-    return copy.deepcopy(value, memo)
 
 
 def adata_fields(adata: ad.AnnData) -> dict[tuple, Any]:
@@ -181,8 +162,27 @@ def project_fields(adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnD
     out = ad.AnnData(obs=frame("obs"), var=frame("var"), raw=adata.raw if paths is None else None)
     for slot in SLOTS[2:]:
         for key, value in getattr(adata, slot).items():
-            if wanted((slot, key)):
-                out[accessor((slot, key))] = _metadata(value) if slot == "uns" else _element(value)  # type: ignore[index]
+            if not wanted((slot, key)):
+                continue
+            if slot != "uns":
+                out[accessor((slot, key))] = _element(value)  # type: ignore[index]
+                continue
+            # deepcopy handles nested containers and cycles; arrays in it are replaced by shared views
+            memo: dict[int, Any] = {}
+            seen = set()
+            pending = [value]
+            while pending:
+                item = pending.pop()
+                if id(item) in seen:
+                    continue
+                seen.add(id(item))
+                if isinstance(item, dict):
+                    pending.extend(item.values())
+                elif isinstance(item, list | tuple):
+                    pending.extend(item)
+                elif isinstance(item, np.ndarray | fau.CSBase | fau.DaskArray) or is_backed(item):
+                    memo[id(item)] = _element(item)
+            out[accessor((slot, key))] = copy.deepcopy(value, memo)  # type: ignore[index]
     return out
 
 
@@ -193,14 +193,14 @@ class AnnDataFieldHandler:
 
     def parse(self, field: Any) -> AdRef | RefAcc | MapAcc:
         if isinstance(field, self.field_types):
-            path(field)  # refuses what is not a field or a slot, such as A.obsm["pca"][:, 0]
+            tuple_path(field)  # refuses what is not a field or a slot, such as A.obsm["pca"][:, 0]
             return field
         if not isinstance(field, list | tuple):
             raise TypeError(f"fields are JSON lists, e.g. [obsm, pca] or [layers, null] for X, or A.X; got {field!r}")
         return accessor(checked(field))
 
     def path(self, field: AdRef | RefAcc | MapAcc) -> tuple:
-        return path(field)
+        return tuple_path(field)
 
     fields = staticmethod(adata_fields)
     project = staticmethod(project_fields)

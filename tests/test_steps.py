@@ -1,23 +1,19 @@
 import numpy as np
 import pandas as pd
 import pytest
-from annchain_core import InputPaths, get_step
+from annchain_core import get_step
 from anndata.acc import A
 from plans import run_step
 
 from annchain import (
-    add_mask,
     add_pca,
     add_split_labels,
-    add_whitening,
-    add_zscore,
     select,
 )
-from annchain import load as load_step
 
 
 def test_split_labels_hold_out_whole_groups(adata):
-    adata = run_step(add_mask, adata, use=["obs", "drug"], values=["control"], out=["obs", "is_control"])["adata"]
+    adata.obs["is_control"] = (adata.obs["drug"] == "control").to_numpy()
     adata = run_step(
         add_split_labels, adata, group_by=[["obs", "drug"]], shared=["obs", "is_control"], out=["obs", "split"], seed=1
     )["adata"]
@@ -28,13 +24,6 @@ def test_split_labels_hold_out_whole_groups(adata):
         "test",
         "test",
     ] + ["train"] * 7 + ["val"]
-
-
-def test_mask_values_match_by_value(adata):
-    adata.obs["dose"] = pd.array(np.repeat(np.arange(11), 20), dtype="Int64")
-    adata.obs.loc["c0", "dose"] = pd.NA
-    adata = run_step(add_mask, adata, use=["obs", "dose"], values=[0.0], out=["obs", "m"])["adata"]
-    assert adata.obs["m"].to_numpy().nonzero()[0].tolist() == list(range(1, 20))
 
 
 def test_split_fractions_without_groups_label_each_cell(adata):
@@ -62,67 +51,43 @@ def test_split_fractions_round_to_the_nearest_group(adata):
 
 
 BOUND = {
-    "a field as a number": ("anndata:add_pca", {"use": 3, "out": ["obsm", "p"]}, TypeError, "fields are JSON lists"),
+    "a field as a number": ("scanpy:add_pca", {"use": 3, "out": ["obsm", "p"]}, TypeError, "fields are JSON lists"),
     "a field of no slot": (
-        "anndata:add_pca",
+        "scanpy:add_pca",
         {"use": ["foo", "x"], "out": ["obsm", "p"]},
         ValueError,
         "not an AnnData field",
     ),
     "a reference to a column": (
-        "anndata:add_pca",
+        "scanpy:add_pca",
         {"use": A.obsm["p"][:, 0], "out": ["obsm", "p"]},
         ValueError,
         "not an AnnData",
     ),
     "a nested uns key": ("anndata:load", {"fields": [A.uns["a"]["b"]]}, ValueError, "not an AnnData"),
-    "out of materialized not one field": (
-        "anndata:add_materialized",
-        {"use": ["layers", None], "out": ["layers"]},
-        ValueError,
-        "out is one field",
-    ),
-    "a materialized column": (
-        "anndata:add_materialized",
-        {"use": ["obs", "a"], "out": ["obs", "m"]},
-        ValueError,
-        "use is one field of obsm or varm or obsp or varp or layers",
-    ),
-    "a materialized layer of obsm": (
-        "anndata:add_materialized",
-        {"use": ["obsm", "p"], "out": ["layers", "m"]},
-        ValueError,
-        "out in layers needs use in layers",
-    ),
     "pca out in layers": (
-        "anndata:add_pca",
+        "scanpy:add_pca",
         {"use": ["layers", None], "out": ["layers", "p"]},
         ValueError,
         "out is one field of obsm,",
     ),
     "pca out not one field": (
-        "anndata:add_pca",
+        "scanpy:add_pca",
         {"use": ["layers", None], "out": []},
         ValueError,
         r"not an AnnData field: \[\]",
     ),
     "pca of obsm": (
-        "anndata:add_pca",
+        "scanpy:add_pca",
         {"use": ["obsm", "e"], "out": ["obsm", "p"]},
         ValueError,
         "use is one field of layers,",
     ),
     "no components": (
-        "anndata:add_pca",
+        "scanpy:add_pca",
         {"use": ["layers", None], "out": ["obsm", "p"], "n_comps": 0},
         ValueError,
         "n_comps is a positive integer",
-    ),
-    "no rows a block": (
-        "anndata:add_mask",
-        {"use": ["layers", None], "out": ["obs", "m"], "block_rows": 0},
-        ValueError,
-        "block_rows is a positive integer, got 0",
     ),
     "a budget without units": (
         "anndata:sort",
@@ -133,65 +98,16 @@ BOUND = {
     "a budget of no bytes": ("anndata:sort", {"by": [["obs", "a"]], "budget": "0 MiB"}, ValueError, "budget is a size"),
     "a budget in metres": ("anndata:sort", {"by": [["obs", "a"]], "budget": "3 m"}, ValueError, "budget is a size"),
     "a mask of the other axis": (
-        "anndata:add_pca",
+        "scanpy:add_pca",
         {"use": ["layers", None], "out": ["obsm", "p"], "mask_obs": ["var", "shared"]},
         ValueError,
         r"mask_obs is one field of obs, \[slot, key\]; got \['var', 'shared'\]",
     ),
-    "zscore into X": ("anndata:add_zscore", {"use": ["layers", None], "out": ["layers", None]}, ValueError, "not X"),
-    "zscore into obs": (
-        "anndata:add_zscore",
-        {"use": ["layers", None], "out": ["obs", "z"]},
-        ValueError,
-        "out is one field of layers or obsm",
-    ),
-    "zscore into varm": (
-        "anndata:add_zscore",
-        {"use": ["layers", None], "out": ["varm", "z"]},
-        ValueError,
-        "out is one field of layers or obsm",
-    ),
-    "zscore of obsm into layers": (
-        "anndata:add_zscore",
-        {"use": ["obsm", "p"], "out": ["layers", "z"]},
-        ValueError,
-        "out in layers needs use in layers",
-    ),
-    "whitening into obsp": (
-        "anndata:add_whitening",
-        {"use": ["layers", None], "out": ["obsp", "w"]},
-        ValueError,
-        "layers or obsm",
-    ),
-    "whitening of obsm into layers": (
-        "anndata:add_whitening",
-        {"use": ["obsm", "p"], "out": ["layers", "w"]},
-        ValueError,
-        "out in layers needs use in layers",
-    ),
-    "an unknown whitening": (
-        "anndata:add_whitening",
-        {"use": ["layers", None], "out": ["layers", "w"], "method": "svd"},
-        ValueError,
-        "method is zca, pca or cholesky, not 'svd'",
-    ),
     "normalized obs of a layer": (
-        "anndata:add_normalized",
+        "scanpy:add_normalize_total",
         {"use": ["layers", None], "out": ["obs", "n"]},
         ValueError,
         "out in obs needs use in obs",
-    ),
-    "mask values as a string": (
-        "anndata:add_mask",
-        {"use": ["obs", "drug"], "values": "d0", "out": ["obs", "m"]},
-        TypeError,
-        r"values is a list of values, e.g. \['d0'\]",
-    ),
-    "a mask from obs into var": (
-        "anndata:add_mask",
-        {"use": ["obs", "drug"], "values": ["d0"], "out": ["var", "m"]},
-        ValueError,
-        r"out is one field of obs, \[slot, key\]; got \['var', 'm'\]",
     ),
     "split labels in var": ("anndata:add_split_labels", {"out": ["var", "s"]}, ValueError, "out is one field of obs,"),
     "split fractions over one": (
@@ -274,24 +190,6 @@ BOUND = {
         "a sort into a target orders cells",
     ),
     "sort into an h5ad": ("anndata:sort", {"by": [["obs", "g"]], "target": "s.h5ad"}, ValueError, "zarr store, not"),
-    "non-zero mask of varm into obs": (
-        "anndata:add_mask",
-        {"use": ["varm", "p"], "out": ["obs", "e"]},
-        ValueError,
-        "use is one field of",
-    ),
-    "non-zero mask of obsm into var": (
-        "anndata:add_mask",
-        {"use": ["obsm", "p"], "out": ["var", "e"]},
-        ValueError,
-        "use is one field of",
-    ),
-    "non-zero mask into a layer": (
-        "anndata:add_mask",
-        {"use": ["layers", None], "out": ["layers", "e"]},
-        ValueError,
-        "out is one",
-    ),
     "a left join": ("anndata:concat", {"join": "left"}, ValueError, "join is inner or outer"),
 }
 
@@ -319,62 +217,10 @@ def test_an_anndata_acc_reference_is_bound_as_its_field(ref, field):
 
 
 def test_a_step_called_with_references_writes_what_it_does_with_fields(adata):
-    adata = run_step(add_mask, adata, use=["obs", "drug"], values=["control"], out=["obs", "by_list"])["adata"]
-    adata = run_step(add_mask, adata, use=A.obs["drug"], values=["control"], out=A.obs["by_ref"])["adata"]
-    assert adata.obs["by_ref"].any() and (adata.obs["by_ref"] == adata.obs["by_list"]).all()
-
-
-MODES = pytest.mark.parametrize(
-    "mode", [{}, {"lazy": [["layers", None]]}, {"backed": [["layers", None]]}], ids=["memory", "lazy", "backed"]
-)
-
-
-@MODES
-@pytest.mark.parametrize("axis", ["obs", "var"])
-def test_nonzero_mask_marks_rows_and_columns_with_an_entry(tmp_path, make_tissue, reads, mode, axis):
-    adata = make_tissue(60)
-    x = adata.X.tolil()
-    x[3, :] = 0
-    x[3, :2] = [1, -1]  # sums to zero, still expressed
-    x[5, :] = 0
-    x[5, 0] = 1
-    x[:, 6:] = 0
-    x[50, 6] = 2  # the column's only entry, past the first block
-    x = x.tocsr()
-    x.data[x.indptr[5] : x.indptr[6]] = 0  # a stored zero, not an entry
-    adata.X = x
-    adata.write_zarr(tmp_path / "t.zarr")
-    expected = np.asarray(abs(x).sum(axis=1 if axis == "obs" else 0)).ravel() > 0
-    if axis == "obs":
-        assert expected[3] and not expected[5]
-    else:
-        assert expected[6] and not expected[7]
-    got = run_step(load_step, InputPaths(tmp_path / "t.zarr"), fields=[["layers", None]], **mode)["adata"]
-    reads.clear()
-    got = run_step(add_mask, got, use=["layers", None], out=[axis, "expressed"], block_rows=7)[
-        "adata"
-    ]  # many blocks of rows, the last one short
-    if "backed" in mode:  # a block at a time, never all of it
-        assert 0 < max(n for p, n in reads if p in ("X/data", "X/indices")) < x.nnz
-    assert getattr(got, axis)["expressed"].dtype == bool
-    np.testing.assert_array_equal(getattr(got, axis)["expressed"], expected)
-
-
-@MODES
-def test_nonzero_mask_of_no_rows(tmp_path, make_tissue, mode):
-    make_tissue()[:0].copy().write_zarr(tmp_path / "t.zarr")
-    adata = run_step(load_step, InputPaths(tmp_path / "t.zarr"), fields=[["layers", None]], **mode)["adata"]
-    adata = run_step(add_mask, adata, use=["layers", None], out=["obs", "expressed"])["adata"]
-    assert adata.obs["expressed"].shape == (0,)
-
-
-def test_nonzero_mask_of_varm_marks_features(make_tissue):
-    adata = make_tissue()
-    pca = np.ones((adata.n_vars, 3))
-    pca[2] = 0
-    adata.varm["pca"] = pca
-    adata = run_step(add_mask, adata, use=["varm", "pca"], out=["var", "loaded"])["adata"]
-    np.testing.assert_array_equal(adata.var["loaded"], np.arange(adata.n_vars) != 2)
+    params = {"group_by": [["obs", "drug"]], "test": ["control"]}
+    adata = run_step(add_split_labels, adata, out=["obs", "by_list"], **params)["adata"]
+    adata = run_step(add_split_labels, adata, out=A.obs["by_ref"], group_by=[A.obs["drug"]], test=["control"])["adata"]
+    assert (adata.obs["by_ref"] == "test").any() and (adata.obs["by_ref"] == adata.obs["by_list"]).all()
 
 
 def col(adata, axis, name, values):
@@ -407,31 +253,6 @@ WRONG_DATA = {
         ],
         ValueError,
         TWO_ROWS,
-    ),
-    "zscore of one row": (
-        lambda a: run_step(add_zscore, first(a, 1), use=["layers", None], mask_obs=["obs", "first"], out=["obsm", "f"])[
-            "adata"
-        ],
-        ValueError,
-        TWO_ROWS,
-    ),
-    "whitening of one row": (
-        lambda a: run_step(
-            add_whitening, first(a, 1), use=["layers", None], mask_obs=["obs", "first"], out=["obsm", "f"]
-        )["adata"],
-        ValueError,
-        TWO_ROWS,
-    ),
-    "a mask value of another type": (
-        lambda a: run_step(
-            add_mask,
-            col(a, "obs", "dose", np.repeat(np.arange(11), 20)),
-            use=["obs", "dose"],
-            values=["0"],
-            out=["obs", "m"],
-        )["adata"],
-        ValueError,
-        r"has no value \['0'\]",
     ),
     "a test group that is not there": (
         lambda a: run_step(add_split_labels, a, group_by=[["obs", "drug"]], test=["d99"], out=["obs", "s"])["adata"],
@@ -499,18 +320,6 @@ def test_a_wide_obs_is_read_whole_without_fragmenting(adata):
     assert (
         run_step(select, adata)["selected"].obs.shape[1] == adata.obs.shape[1]
     )  # a fragmented frame warns, which fails the test
-
-
-@pytest.mark.parametrize("method", ["zca", "pca", "cholesky"])
-def test_whitening_regularizes_a_constant_column(adata, method):
-    adata.X = adata.X.toarray()
-    adata.X[:, 0] = 1
-    adata = run_step(add_whitening, adata, use=("layers", None), out=["layers", "w"], method=method)["adata"]
-    assert np.isfinite(adata.layers["w"]).all()
-    adata = run_step(add_whitening, adata, use=("layers", None), out=["layers", "w2"], method=method, epsilon=1.0)[
-        "adata"
-    ]
-    assert not np.allclose(adata.layers["w"], adata.layers["w2"])
 
 
 def test_named_groups_of_one_column_match_by_value(adata):
