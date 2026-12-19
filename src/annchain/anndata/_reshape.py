@@ -27,8 +27,8 @@ from annchain._utils import (
     field_in,
     is_backed,
     kind,
-    path,
     project_fields,
+    tuple_path,
 )
 from annchain._utils import mask as as_mask
 from annchain.anndata._io import AnnDataPaths, check_write, load_fields, write_store
@@ -117,8 +117,8 @@ def select(
 
 
 def _check_select_fields(keep: list[AdRef | RefAcc | MapAcc] | None, drop: list[AdRef | RefAcc | MapAcc]) -> None:
-    kept = None if keep is None else [path(field) for field in keep]
-    outside = [format_field(p) for p in map(path, drop) if kept is not None and not field_is_under_any(p, kept)]
+    kept = None if keep is None else [tuple_path(field) for field in keep]
+    outside = [format_field(p) for p in map(tuple_path, drop) if kept is not None and not field_is_under_any(p, kept)]
     if len(outside) > 0:
         raise ValueError(f"drop names {outside}, which keep does not")
 
@@ -153,7 +153,7 @@ def select_fields(
     - {step: "anndata:select_fields", inputs: {adata: adata}, keep: [[obsm, pca], [obs]]}
     - {step: "anndata:select_fields", inputs: {adata: adata}, drop: [[layers, null]]}
     """
-    dropped = [path(field) for field in drop]
+    dropped = [tuple_path(field) for field in drop]
     return project_fields(adata, [f for f in adata_fields(adata) if not field_is_under_any(f, dropped)])
 
 
@@ -170,7 +170,7 @@ def budget_bytes(budget: Any) -> int:
 
 def _check_sort(by: list[AdRef], mask: AdRef | None, target: Path | None, budget: str) -> None:
     budget_bytes(budget)
-    columns = [path(column) for column in by]
+    columns = [tuple_path(column) for column in by]
     if len(columns) == 0 or any(len(f) != 2 for f in columns):
         raise ValueError("by names columns, such as [[obs, batch]]")
     if len({f[0] for f in columns}) != 1 or columns[0][0] not in ("obs", "var"):
@@ -235,7 +235,7 @@ def sort(
                     f"{format_field(f)} is {kind(x)}; a sort into a target copies X, layers and obsm in memory "
                     "or backed as a dense array or CSR, and obsp in memory"
                 )
-    columns = [path(column) for column in by]
+    columns = [tuple_path(column) for column in by]
     axis = columns[0][0]
     frame = getattr(adata, axis).reset_index(drop=True)
     if mask is not None:
@@ -247,12 +247,12 @@ def sort(
         return _select_axis(adata, axis, rows)
     size = budget_bytes(budget)
     taken = ad.AnnData(  # backed arrays become dask arrays, read a block at a time when written
-        X=None if adata.X is None else _take(adata.X, rows, size),
+        X=None if adata.X is None else _stream_rows(adata.X, rows, size),
         obs=adata.obs.iloc[rows],
         var=adata.var,
         uns=dict(adata.uns),
-        obsm={k: _take(v, rows, size) for k, v in adata.obsm.items()},
-        layers={k: _take(v, rows, size) for k, v in adata.layers.items() if k is not None},  # None is X
+        obsm={k: _stream_rows(v, rows, size) for k, v in adata.obsm.items()},
+        layers={k: _stream_rows(v, rows, size) for k, v in adata.layers.items() if k is not None},  # None is X
         obsp={k: v[rows][:, rows] for k, v in adata.obsp.items()},  # type: ignore[index, call-overload]
         varm=dict(adata.varm),
         varp=dict(adata.varp),
@@ -265,7 +265,7 @@ def sort(
     return load_fields(stored, fields=None, lazy=[], backed=arrays)
 
 
-def _take(array: Any, rows: np.ndarray, budget: int) -> Any:
+def _stream_rows(array: Any, rows: np.ndarray, budget: int) -> Any:
     """``array``'s ``rows``.
 
     Indexed in memory, or, if backed, a dask array of blocks of about ``budget`` bytes, read when it is written.

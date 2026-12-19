@@ -29,7 +29,7 @@ from annchain._utils import (
     is_backed,
     kind,
     mask,
-    path,
+    tuple_path,
 )
 
 HVG_FLAVORS = ("seurat", "cell_ranger", "seurat_v3", "seurat_v3_paper")
@@ -110,13 +110,13 @@ def add_hvg(
 
     x: Any = adata[use]
     if is_backed(x):
-        raise TypeError(f"{format_field(path(use))} is backed; load it lazy, or into memory")
+        raise TypeError(f"{format_field(tuple_path(use))} is backed; load it lazy, or into memory")
     rows = fitted_rows(adata, mask_obs)
     fit = ad.AnnData(x if rows.all() else x[np.flatnonzero(rows)])
     if batch is not None:
         fit.obs["batch"] = pd.Categorical(np.asarray(adata[batch])[rows])
         if fit.obs["batch"].isna().any():
-            raise ValueError(f"batch {format_field(path(batch))} has no value in some fitted rows")
+            raise ValueError(f"batch {format_field(tuple_path(batch))} has no value in some fitted rows")
         if isinstance(
             fit.X, fau.DaskArray
         ):  # ponytail: holds the fitted rows in memory; scanpy reads lazy X 3x a batch
@@ -175,12 +175,12 @@ def add_pca(
 
     if not isinstance(found := adata[use], PCA_INPUTS):
         raise TypeError(
-            f"use {format_field(path(use))} is {kind(found)}; add_pca takes a numpy, scipy sparse, dask or backed array"
+            f"use {format_field(tuple_path(use))} is {kind(found)}; add_pca takes a numpy, scipy sparse, dask or backed array"
         )
     rows = fitted_rows(adata, mask_obs)
     cols = np.ones(found.shape[1], bool) if mask_var is None else mask(adata, mask_var)
     if not cols.any():
-        raise ValueError(f"mask_var {list(path(mask_var))} selects no columns to fit on")  # type: ignore[arg-type]
+        raise ValueError(f"mask_var {list(tuple_path(mask_var))} selects no columns to fit on")  # type: ignore[arg-type]
     # numpy, sparse or dask: a backed slice is read. Any: anndata and zarr type a slice as maybe a scalar
     x: Any = found[:, cols]
     if isinstance(x, fau.DaskArray):  # lazy: scanpy's dask PCA takes dense or CSR blocks of whole rows
@@ -219,8 +219,8 @@ def add_pca(
     full_mean[cols] = mean
     return {
         "out": projection.astype(np.float32),
-        ("varm", path(out)[1]): loadings,
-        ("uns", path(out)[1]): {"mean": full_mean, "variance_ratio": np.asarray(ratio)},
+        ("varm", tuple_path(out)[1]): loadings,
+        ("uns", tuple_path(out)[1]): {"mean": full_mean, "variance_ratio": np.asarray(ratio)},
     }
 
 
@@ -266,5 +266,5 @@ def add_zscore(
     scaler = StandardScaler().fit(x[rows])
     return {
         "out": scaler.transform(x).astype(np.float32),
-        ("uns", path(out)[1]): {"mean": scaler.mean_, "std": scaler.scale_},
+        ("uns", tuple_path(out)[1]): {"mean": scaler.mean_, "std": scaler.scale_},
     }

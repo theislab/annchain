@@ -1,4 +1,6 @@
-"""AnnData as an annchain type: its fields are :mod:`anndata.acc` accessors, selected without copying arrays.
+"""What the steps of every library share: AnnData as an annchain type, field checks, and fitting on selected rows.
+
+AnnData's fields are :mod:`anndata.acc` accessors, selected without copying arrays.
 
 A plan names a field by its JSON list (``["obsm", "pca"]``, ``["layers", null]`` for X, ``["obsm"]`` for every obsm
 field); a step gets its accessor (``A.obsm["pca"]``, ``A.X``, ``A.obsm``).
@@ -15,7 +17,7 @@ import numpy as np
 import pandas as pd
 from annchain_core import register_type
 from annchain_core.fields.utils import format_field
-from anndata.acc import A, AdRef, DFAcc, MapAcc, RefAcc
+from anndata.acc import A, AdRef, DFAcc, GraphAcc, LayerAcc, MapAcc, MultiAcc, RefAcc
 from fast_array_utils import types as fau
 
 SLOTS = ("obs", "var", "obsm", "varm", "obsp", "varp", "layers", "uns")
@@ -42,7 +44,7 @@ def checked(field: list | tuple) -> tuple:
     return field
 
 
-def path(field: AdRef | RefAcc | MapAcc) -> tuple:
+def tuple_path(field: AdRef | RefAcc | MapAcc) -> tuple:
     """The tuple path of an accessor: ``A.obsm["pca"]`` is ``("obsm", "pca")``, ``A.X`` is ``("layers", None)``."""
     if isinstance(field, MapAcc | DFAcc) and field in WHOLE:
         return WHOLE[field]
@@ -78,7 +80,7 @@ def in_memory(x: object, name: str, field: AdRef | RefAcc) -> np.ndarray | fau.C
     """``x``, the element of parameter ``name``, ``field``, if it is a numpy array or a SciPy sparse matrix; else raise."""
     if not isinstance(x, np.ndarray | fau.CSBase):
         raise TypeError(
-            f"{name} {format_field(path(field))} is {kind(x)}; this step takes it in memory "
+            f"{name} {format_field(tuple_path(field))} is {kind(x)}; this step takes it in memory "
             "(load it without lazy or backed)"
         )
     return x
@@ -92,14 +94,14 @@ def check_positive_int(name: str, value: Any) -> None:
 
 def field_in(name: str, field: AdRef | RefAcc | MapAcc | None, slots: tuple[str, ...] = SLOTS) -> None:
     """Raise unless ``field``, parameter ``name``, if given, is one field, ``[slot, key]``, of one of ``slots``."""
-    if field is not None and (len(p := path(field)) != 2 or p[0] not in slots):
+    if field is not None and (len(p := tuple_path(field)) != 2 or p[0] not in slots):
         of = "" if slots == SLOTS else f" of {' or '.join(slots)}"
         raise ValueError(f"{name} is one field{of}, [slot, key]; got {list(p)}")
 
 
 def check_out_fits_use(use: AdRef | RefAcc, out: AdRef | RefAcc) -> None:
     """Raise unless a result of the shape of ``use`` fits where ``out`` is."""
-    use_path, out_path = path(use), path(out)
+    use_path, out_path = tuple_path(use), tuple_path(out)
     fits = {"obsm": ("layers", "obsm", "obsp"), "varm": ("varm", "varp")}.get(out_path[0], (out_path[0],))
     if use_path[0] not in fits:
         raise ValueError(f"out in {out_path[0]} needs use in {' or '.join(fits)}, so it fits; got {list(use_path)}")
@@ -109,7 +111,7 @@ def mask(adata: ad.AnnData, field: AdRef) -> np.ndarray:
     """A boolean field as a numpy array; anything else is refused rather than cast."""
     values = np.asarray(adata[field])
     if values.dtype != bool:
-        raise TypeError(f"{format_field(path(field))} is a mask, so boolean; it is {values.dtype}")
+        raise TypeError(f"{format_field(tuple_path(field))} is a mask, so boolean; it is {values.dtype}")
     return values
 
 
@@ -191,14 +193,14 @@ class AnnDataFieldHandler:
 
     def parse(self, field: Any) -> AdRef | RefAcc | MapAcc:
         if isinstance(field, self.field_types):
-            path(field)  # refuses what is not a field or a slot, such as A.obsm["pca"][:, 0]
+            tuple_path(field)  # refuses what is not a field or a slot, such as A.obsm["pca"][:, 0]
             return field
         if not isinstance(field, list | tuple):
             raise TypeError(f"fields are JSON lists, e.g. [obsm, pca] or [layers, null] for X, or A.X; got {field!r}")
         return accessor(checked(field))
 
     def path(self, field: AdRef | RefAcc | MapAcc) -> tuple:
-        return path(field)
+        return tuple_path(field)
 
     fields = staticmethod(adata_fields)
     project = staticmethod(project_fields)
@@ -215,3 +217,31 @@ class AnnDataFieldHandler:
 HANDLER = AnnDataFieldHandler()
 """The field handler of ``anndata:anndata``."""
 register_type(ad.AnnData, name="anndata:anndata", handler=HANDLER)
+
+
+def dense(adata: ad.AnnData, use: LayerAcc | MultiAcc | GraphAcc) -> np.ndarray:
+    x = in_memory(adata[use], "use", use)
+    return np.asarray(x.toarray() if isinstance(x, fau.CSBase) else x, dtype=np.float64)
+
+
+def check_fit(use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc, mask_obs: AdRef | None) -> None:
+    field_in("use", use, ARRAY_SLOTS)
+    field_in("out", out, ("layers", "obsm"))
+    if tuple_path(out) == ("layers", None):
+        raise ValueError("out also names what is fitted in uns, so it is not X")
+    field_in("mask_obs", mask_obs, ("obs",))
+
+
+def check_fit_in_shape(
+    use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc, mask_obs: AdRef | None
+) -> None:
+    check_fit(use, out, mask_obs)
+    check_out_fits_use(use, out)
+
+
+def fitted_rows(adata, mask_obs: AdRef | None) -> np.ndarray:
+    rows = np.ones(adata.n_obs, bool) if mask_obs is None else mask(adata, mask_obs)
+    if (n := rows.sum()) < 2:
+        what = "the data has" if mask_obs is None else f"mask_obs {list(tuple_path(mask_obs))} selects"
+        raise ValueError(f"{what} {n} rows; a fit needs at least 2")
+    return rows

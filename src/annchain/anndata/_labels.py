@@ -13,7 +13,7 @@ from anndata.acc import AdRef
 from annchain._utils import (
     field_in,
     mask,
-    path,
+    tuple_path,
 )
 
 
@@ -42,7 +42,7 @@ def _check_split(
 ) -> None:
     field_in("out", out, ("obs",))
     field_in("shared", shared, ("obs",))
-    if len(outside := [format_field(p) for p in map(path, group_by) if len(p) != 2 or p[0] != "obs"]) > 0:
+    if len(outside := [format_field(p) for p in map(tuple_path, group_by) if len(p) != 2 or p[0] != "obs"]) > 0:
         raise ValueError(f"group_by names obs columns, got {', '.join(outside)}")
     if (len(test) > 0 or len(val) > 0) and len(group_by) == 0:
         raise ValueError("test and val name groups; give group_by")
@@ -112,7 +112,7 @@ def add_split_labels(
     """
     is_shared = np.zeros(adata.n_obs, dtype=bool) if shared is None else mask(adata, shared)
     if len(group_by) > 0:
-        cols: pd.DataFrame = adata.obs[[path(column)[1] for column in group_by]]  # type: ignore[assignment]  # in memory
+        cols: pd.DataFrame = adata.obs[[tuple_path(column)[1] for column in group_by]]  # type: ignore[assignment]  # in memory
         name = cols.iloc[:, 0].astype(object) if len(group_by) == 1 else cols.astype(str).agg("|".join, axis=1)
         table = assign(set(name[~is_shared]), test=test, val=val, test_frac=test_frac, val_frac=val_frac, seed=seed)
         labels = name.map(table).to_numpy(dtype=object)

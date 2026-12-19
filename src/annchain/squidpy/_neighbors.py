@@ -15,7 +15,7 @@ from annchain_core.fields.utils import format_field
 from anndata.acc import A, AdRef, MultiAcc
 from fast_array_utils import types as fau
 
-from annchain._utils import field_in, kind, mask, path
+from annchain._utils import field_in, kind, mask, tuple_path
 
 
 def _check_spatial_neighbors(use: MultiAcc, library: list[AdRef], mask_obs: AdRef | None) -> None:
@@ -23,7 +23,7 @@ def _check_spatial_neighbors(use: MultiAcc, library: list[AdRef], mask_obs: AdRe
     field_in("mask_obs", mask_obs, ("obs",))
     for f in library:
         field_in("library", f, ("obs",))
-    paths = [path(f) for f in library]
+    paths = [tuple_path(f) for f in library]
     if len(set(paths)) < len(paths):
         raise ValueError(f"library repeats a column: {[list(p) for p in paths]}")
     if importlib.util.find_spec("squidpy") is None:
@@ -55,9 +55,9 @@ def _neighbors(
         isinstance(coords, np.ndarray | fau.ZarrArray)
         or (isinstance(coords, fau.DaskArray) and isinstance(coords._meta, np.ndarray))
     ):
-        raise TypeError(f"{format_field(path(use))} is {kind(coords)}; spatial neighbours take dense coordinates")
+        raise TypeError(f"{format_field(tuple_path(use))} is {kind(coords)}; spatial neighbours take dense coordinates")
     keep = np.ones(adata.n_obs, dtype=bool) if mask_obs is None else mask(adata, mask_obs)
-    library_values: pd.DataFrame = adata.obs[[path(f)[1] for f in library]]  # type: ignore[assignment]  # in memory
+    library_values: pd.DataFrame = adata.obs[[tuple_path(f)[1] for f in library]]  # type: ignore[assignment]  # in memory
     rows = np.flatnonzero(keep & ~library_values.isna().any(axis=1).to_numpy())  # the rows to connect
     codes = np.zeros(rows.size, dtype=int)
     if len(library) > 0:

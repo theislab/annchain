@@ -24,7 +24,7 @@ from annchain_core.fields.utils import field_is_under, field_is_under_any, field
 from anndata.acc import AdRef, MapAcc, RefAcc
 from anndata_utils import read_anndata
 
-from annchain._utils import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS, accessor, adata_fields, path
+from annchain._utils import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS, accessor, adata_fields, tuple_path
 
 H5 = (".h5ad", ".h5")
 
@@ -134,8 +134,8 @@ def _check_load(
     lazy: list[AdRef | RefAcc | MapAcc],
     backed: list[AdRef | RefAcc | MapAcc],
 ) -> None:
-    loaded = None if fields is None else list(map(path, fields))
-    lazy_paths, backed_paths = list(map(path, lazy)), list(map(path, backed))
+    loaded = None if fields is None else list(map(tuple_path, fields))
+    lazy_paths, backed_paths = list(map(tuple_path, lazy)), list(map(tuple_path, backed))
     for name, given in (("lazy", lazy_paths), ("backed", backed_paths)):
         if loaded is not None and len(extra := [format_field(f) for f in fields_under_none(given, loaded)]) > 0:
             raise ValueError(f"{name} names {extra}, which are not among the fields loaded")
@@ -197,12 +197,12 @@ def load_fields(
     backed: list[AdRef | RefAcc | MapAcc],
 ) -> ad.AnnData:
     stores = source.listed
-    lazy_paths, backed_paths = list(map(path, lazy)), list(map(path, backed))
+    lazy_paths, backed_paths = list(map(tuple_path, lazy)), list(map(tuple_path, backed))
     mode_of = lambda f: (
         "lazy" if field_is_under_any(f, lazy_paths) else "backed" if field_is_under_any(f, backed_paths) else None
     )
     by_path: dict[Path, list[tuple]] = {}
-    selected = stores.selected(None if fields is None else map(path, fields))
+    selected = stores.selected(None if fields is None else map(tuple_path, fields))
     for f, (where, encoding) in selected.items():  # refused before anything is read
         mode = mode_of(f)
         if mode is not None and (where.suffix in H5 or encoding not in ARRAY_ENCODINGS):
