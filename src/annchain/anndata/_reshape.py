@@ -136,10 +136,10 @@ def select_fields(
 ):
     """The fields ``keep`` names but ``drop`` does not, sharing ``adata``'s arrays.
 
-    End a plan with it to choose what the plan returns. Numpy arrays and SciPy sparse matrices are shared as read-only
-    views, so writing to them raises; lazy and backed arrays are shared as they are. obs and var columns are copied,
-    and DataFrames, dicts and lists (in obsm or uns) deep-copied, so a change to them in place is lost rather than
-    refused.
+    End a plan with it to choose what the plan returns. NumPy arrays, SciPy sparse matrices and the NumPy columns of
+    obs, var and any DataFrame are shared as read-only views, so writing to them raises; columns of other dtypes
+    (categorical, nullable, string) are copied. Dicts, lists and tuples (in uns) are new ones holding their contents
+    shared the same way. Lazy and backed arrays are shared as they are.
 
     Takes fields in memory, lazy or backed; arrays are shared, in their representation and dtype.
 

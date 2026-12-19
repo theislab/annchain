@@ -115,27 +115,75 @@ def mask(adata: ad.AnnData, field: AdRef) -> np.ndarray:
     return values
 
 
-def _read_only(value: Any) -> Any:
-    """``value`` shared, not copied: an array read-only, a frame by copy-on-write, a dict or list rebuilt around it.
+_IMMUTABLE = (str, bytes, int, float, complex, bool, type(None), np.generic, frozenset, range)
 
-    Under pandas' copy-on-write a step's change to a shared frame copies what it changes and stays its own. A dict or
-    list is a new one holding its contents shared the same way, so adding to it or replacing an entry stays the
-    step's own too.
+
+def _array(a: np.ndarray) -> np.ndarray:
+    """``a`` shared as a plain read-only view: an anndata view array writes through its own hook, a plain one cannot."""
+    view = a.view(np.ndarray)
+    view.flags.writeable = False
+    return view
+
+
+def _column(s: pd.Series) -> pd.Series:
+    """A NumPy column shared read-only; any other (categorical, nullable, string, ...) copied.
+
+    Their arrays can be written through ``.array`` or ``.values``, which pandas' copy-on-write does not stop.
+    """
+    if not isinstance(s.dtype, np.dtype):
+        return s.copy()
+    return pd.Series(_array(s.to_numpy()), index=s.index, name=s.name, copy=False)
+
+
+def _frame(df: pd.DataFrame) -> pd.DataFrame:
+    """A frame of :func:`_column` columns: its own frame, so a column added stays the step's."""
+    out = pd.DataFrame({i: _column(df.iloc[:, i]) for i in range(df.shape[1])}, index=df.index, copy=False)
+    out.columns = df.columns
+    out.attrs = copy.deepcopy(df.attrs)
+    return out
+
+
+def _read_only(value: Any, *, nested: bool = False, open_: frozenset[int] = frozenset()) -> Any:
+    """``value`` shared where a change in place can be refused, copied where it cannot.
+
+    Arrays, sparse matrices' buffers and the NumPy columns of a frame are shared as read-only views. Columns of
+    other dtypes are copied. A dict, list or tuple is a new one of its type holding its contents so shared, so adding
+    to it stays the step's own. Immutable values are shared. Anything else inside a dict, list or tuple, and any
+    container that holds itself, is a deep copy; anything else at the top (dask, zarr, a sparse dataset) is passed as
+    it is, for the step to treat as read-only.
     """
     if isinstance(value, np.ndarray):
-        value = value.view()
-        value.flags.writeable = False
-    elif isinstance(value, fau.CSBase):
+        return _array(value)
+    if isinstance(value, fau.CSBase):
         shared = copy.copy(value)  # the same arrays, index dtypes included, and the same cached flags
-        shared.data, shared.indices, shared.indptr = (_read_only(a) for a in (value.data, value.indices, value.indptr))
-        value = shared
-    elif isinstance(value, pd.DataFrame | pd.Series):
-        value = value.copy(deep=False)
-    elif isinstance(value, dict):
-        value = {k: _read_only(v) for k, v in value.items()}
-    elif isinstance(value, list):
-        value = [_read_only(v) for v in value]
-    return value
+        shared.data, shared.indices, shared.indptr = (_array(a) for a in (value.data, value.indices, value.indptr))
+        return shared
+    if isinstance(value, pd.DataFrame):
+        return _frame(value)
+    if isinstance(value, pd.Series):
+        return _column(value)
+    if isinstance(value, _IMMUTABLE):
+        return value
+    if isinstance(value, dict | list | tuple):
+        if id(value) in open_:
+            raise RecursionError  # a container that holds itself: the caller deep-copies the outermost
+        inner = open_ | {id(value)}
+        try:
+            if isinstance(value, dict):
+                d = copy.copy(value)  # its own type: a defaultdict keeps its factory
+                d.update({k: _read_only(v, nested=True, open_=inner) for k, v in value.items()})
+                return d
+            items = [_read_only(v, nested=True, open_=inner) for v in value]
+        except RecursionError:
+            if open_:
+                raise
+            return copy.deepcopy(value)
+        if isinstance(value, list):
+            xs = copy.copy(value)  # its own type too
+            xs[:] = items
+            return xs
+        return type(value)._make(items) if hasattr(value, "_make") else type(value)(items)
+    return copy.deepcopy(value) if nested else value
 
 
 class AnnDataFieldHandler:
@@ -168,8 +216,8 @@ class AnnDataFieldHandler:
         wanted = lambda f: fields is None or field_is_under_any(f, fields)
         fields = None if fields is None else list(fields)
 
-        def frame(df: str) -> pd.DataFrame:  # columns at once: one by one fragments a wide frame; shared, as above
-            return getattr(adata, df)[[c for c in getattr(adata, df).columns if wanted((df, c))]]
+        def frame(df: str) -> pd.DataFrame:  # columns at once: one by one fragments a wide frame
+            return _frame(getattr(adata, df)[[c for c in getattr(adata, df).columns if wanted((df, c))]])
 
         out = ad.AnnData(obs=frame("obs"), var=frame("var"))
         for f, value in self.fields(adata).items():

@@ -1,3 +1,5 @@
+import collections
+import contextlib
 import itertools
 import subprocess
 import sys
@@ -379,6 +381,78 @@ def test_a_step_gets_what_is_in_uns_shared_not_copied(adata):
     assert given.uns["frames"] is not frames  # the step's own list
     assert np.shares_memory(given.uns["frames"][0]["x"].to_numpy(), frames[0]["x"].to_numpy())
     assert np.shares_memory(given.uns["fit"]["mean"], adata.uns["fit"]["mean"])
+
+
+@pytest.mark.parametrize(
+    ("kind", "column", "write"),
+    [
+        pytest.param("float", np.arange(6, dtype=float), lambda c: c.array.__setitem__(0, -1.0), id="float via .array"),
+        pytest.param(
+            "int64", pd.array(range(6), dtype="Int64"), lambda c: c.array.__setitem__(0, -1), id="Int64 via .array"
+        ),
+        pytest.param(
+            "cat", pd.Categorical(list("abcabc")), lambda c: c.values.__setitem__(0, "b"), id="categorical via .values"
+        ),
+    ],
+)
+def test_a_step_writing_through_a_columns_array_leaves_the_callers_obs(adata, kind, column, write):
+    @step(f"tests:write_through_{kind}", reads={"adata": [("obs", "col")]})
+    def write_through(adata: ad.AnnData):
+        write(adata.obs["col"])
+
+    adata = adata[:6].copy()
+    adata.obs["col"] = column
+    before = adata.obs["col"].copy()
+    with contextlib.suppress(ValueError):  # refused where the column is shared read-only, lost where it is a copy
+        write_through(adata)
+    pd.testing.assert_series_equal(adata.obs["col"], before)
+
+
+def test_a_step_cannot_change_a_frame_in_obsm_in_place(adata):
+    @step("tests:frame_in_place", reads={"adata": [("obsm", "df")]})
+    def frame_in_place(adata: ad.AnnData):
+        df: Any = adata.obsm["df"]
+        df.iloc[0, 0] = -1.0
+
+    adata.obsm["df"] = pd.DataFrame({"x": np.arange(adata.n_obs, dtype=float)}, index=adata.obs_names)
+    with pytest.raises(ValueError, match="read-only"):
+        frame_in_place(adata)
+    assert adata.obsm["df"].iloc[0, 0] == 0.0
+
+
+def test_what_is_nested_in_uns_is_shared_read_only_or_copied(adata):
+    seen, pair = {1}, (np.ones(2), [np.ones(2)])
+    adata.uns["fit"] = {"seen": seen, "pair": pair, "cat": pd.Categorical(["a"]), "dd": collections.defaultdict(int)}
+    given = HANDLER.select(adata, [("uns", "fit")]).uns["fit"]
+    given["seen"].add(2)
+    given["cat"][0] = "a"  # a copy: its categories are its own
+    given["dd"]["new"] += 1  # still a defaultdict
+    for a in (given["pair"][0], given["pair"][1][0]):
+        with pytest.raises(ValueError, match="read-only"):
+            a[0] = 0
+    assert seen == {1} and (pair[0] == 1).all() and (pair[1][0] == 1).all() and "new" not in adata.uns["fit"]["dd"]
+
+
+def test_a_dict_in_uns_that_holds_itself_is_copied(adata):
+    loop: dict = {"x": np.ones(2)}
+    loop["self"] = loop
+    adata.uns["loop"] = loop
+    given = HANDLER.select(adata, [("uns", "loop")]).uns["loop"]
+    assert given["self"] is given and given is not loop
+
+
+def test_a_step_cannot_write_into_a_view_it_was_given(adata):
+    @step("tests:zero_obsm", reads={"adata": [("obsm", "x")]})
+    def zero_obsm(adata: ad.AnnData):
+        x: Any = adata.obsm["x"]
+        x[:] = 0
+
+    full = adata.copy()
+    full.obsm["x"] = np.ones((full.n_obs, 2))
+    view = full[:5]
+    with pytest.raises(ValueError, match="read-only"):
+        zero_obsm(view)
+    assert (full.obsm["x"] == 1).all() and view.is_view
 
 
 def test_concat_takes_a_dict_of_anndata(make):
