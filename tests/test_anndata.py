@@ -565,8 +565,8 @@ def test_loading_and_writing_need_no_extra(tmp_path):
     code = f"""
 import sys
 sys.modules["scanpy"] = sys.modules["sklearn"] = sys.modules["squidpy"] = None
-import anndata as ad, numpy as np, annchain
-annchain.Plan({{"a": ad.AnnData(np.ones((2, 2)))}}, [{{"step":annchain.write,"inputs":{{"adata":"a"}},"target":{str(tmp_path / "a.zarr")!r}}}]).run()
+import anndata as ad, numpy as np, annchain, annchain_core
+annchain_core.Plan({{"a": ad.AnnData(np.ones((2, 2)))}}, [{{"step":annchain.write,"inputs":{{"adata":"a"}},"target":{str(tmp_path / "a.zarr")!r}}}]).run()
 """
     subprocess.run([sys.executable, "-c", code], check=True)
 

@@ -23,7 +23,7 @@ Point it at a `counts` layer that `cells.zarr` does not have and drop the `add_h
 problems at once:
 
 ```pycon
->>> annchain.Plan.load("plan.yaml").check()
+>>> annchain_core.Plan.load("plan.yaml").check()
 PlanError: step 2 (anndata:add_normalized): reads ['[layers, counts]'] of 'adata', which no input or earlier step provides
 step 3 (anndata:add_pca): reads ['[var, hvg]'] of 'adata', which no input or earlier step provides
 ```
