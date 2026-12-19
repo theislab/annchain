@@ -17,7 +17,6 @@ from annchain_core import OutputPath, step
 from annchain_core.fields import SameFieldsAs
 from annchain_core.fields.utils import field_is_under_any, format_field
 from anndata.acc import AdRef, MapAcc, RefAcc
-from anndata_utils import memory_size
 from fast_array_utils import types as fau
 
 from annchain._utils import (
@@ -248,12 +247,12 @@ def sort(
         return _select_axis(adata, axis, rows)
     size = budget_bytes(budget)
     taken = ad.AnnData(  # backed arrays become dask arrays, read a block at a time when written
-        X=None if adata.X is None else _take(adata.X, ("layers", None), rows, size),
+        X=None if adata.X is None else _take(adata.X, rows, size),
         obs=adata.obs.iloc[rows],
         var=adata.var,
         uns=dict(adata.uns),
-        obsm={k: _take(v, ("obsm", k), rows, size) for k, v in adata.obsm.items()},
-        layers={k: _take(v, ("layers", k), rows, size) for k, v in adata.layers.items() if k is not None},  # None is X
+        obsm={k: _take(v, rows, size) for k, v in adata.obsm.items()},
+        layers={k: _take(v, rows, size) for k, v in adata.layers.items() if k is not None},  # None is X
         obsp={k: v[rows][:, rows] for k, v in adata.obsp.items()},  # type: ignore[index, call-overload]
         varm=dict(adata.varm),
         varp=dict(adata.varp),
@@ -266,18 +265,20 @@ def sort(
     return load_fields(stored, fields=None, lazy=[], backed=arrays)
 
 
-def _take(array: Any, field: tuple, rows: np.ndarray, budget: int) -> Any:
-    """``array``, the stored ``field``, at ``rows``.
+def _take(array: Any, rows: np.ndarray, budget: int) -> Any:
+    """``array``'s ``rows``.
 
     Indexed in memory, or, if backed, a dask array of blocks of about ``budget`` bytes, read when it is written.
     """
     if not is_backed(array):
         return array.iloc[rows] if isinstance(array, pd.DataFrame) else array[rows]
     dense = isinstance(array, fau.ZarrArray)
-    store = (array if dense else array.group).store
-    names = memory_size(store, fields=[], ignore_obs_names=True)  # the var names, which every read holds
-    held = memory_size(store, fields=accessor(field), ignore_obs_names=True) - names  # in memory, from metadata
-    block_rows = max(1, int(budget * array.shape[0] // held)) if held > 0 else max(1, array.shape[0])
+    if dense:
+        row = int(np.prod(array.shape[1:])) * array.dtype.itemsize
+    else:  # stored bytes per row on average: data and indices, from indptr's last entry
+        nnz = int(array.group["indptr"][-1])
+        row = nnz * (array.dtype.itemsize + array.group["indices"].dtype.itemsize) / max(array.shape[0], 1)
+    block_rows = max(1, int(budget // row)) if row > 0 else max(1, array.shape[0])
     meta = np.empty((0,) * len(array.shape), dtype=array.dtype) if dense else sp.csr_matrix((0, 0), dtype=array.dtype)
     read = array.oindex.__getitem__ if dense else array.__getitem__
     blocks = [
