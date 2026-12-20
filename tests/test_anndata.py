@@ -247,12 +247,16 @@ def test_a_chain_reads_what_an_earlier_plan_writes(base, tmp_path):
     assert chain.run() == ["pick", "use"]
 
 
-def test_a_whole_object_with_raw_is_refused(adata, tmp_path):
+def test_a_whole_read_with_raw_fails_at_selection(adata):
     adata.raw = adata
     plan = Plan({"a": adata}, [{"step": select_fields, "inputs": {"adata": "a"}}])
     plan.check()
     with pytest.raises(ValueError, match="AnnData.raw"):
         plan.run()
+
+
+def test_a_whole_load_with_raw_fails_during_planning(adata, tmp_path):
+    adata.raw = adata
     adata.write_zarr(path := tmp_path / "raw.zarr")
     with pytest.raises(PlanError, match="AnnData.raw"):
         Plan({"cells": InputPaths(path)}, [load()]).check()
@@ -287,18 +291,18 @@ def test_a_load_names_the_index_as_anndata_does(adata, tmp_path, name, write, re
     assert [loaded.obs.index.name, loaded.var.index.name] == [expected.obs.index.name, expected.var.index.name]
 
 
-def test_select_fields_keeps_what_keep_names_but_drop_does_not(adata):
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        ({}, None),
+        ({"keep": [("layers", None), ["obsm"]], "drop": [["obsm", "umap"]]}, {("layers", None), ("obsm", "pca")}),
+        ({"drop": [["layers"], ["obs", "drug"], ["uns"], ["obsm", "umap"]]}, {("var", "shared"), ("obsm", "pca")}),
+    ],
+    ids=["all", "keep-prefix", "drop-prefix"],
+)
+def test_select_fields_reuses_the_private_selection(adata, params, expected, monkeypatch):
     adata.obsm["pca"] = np.zeros((adata.n_obs, 2))
     adata.obsm["umap"] = np.zeros((adata.n_obs, 2))
-    out = run_step(select_fields, adata, keep=[("layers", None), ["obsm"]], drop=[["obsm", "umap"]])["selected"]
-    assert set(HANDLER.fields(out)) == {("layers", None), ("obsm", "pca")}
-    assert list(out.obs_names) == list(adata.obs_names)
-    assert np.shares_memory(out.obsm["pca"], adata.obsm["pca"])
-    assert set(HANDLER.fields(run_step(select_fields, adata)["selected"])) == set(HANDLER.fields(adata))
-
-
-@pytest.mark.parametrize("drop", [[], [["layers"], ["obs", "drug"], ["uns"]]])
-def test_select_fields_reuses_the_private_selection(adata, drop, monkeypatch):
     adata.layers["counts"] = adata.X
     adata.uns["fit"] = {"x": 1}
     original = set(HANDLER.fields(adata))
@@ -310,9 +314,11 @@ def test_select_fields_reuses_the_private_selection(adata, drop, monkeypatch):
         return seen[-1]
 
     monkeypatch.setattr(HANDLER, "select", record)
-    out = run_step(select_fields, adata, drop=drop)["selected"]
+    out = run_step(select_fields, adata, **params)["selected"]
     assert out is seen[0] and out is not adata
-    assert set(HANDLER.fields(out)) == ({("var", "shared")} if drop else original)
+    assert set(HANDLER.fields(out)) == (original if expected is None else expected)
+    assert out.obs_names.equals(adata.obs_names)
+    assert np.shares_memory(out.obsm["pca"], adata.obsm["pca"])
     assert set(HANDLER.fields(adata)) == original
 
 
@@ -371,16 +377,28 @@ def test_a_mask_selects_by_position_when_names_repeat(adata):
     assert run_step(select, adata, mask=["obs", "first"])["selected"].n_obs == 3
 
 
-def test_a_step_cannot_change_what_it_read(adata):
-    @step("tests:scale_in_place", reads={"adata": [("layers", None)]})
-    def scale_in_place(adata: ad.AnnData):
-        x: Any = adata.X
-        x.data *= 2
+@pytest.mark.parametrize("as_view", [False, True], ids=["whole", "view"])
+@pytest.mark.parametrize(
+    ("slot", "key", "buffer"),
+    [
+        ("layers", None, lambda a: a.X.data),
+        ("obsm", "x", lambda a: a.obsm["x"]),
+        ("uns", "fit", lambda a: a.uns["fit"]["mean"]),
+    ],
+)
+def test_borrowed_buffers_are_read_only(adata, slot, key, buffer, as_view):
+    @step(f"tests:zero_{slot}_{as_view}", reads={"adata": [(slot, key)]})
+    def zero(adata: ad.AnnData):
+        buffer(adata)[:] = 0
 
-    before = adata.X.copy()
+    adata.obsm["x"] = np.ones((adata.n_obs, 2))
+    adata.uns["fit"] = {"mean": np.ones(3), "note": ["a"]}
+    before = buffer(adata).copy()
+    source = adata[:5] if as_view else adata
     with pytest.raises(ValueError, match="read-only"):
-        run_step(scale_in_place, adata)
-    assert (adata.X != before).nnz == 0
+        run_step(zero, source)
+    np.testing.assert_array_equal(buffer(adata), before)
+    assert source.is_view == as_view
 
 
 def test_editing_obs_with_loc_stays_local(adata):
@@ -429,17 +447,6 @@ def test_private_obs_can_share_column_storage(adata, fields):
     given.obs["dose"] = -1.0
     assert adata.obs.index.name is None and adata.obs.columns.name is None
     assert adata.obs["dose"].iloc[0] == 0.0
-
-
-def test_a_step_cannot_write_into_an_array_in_uns_it_read(adata):
-    @step("tests:zero_in_place", reads={"adata": [("uns", "fit")]})
-    def zero_in_place(adata: ad.AnnData):
-        adata.uns["fit"]["mean"][:] = 0
-
-    adata.uns["fit"] = {"mean": np.ones(3), "note": ["a"]}
-    with pytest.raises(ValueError, match="read-only"):
-        run_step(zero_in_place, adata)
-    assert (adata.uns["fit"]["mean"] == 1).all()
 
 
 def test_uns_copies_frames_and_shares_numeric_arrays(adata):
@@ -522,13 +529,13 @@ def test_uns_preserves_array_semantics_and_isolates_mutable_metadata(adata):
     assert records.score[0] == 1 and adata.uns["labels"] == {"a"}
 
 
-def test_frame_index_names_are_local(adata):
-    adata.obsm["frame"] = adata.obs.copy()
-    adata.uns["frame"] = adata.obs.copy()
-    given = HANDLER.select(adata, [("obsm", "frame"), ("uns", "frame")])
-    given.obsm["frame"].index.name = "new"
-    given.uns["frame"].index.name = "new"
-    assert adata.obsm["frame"].index.name is None and adata.uns["frame"].index.name is None
+@pytest.mark.parametrize("slot", ["obsm", "uns"])
+def test_frame_index_names_are_local(adata, slot):
+    frames = getattr(adata, slot)
+    frames["frame"] = adata.obs.copy()
+    given = HANDLER.select(adata, [(slot, "frame")])
+    getattr(given, slot)["frame"].index.name = "new"
+    assert frames["frame"].index.name is None
 
 
 def test_returned_columns_can_be_edited_independently(adata):
@@ -559,20 +566,6 @@ def test_a_dict_in_uns_that_holds_itself_is_copied(adata):
     adata.uns["loop"] = loop
     given = HANDLER.select(adata, [("uns", "loop")]).uns["loop"]
     assert given["self"] is given and given is not loop
-
-
-def test_a_step_cannot_write_into_a_view_it_was_given(adata):
-    @step("tests:zero_obsm", reads={"adata": [("obsm", "x")]})
-    def zero_obsm(adata: ad.AnnData):
-        x: Any = adata.obsm["x"]
-        x[:] = 0
-
-    full = adata.copy()
-    full.obsm["x"] = np.ones((full.n_obs, 2))
-    view = full[:5]
-    with pytest.raises(ValueError, match="read-only"):
-        run_step(zero_obsm, view)
-    assert (full.obsm["x"] == 1).all() and view.is_view
 
 
 def test_concat_takes_a_dict_of_anndata(make):
