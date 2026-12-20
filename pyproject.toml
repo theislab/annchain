@@ -34,8 +34,8 @@ dependencies = [
   "zarr>=3.1.4",
   "zarrs",
 ]
-optional-dependencies.scanpy = [ "scanpy>=1.13" ]  # scanpy:add_*
-# squidpy:add_spatial_neighbors_*; 1.8.5 no longer imports from scanpy.io (scverse/squidpy#1345)
+optional-dependencies.scanpy = [ "scanpy>=1.13" ]  # scanpy:*
+# squidpy:spatial_neighbors_*; 1.8.5 no longer imports from scanpy.io (scverse/squidpy#1345)
 optional-dependencies.squidpy = [ "squidpy>=1.8.5" ]
 urls.Documentation = "https://annchain.readthedocs.io/"
 urls.Homepage = "https://github.com/theislab/annchain"

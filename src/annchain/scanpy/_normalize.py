@@ -28,12 +28,12 @@ def _scanpy_pp(adata: ad.AnnData, use: LayerAcc | MultiAcc | GraphAcc, name: str
 
 
 @step(
-    "scanpy:add_normalize_total",
+    "scanpy:normalize_total",
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
     validate_params=_check_use_out,
 )
-def add_normalize_total(
+def normalize_total(
     adata: ad.AnnData,
     *,
     use: LayerAcc | MultiAcc | GraphAcc,
@@ -58,18 +58,18 @@ def add_normalize_total(
 
     Examples
     --------
-    - {step: "scanpy:add_normalize_total", inputs: {adata: adata}, use: [layers, counts], out: [layers, norm]}
+    - {step: "scanpy:normalize_total", inputs: {adata: adata}, use: [layers, counts], out: [layers, norm]}
     """
     return {"out": _scanpy_pp(adata, use, "normalize_total", target_sum=target_sum)}
 
 
 @step(
-    "scanpy:add_log1p",
+    "scanpy:log1p",
     reads={"adata": ["use"]},
     writes={"adata": ["out"]},
     validate_params=_check_use_out,
 )
-def add_log1p(
+def log1p(
     adata: ad.AnnData,
     *,
     use: LayerAcc | MultiAcc | GraphAcc,
@@ -91,6 +91,6 @@ def add_log1p(
 
     Examples
     --------
-    - {step: "scanpy:add_log1p", inputs: {adata: adata}, use: [layers, norm], out: [layers, lognorm]}
+    - {step: "scanpy:log1p", inputs: {adata: adata}, use: [layers, norm], out: [layers, lognorm]}
     """
     return {"out": _scanpy_pp(adata, use, "log1p")}

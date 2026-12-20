@@ -77,12 +77,12 @@ def _neighbors(
 
 
 @step(
-    "squidpy:add_spatial_neighbors_knn",
+    "squidpy:spatial_neighbors_knn",
     reads={"adata": ["use", "library", "mask_obs"]},
     writes={"adata": [["obsp", "{key}_connectivities"], ["obsp", "{key}_distances"]]},
     validate_params=_check_spatial_neighbors,
 )
-def add_spatial_neighbors_knn(
+def spatial_neighbors_knn(
     adata: ad.AnnData,
     *,
     use: MultiAcc = A.obsm["spatial"],
@@ -114,19 +114,19 @@ def add_spatial_neighbors_knn(
 
     Examples
     --------
-    - {step: "squidpy:add_spatial_neighbors_knn", inputs: {adata: adata}, use: [obsm, spatial],
+    - {step: "squidpy:spatial_neighbors_knn", inputs: {adata: adata}, use: [obsm, spatial],
        library: [[obs, sample], [obs, fov]], mask_obs: [obs, expressed], key: knn}
     """
     return _neighbors(adata, use, library, mask_obs, key, "spatial_neighbors_knn", n_neighs=n_neighs)
 
 
 @step(
-    "squidpy:add_spatial_neighbors_radius",
+    "squidpy:spatial_neighbors_radius",
     reads={"adata": ["use", "library", "mask_obs"]},
     writes={"adata": [["obsp", "{key}_connectivities"], ["obsp", "{key}_distances"]]},
     validate_params=_check_radius,
 )
-def add_spatial_neighbors_radius(
+def spatial_neighbors_radius(
     adata: ad.AnnData,
     *,
     use: MultiAcc = A.obsm["spatial"],
@@ -158,18 +158,18 @@ def add_spatial_neighbors_radius(
 
     Examples
     --------
-    - {step: "squidpy:add_spatial_neighbors_radius", inputs: {adata: adata}, use: [obsm, spatial], radius: 50}
+    - {step: "squidpy:spatial_neighbors_radius", inputs: {adata: adata}, use: [obsm, spatial], radius: 50}
     """
     return _neighbors(adata, use, library, mask_obs, key, "spatial_neighbors_radius", radius=float(radius))
 
 
 @step(
-    "squidpy:add_spatial_neighbors_delaunay",
+    "squidpy:spatial_neighbors_delaunay",
     reads={"adata": ["use", "library", "mask_obs"]},
     writes={"adata": [["obsp", "{key}_connectivities"], ["obsp", "{key}_distances"]]},
     validate_params=_check_delaunay,
 )
-def add_spatial_neighbors_delaunay(
+def spatial_neighbors_delaunay(
     adata: ad.AnnData,
     *,
     use: MultiAcc = A.obsm["spatial"],
@@ -202,7 +202,7 @@ def add_spatial_neighbors_delaunay(
 
     Examples
     --------
-    - {step: "squidpy:add_spatial_neighbors_delaunay", inputs: {adata: adata}, use: [obsm, spatial]}
+    - {step: "squidpy:spatial_neighbors_delaunay", inputs: {adata: adata}, use: [obsm, spatial]}
     """
     return _neighbors(
         adata,

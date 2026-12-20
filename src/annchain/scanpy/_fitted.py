@@ -66,12 +66,12 @@ def _check_hvg(use: LayerAcc, out: AdRef, n_top: int, flavor: str, mask_obs: AdR
 
 
 @step(
-    "scanpy:add_highly_variable_genes",
+    "scanpy:highly_variable_genes",
     reads={"adata": ["use", "mask_obs", "batch"]},
     writes={"adata": ["out"]},
     validate_params=_check_hvg,
 )
-def add_highly_variable_genes(
+def highly_variable_genes(
     adata: ad.AnnData,
     *,
     use: LayerAcc,
@@ -106,8 +106,8 @@ def add_highly_variable_genes(
 
     Examples
     --------
-    - {step: "scanpy:add_highly_variable_genes", inputs: {adata: adata}, use: [layers, lognorm], out: [var, hvg], n_top: 2000, mask_obs: [obs, fit]}
-    - {step: "scanpy:add_highly_variable_genes", inputs: {adata: adata}, use: [layers, counts], out: [var, hvg], n_top: 2000, flavor: seurat_v3, batch: [obs, batch]}
+    - {step: "scanpy:highly_variable_genes", inputs: {adata: adata}, use: [layers, lognorm], out: [var, hvg], n_top: 2000, mask_obs: [obs, fit]}
+    - {step: "scanpy:highly_variable_genes", inputs: {adata: adata}, use: [layers, counts], out: [var, hvg], n_top: 2000, flavor: seurat_v3, batch: [obs, batch]}
     """
     import scanpy as sc
 
@@ -131,12 +131,12 @@ def add_highly_variable_genes(
 
 
 @step(
-    "scanpy:add_pca",
+    "scanpy:pca",
     reads={"adata": ["use", "mask_var", "mask_obs"]},
     writes={"adata": ["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]]},
     validate_params=_check_pca,
 )
-def add_pca(
+def pca(
     adata: ad.AnnData,
     *,
     use: LayerAcc | MultiAcc | GraphAcc,
@@ -171,8 +171,8 @@ def add_pca(
 
     Examples
     --------
-    - {step: "scanpy:add_pca", inputs: {adata: adata}, use: [layers, null], mask_var: [var, hvg], out: [obsm, pca]}
-    - {step: "scanpy:add_pca", inputs: {adata: adata}, use: [layers, lognorm], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 20}
+    - {step: "scanpy:pca", inputs: {adata: adata}, use: [layers, null], mask_var: [var, hvg], out: [obsm, pca]}
+    - {step: "scanpy:pca", inputs: {adata: adata}, use: [layers, lognorm], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 20}
     """
     import scanpy as sc
 
@@ -181,7 +181,7 @@ def add_pca(
         found := adata[use], np.ndarray | fau.CSBase | fau.DaskArray | fau.CSDataset | fau.ZarrArray | fau.H5Dataset
     ):
         raise TypeError(
-            f"use {format_field(tuple_path(use))} is {kind(found)}; add_pca takes a numpy, scipy sparse, dask or backed array"
+            f"use {format_field(tuple_path(use))} is {kind(found)}; pca takes a numpy, scipy sparse, dask or backed array"
         )
     rows = _fitted_rows(adata, mask_obs)
     cols = np.ones(found.shape[1], bool) if mask_var is None else mask(adata, mask_var)

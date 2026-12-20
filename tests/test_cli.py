@@ -18,7 +18,7 @@ def chain_file(base: Path, folder: Path) -> Path:
             "steps": [
                 load([["obs", "drug"]]),
                 {
-                    "step": "anndata:add_split_labels",
+                    "step": "anndata:split_labels",
                     "inputs": {"adata": "adata"},
                     "out": ["obs", "held"],
                     "group_by": [["obs", "drug"]],
@@ -55,7 +55,7 @@ def test_list_bind_and_check(base, tmp_path, capsys):
     main(
         [
             "bind",
-            "anndata:add_split_labels",
+            "anndata:split_labels",
             "--set",
             "group_by=[[obs, drug]]",
             "--set",
@@ -66,8 +66,8 @@ def test_list_bind_and_check(base, tmp_path, capsys):
     )
     main(["check", str(chain_file(base, tmp_path))])
     shown = capsys.readouterr().out
-    assert "anndata:add_split_labels" in shown.splitlines()  # list
-    assert '"step": "anndata:add_split_labels"' in shown and '"out": [\n' in shown  # bind, as JSON
+    assert "anndata:split_labels" in shown.splitlines()  # list
+    assert '"step": "anndata:split_labels"' in shown and '"out": [\n' in shown  # bind, as JSON
     assert '{"plan": "prep", "step": "anndata:load"' in shown  # check: what each step reads and writes
 
 
@@ -84,7 +84,7 @@ def test_one_plan_at_a_time_with_staged_paths(base, tmp_path, monkeypatch):
 def test_inline_steps(base, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     main(["chain", "--input", f"raw={base}", "then", "anndata:load", "source=raw", "fields=[[obs, drug]]",
-          "then", "anndata:add_split_labels", "adata=adata", "group_by=[[obs, drug]]", "test=[control]", "out=[obs, c]",
+          "then", "anndata:split_labels", "adata=adata", "group_by=[[obs, drug]]", "test=[control]", "out=[obs, c]",
           "then", "anndata:write", "adata=adata", "target=inline.zarr", "fields=[[obs, c]]"])  # fmt: skip
     assert (ad.read_zarr(tmp_path / "inline.zarr").obs["c"] == "test").sum() == 20
 
@@ -111,8 +111,8 @@ def test_a_moved_target_stays_an_overwrite(base, tmp_path, monkeypatch):
         (["chain", "--plan", "p", "then", "anndata:load"], r"--plan and --target choose in a chain file"),
         (["chain", "--target", "a=b", "then", "anndata:load"], r"--plan and --target choose in a chain file"),
         (["bind", "nosuch:step"], r"no step 'nosuch:step'"),
-        (["bind", "anndata:add_split_labels", "--set", "test=[control]"], r"needs the parameters \['out'\]"),
-        (["bind", "anndata:add_split_labels", "--set", "test"], r"--set takes KEY=VALUE, got 'test'"),
+        (["bind", "anndata:split_labels", "--set", "test=[control]"], r"needs the parameters \['out'\]"),
+        (["bind", "anndata:split_labels", "--set", "test"], r"--set takes KEY=VALUE, got 'test'"),
         (["chain", "then", "then", "anndata:load"], r"an empty step between 'then's"),
         (["chain", "-f", "{chain}", "then", "anndata:load"], r"give a chain file \(-f\) or inline steps .*, not both"),
         (["chain", "-f", "{chain}", "--input", "raw=x"], r"--input and --target replace one plan's"),
