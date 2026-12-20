@@ -38,7 +38,7 @@ A step borrows every field it reads, even at its last use. For example, returnin
 with `use=A.X` and `out=A.layers["counts"]` can leave the layer sharing the caller’s X after the engine
 drops X. A later step must still copy before changing the layer.
 A read of `[layers]` keeps all layers, including X. See the
-[execution rules](https://github.com/theislab/annchain-core/blob/main/docs/spec.md#36-execution-state-and-memory).
+[execution rules](https://github.com/theislab/annchain-core/blob/main/docs/spec.md#execution-state-and-memory).
 
 - NumPy arrays and SciPy sparse buffers normally share storage through read-only views. Copy a sparse matrix
   before sorting its indices. The handler copies masked and object arrays and preserves record array access.
