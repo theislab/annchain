@@ -55,12 +55,12 @@ def _check_split(
 
 
 @step(
-    "anndata:add_split_labels",
+    "anndata:split_labels",
     reads={"adata": ["group_by", "shared"]},
     writes={"adata": ["out"]},
     validate_params=_check_split,
 )
-def add_split_labels(
+def split_labels(
     adata: ad.AnnData,
     *,
     out: AdRef,
@@ -106,9 +106,9 @@ def add_split_labels(
 
     Examples
     --------
-    - {step: "anndata:add_split_labels", inputs: {adata: adata}, out: [obs, split], group_by: [[obs, drug]], shared: [obs, is_control], test: [drug_a], val: [drug_b]}
-    - {step: "anndata:add_split_labels", inputs: {adata: adata}, out: [obs, split], group_by: [[obs, donor], [obs, plate]], test_frac: 0.2, val_frac: 0.1, seed: 1}
-    - {step: "anndata:add_split_labels", inputs: {adata: adata}, out: [obs, split], test_frac: 0.1, val_frac: 0.1}
+    - {step: "anndata:split_labels", inputs: {adata: adata}, out: [obs, split], group_by: [[obs, drug]], shared: [obs, is_control], test: [drug_a], val: [drug_b]}
+    - {step: "anndata:split_labels", inputs: {adata: adata}, out: [obs, split], group_by: [[obs, donor], [obs, plate]], test_frac: 0.2, val_frac: 0.1, seed: 1}
+    - {step: "anndata:split_labels", inputs: {adata: adata}, out: [obs, split], test_frac: 0.1, val_frac: 0.1}
     """
     is_shared = np.zeros(adata.n_obs, dtype=bool) if shared is None else mask(adata, shared)
     if len(group_by) > 0:

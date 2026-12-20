@@ -10,7 +10,7 @@ A field of an AnnData is named by a JSON list: `[obsm, pca]`, `[obs, drug]` for 
 - A step gets each field as its `anndata.acc` accessor: `A.X`, `A.layers["k"]`, `A.obsm["k"]`, `A.obs["c"]`,
   `A.uns["k"]`, or `A.obsm` for `[obsm]`, and annotates the parameter with those classes (`use: LayerAcc | MultiAcc |
   GraphAcc`, `mask_obs: AdRef | None`). In Python a plan can use either notation, for example
-  `{"step": add_pca, "inputs": {"adata": "cells"}, "use": A.X, "out": A.obsm["pca"]}`.
+  `{"step": pca, "inputs": {"adata": "cells"}, "use": A.X, "out": A.obsm["pca"]}`.
 - A collection input binds each member to a named object, as in `inputs: {parts: {plate1: p1, plate2: p2}}`.
   The step receives a dict of AnnData objects and reads the declared fields of each member.
 - An **array element** is X, a layer, or an `obsm`, `varm`, `obsp` or `varp` entry: numpy, scipy sparse, dask, zarr

@@ -11,31 +11,31 @@ field handler of ``anndata:anndata``. Run steps in a plan and request results wi
 
 from annchain._utils import HANDLER
 from annchain.anndata import (
-    add_split_labels,
     concat,
     load,
     select,
     select_fields,
     sort,
+    split_labels,
     write,
 )
-from annchain.scanpy import add_highly_variable_genes, add_log1p, add_normalize_total, add_pca
+from annchain.scanpy import highly_variable_genes, log1p, normalize_total, pca
 from annchain.squidpy import (
-    add_spatial_neighbors_delaunay,
-    add_spatial_neighbors_knn,
-    add_spatial_neighbors_radius,
+    spatial_neighbors_delaunay,
+    spatial_neighbors_knn,
+    spatial_neighbors_radius,
 )
 
 __all__ = [
     "HANDLER",
-    "add_highly_variable_genes",
-    "add_log1p",
-    "add_normalize_total",
-    "add_pca",
-    "add_spatial_neighbors_delaunay",
-    "add_spatial_neighbors_knn",
-    "add_spatial_neighbors_radius",
-    "add_split_labels",
+    "highly_variable_genes",
+    "log1p",
+    "normalize_total",
+    "pca",
+    "spatial_neighbors_delaunay",
+    "spatial_neighbors_knn",
+    "spatial_neighbors_radius",
+    "split_labels",
     "concat",
     "load",
     "select",

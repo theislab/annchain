@@ -9,12 +9,12 @@ import scipy.sparse as sp
 from annchain_core import InputPaths, Plan, PlanError
 from plans import run_step
 
-from annchain import (
-    add_spatial_neighbors_delaunay,
-    add_spatial_neighbors_knn,
-    add_spatial_neighbors_radius,
-)
 from annchain import load as load_step
+from annchain import (
+    spatial_neighbors_delaunay,
+    spatial_neighbors_knn,
+    spatial_neighbors_radius,
+)
 
 
 def _alone(adata: ad.AnnData, rows: np.ndarray, builder: str, kwargs: dict) -> dict[str, sp.csr_matrix]:
@@ -29,10 +29,10 @@ def _alone(adata: ad.AnnData, rows: np.ndarray, builder: str, kwargs: dict) -> d
 @pytest.mark.parametrize(
     ("step", "params"),
     [
-        (add_spatial_neighbors_radius, {"radius": 20}),
-        (add_spatial_neighbors_knn, {"n_neighs": 4}),
-        (add_spatial_neighbors_delaunay, {}),
-        (add_spatial_neighbors_delaunay, {"radius": 5}),
+        (spatial_neighbors_radius, {"radius": 20}),
+        (spatial_neighbors_knn, {"n_neighs": 4}),
+        (spatial_neighbors_delaunay, {}),
+        (spatial_neighbors_delaunay, {"radius": 5}),
     ],
     ids=["radius", "knn", "delaunay", "delaunay-radius"],
 )
@@ -58,7 +58,7 @@ def test_spatial_neighbors_never_cross_libraries_nor_reach_masked_rows(make_tiss
     for kind in ("connectivities", "distances"):
         got, within = adata.obsp[f"nb_{kind}"], 0
         for rows in libraries:
-            expected = _alone(adata, rows, step.name.removeprefix("squidpy:add_"), params)[kind]
+            expected = _alone(adata, rows, step.name.removeprefix("squidpy:"), params)[kind]
             assert abs(got[rows][:, rows] - expected).max() < 1e-6
             within += got[rows][:, rows].nnz
         assert got.nnz == within > 0  # no edge between libraries nor to a masked row
@@ -80,7 +80,7 @@ def test_spatial_neighbors_never_cross_libraries_nor_reach_masked_rows(make_tiss
 )
 def test_spatial_neighbors_refuse_bad_parameters(make_tissue, name, params, message):
     step = {
-        "step": f"squidpy:add_spatial_neighbors_{name}",
+        "step": f"squidpy:spatial_neighbors_{name}",
         "inputs": {"adata": "a"},
         "use": ["obsm", "spatial"],
     } | params
@@ -91,9 +91,9 @@ def test_spatial_neighbors_refuse_bad_parameters(make_tissue, name, params, mess
 @pytest.mark.parametrize(
     ("step", "params"),
     [
-        (add_spatial_neighbors_radius, {"radius": 20}),
-        (add_spatial_neighbors_knn, {}),
-        (add_spatial_neighbors_delaunay, {}),
+        (spatial_neighbors_radius, {"radius": 20}),
+        (spatial_neighbors_knn, {}),
+        (spatial_neighbors_delaunay, {}),
     ],
     ids=["radius", "knn", "delaunay"],
 )
@@ -115,9 +115,9 @@ def test_spatial_neighbors_of_coordinates_left_on_disk(tmp_path, make_tissue, re
     got = run_step(load_step, InputPaths(store), **{mode: [["obsm", "spatial"]]})["adata"]
     assert not isinstance(got.obsm["spatial"], np.ndarray)
     reads.clear()
-    got = run_step(add_spatial_neighbors_radius, got, use=["obsm", "spatial"], radius=20)["adata"]
+    got = run_step(spatial_neighbors_radius, got, use=["obsm", "spatial"], radius=20)["adata"]
     assert [r for r in reads if r[0] == "obsm/spatial"] == [("obsm/spatial", 2 * adata.n_obs)]  # read once
-    adata = run_step(add_spatial_neighbors_radius, adata, use=["obsm", "spatial"], radius=20)["adata"]
+    adata = run_step(spatial_neighbors_radius, adata, use=["obsm", "spatial"], radius=20)["adata"]
     for kind in ("connectivities", "distances"):
         assert got.obsp[f"spatial_{kind}"].nnz > 0
         assert (got.obsp[f"spatial_{kind}"] != adata.obsp[f"spatial_{kind}"]).nnz == 0
@@ -126,10 +126,10 @@ def test_spatial_neighbors_of_coordinates_left_on_disk(tmp_path, make_tissue, re
 @pytest.mark.parametrize(
     ("step", "params"),
     [
-        (add_spatial_neighbors_radius, {"radius": np.float32(20)}),
-        (add_spatial_neighbors_radius, {"radius": np.int64(20)}),
-        (add_spatial_neighbors_delaunay, {"radius": np.float32(20)}),
-        (add_spatial_neighbors_knn, {"n_neighs": np.int64(4)}),
+        (spatial_neighbors_radius, {"radius": np.float32(20)}),
+        (spatial_neighbors_radius, {"radius": np.int64(20)}),
+        (spatial_neighbors_delaunay, {"radius": np.float32(20)}),
+        (spatial_neighbors_knn, {"n_neighs": np.int64(4)}),
     ],
     ids=["radius-float32", "radius-int64", "delaunay-float32", "knn-int64"],
 )
@@ -150,7 +150,7 @@ def test_a_parameter_may_be_a_numpy_number(make_tissue, step, params):
 def test_sparse_coordinates_are_refused(make_tissue, make, what):
     adata = make_tissue()
     adata.obsm["spatial"] = make(adata.obsm["spatial"])
-    step = {"step": "squidpy:add_spatial_neighbors_knn", "inputs": {"adata": "a"}, "use": ["obsm", "spatial"]}
+    step = {"step": "squidpy:spatial_neighbors_knn", "inputs": {"adata": "a"}, "use": ["obsm", "spatial"]}
     with pytest.raises(TypeError, match=rf"\[obsm, spatial\] is {what}; spatial neighbours take dense"):
         Plan({"a": adata}, [step]).run()
 
@@ -160,7 +160,7 @@ def test_spatial_neighbors_name_the_missing_extra(make_tissue, monkeypatch):
     monkeypatch.setattr(
         importlib.util, "find_spec", lambda name, *a: None if name == "squidpy" else find_spec(name, *a)
     )
-    step = {"step": "squidpy:add_spatial_neighbors_knn", "inputs": {"adata": "a"}, "use": ["obsm", "spatial"]}
+    step = {"step": "squidpy:spatial_neighbors_knn", "inputs": {"adata": "a"}, "use": ["obsm", "spatial"]}
     with pytest.raises(PlanError, match=r"annchain\[squidpy\]"):
         Plan({"a": make_tissue()}, [step]).check()
 
@@ -168,9 +168,9 @@ def test_spatial_neighbors_name_the_missing_extra(make_tissue, monkeypatch):
 @pytest.mark.parametrize(
     ("step", "params"),
     [
-        (add_spatial_neighbors_radius, {"radius": 20}),
-        (add_spatial_neighbors_knn, {}),
-        (add_spatial_neighbors_delaunay, {}),
+        (spatial_neighbors_radius, {"radius": 20}),
+        (spatial_neighbors_knn, {}),
+        (spatial_neighbors_delaunay, {}),
     ],
     ids=["radius", "knn", "delaunay"],
 )

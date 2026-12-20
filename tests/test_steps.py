@@ -6,16 +6,16 @@ from anndata.acc import A
 from plans import run_step
 
 from annchain import (
-    add_pca,
-    add_split_labels,
+    pca,
     select,
+    split_labels,
 )
 
 
 def test_split_labels_hold_out_whole_groups(adata):
     adata.obs["is_control"] = (adata.obs["drug"] == "control").to_numpy()
     adata = run_step(
-        add_split_labels, adata, group_by=[["obs", "drug"]], shared=["obs", "is_control"], out=["obs", "split"], seed=1
+        split_labels, adata, group_by=[["obs", "drug"]], shared=["obs", "is_control"], out=["obs", "split"], seed=1
     )["adata"]
     per_drug = adata.obs.groupby("drug", observed=True)["split"].agg(lambda s: set(s.astype(str)))
     assert all(len(labels) == 1 for labels in per_drug)
@@ -27,7 +27,7 @@ def test_split_labels_hold_out_whole_groups(adata):
 
 
 def test_split_fractions_without_groups_label_each_cell(adata):
-    adata = run_step(add_split_labels, adata, out=["obs", "split"], test_frac=0.3, val_frac=0.2, seed=0)["adata"]
+    adata = run_step(split_labels, adata, out=["obs", "split"], test_frac=0.3, val_frac=0.2, seed=0)["adata"]
     counts = adata.obs["split"].value_counts()
     assert counts["all"] == counts["none"] == 0
     assert abs(counts["test"] - 66) < 20 and abs(counts["val"] - 44) < 20 and counts.sum() == 220
@@ -35,13 +35,13 @@ def test_split_fractions_without_groups_label_each_cell(adata):
 
 def test_split_fractions_round_to_the_nearest_group(adata):
     groups = col(adata, "obs", "g", [f"g{i % 100}" for i in range(adata.n_obs)])
-    groups = run_step(
-        add_split_labels, groups, group_by=[["obs", "g"]], test_frac=0.29, val_frac=0.1, out=["obs", "s"]
-    )["adata"]
+    groups = run_step(split_labels, groups, group_by=[["obs", "g"]], test_frac=0.29, val_frac=0.1, out=["obs", "s"])[
+        "adata"
+    ]
     assert groups.obs.groupby("s", observed=True)["g"].nunique().to_dict() == {"train": 61, "val": 10, "test": 29}
     with pytest.raises(ValueError, match="too few"):
         run_step(
-            add_split_labels,
+            split_labels,
             groups[:3].copy(),
             group_by=[["obs", "g"]],
             test_frac=0.5,
@@ -51,40 +51,40 @@ def test_split_fractions_round_to_the_nearest_group(adata):
 
 
 BOUND = {
-    "a field as a number": ("scanpy:add_pca", {"use": 3, "out": ["obsm", "p"]}, TypeError, "fields are JSON lists"),
+    "a field as a number": ("scanpy:pca", {"use": 3, "out": ["obsm", "p"]}, TypeError, "fields are JSON lists"),
     "a field of no slot": (
-        "scanpy:add_pca",
+        "scanpy:pca",
         {"use": ["foo", "x"], "out": ["obsm", "p"]},
         ValueError,
         "not an AnnData field",
     ),
     "a reference to a column": (
-        "scanpy:add_pca",
+        "scanpy:pca",
         {"use": A.obsm["p"][:, 0], "out": ["obsm", "p"]},
         ValueError,
         "not an AnnData",
     ),
     "a nested uns key": ("anndata:load", {"fields": [A.uns["a"]["b"]]}, ValueError, "not an AnnData"),
     "pca out in layers": (
-        "scanpy:add_pca",
+        "scanpy:pca",
         {"use": ["layers", None], "out": ["layers", "p"]},
         ValueError,
         "out is one field of obsm,",
     ),
     "pca out not one field": (
-        "scanpy:add_pca",
+        "scanpy:pca",
         {"use": ["layers", None], "out": []},
         ValueError,
         r"not an AnnData field: \[\]",
     ),
     "pca of obsm": (
-        "scanpy:add_pca",
+        "scanpy:pca",
         {"use": ["obsm", "e"], "out": ["obsm", "p"]},
         ValueError,
         "use is one field of layers,",
     ),
     "no components": (
-        "scanpy:add_pca",
+        "scanpy:pca",
         {"use": ["layers", None], "out": ["obsm", "p"], "n_comps": 0},
         ValueError,
         "n_comps is a positive integer",
@@ -98,56 +98,56 @@ BOUND = {
     "a budget of no bytes": ("anndata:sort", {"by": [["obs", "a"]], "budget": "0 MiB"}, ValueError, "budget is a size"),
     "a budget in metres": ("anndata:sort", {"by": [["obs", "a"]], "budget": "3 m"}, ValueError, "budget is a size"),
     "a mask of the other axis": (
-        "scanpy:add_pca",
+        "scanpy:pca",
         {"use": ["layers", None], "out": ["obsm", "p"], "mask_obs": ["var", "shared"]},
         ValueError,
         r"mask_obs is one field of obs, \[slot, key\]; got \['var', 'shared'\]",
     ),
     "normalized obs of a layer": (
-        "scanpy:add_normalize_total",
+        "scanpy:normalize_total",
         {"use": ["layers", None], "out": ["obs", "n"]},
         ValueError,
         "out in obs needs use in obs",
     ),
-    "split labels in var": ("anndata:add_split_labels", {"out": ["var", "s"]}, ValueError, "out is one field of obs,"),
+    "split labels in var": ("anndata:split_labels", {"out": ["var", "s"]}, ValueError, "out is one field of obs,"),
     "split fractions over one": (
-        "anndata:add_split_labels",
+        "anndata:split_labels",
         {"out": ["obs", "s"], "test_frac": 0.7, "val_frac": 0.5},
         ValueError,
         "nothing to train on",
     ),
     "a negative fraction": (
-        "anndata:add_split_labels",
+        "anndata:split_labels",
         {"out": ["obs", "s"], "test_frac": -0.1},
         ValueError,
         r"fractions are between 0 and 1: test_frac=-0.1, val_frac=0.1",
     ),
     "fractions over one beside named groups": (
-        "anndata:add_split_labels",
+        "anndata:split_labels",
         {"out": ["obs", "s"], "group_by": [["obs", "drug"]], "test": ["d0"], "test_frac": 1.4, "val_frac": 8.0},
         ValueError,
         r"fractions are between 0 and 1: test_frac=1.4, val_frac=8.0",
     ),
     "a group both test and val": (
-        "anndata:add_split_labels",
+        "anndata:split_labels",
         {"out": ["obs", "s"], "group_by": [["obs", "drug"]], "test": ["d0", "d1"], "val": ["d1"]},
         ValueError,
         r"\['d1'\] are both test and val groups",
     ),
     "test groups without group_by": (
-        "anndata:add_split_labels",
+        "anndata:split_labels",
         {"out": ["obs", "s"], "test": ["d0"]},
         ValueError,
         "test and val name groups; give group_by",
     ),
     "group_by in var": (
-        "anndata:add_split_labels",
+        "anndata:split_labels",
         {"out": ["obs", "s"], "group_by": [["var", "shared"]]},
         ValueError,
         r"group_by names obs columns, got \[var, shared\]",
     ),
     "shared in obsm": (
-        "anndata:add_split_labels",
+        "anndata:split_labels",
         {"out": ["obs", "s"], "shared": ["obsm", "x"]},
         ValueError,
         r"shared is one field of obs, \[slot, key\]; got \['obsm', 'x'\]",
@@ -218,8 +218,8 @@ def test_an_anndata_acc_reference_is_bound_as_its_field(ref, field):
 
 def test_a_step_called_with_references_writes_what_it_does_with_fields(adata):
     params = {"group_by": [["obs", "drug"]], "test": ["control"]}
-    adata = run_step(add_split_labels, adata, out=["obs", "by_list"], **params)["adata"]
-    adata = run_step(add_split_labels, adata, out=A.obs["by_ref"], group_by=[A.obs["drug"]], test=["control"])["adata"]
+    adata = run_step(split_labels, adata, out=["obs", "by_list"], **params)["adata"]
+    adata = run_step(split_labels, adata, out=A.obs["by_ref"], group_by=[A.obs["drug"]], test=["control"])["adata"]
     assert (adata.obs["by_ref"] == "test").any() and (adata.obs["by_ref"] == adata.obs["by_list"]).all()
 
 
@@ -242,26 +242,26 @@ TWO_ROWS = r"mask_obs \['obs', 'first'\] selects 1 rows; a fit needs at least 2"
 WRONG_DATA = {
     "pca of no columns": (
         lambda a: run_step(
-            add_pca, col(a, "var", "none", False), use=["layers", None], mask_var=["var", "none"], out=["obsm", "pca"]
+            pca, col(a, "var", "none", False), use=["layers", None], mask_var=["var", "none"], out=["obsm", "pca"]
         )["adata"],
         ValueError,
         r"mask_var \['var', 'none'\] selects no columns",
     ),
     "pca of one row": (
-        lambda a: run_step(add_pca, first(a, 1), use=["layers", None], mask_obs=["obs", "first"], out=["obsm", "f"])[
+        lambda a: run_step(pca, first(a, 1), use=["layers", None], mask_obs=["obs", "first"], out=["obsm", "f"])[
             "adata"
         ],
         ValueError,
         TWO_ROWS,
     ),
     "a test group that is not there": (
-        lambda a: run_step(add_split_labels, a, group_by=[["obs", "drug"]], test=["d99"], out=["obs", "s"])["adata"],
+        lambda a: run_step(split_labels, a, group_by=[["obs", "drug"]], test=["d99"], out=["obs", "s"])["adata"],
         ValueError,
         r"\['d99'\] are not groups",
     ),
     "shared rows not boolean": (
         lambda a: run_step(
-            add_split_labels,
+            split_labels,
             col(a, "obs", "dose", np.repeat(np.arange(11), 20)),
             group_by=[["obs", "drug"]],
             shared=["obs", "dose"],
@@ -324,7 +324,7 @@ def test_a_wide_obs_is_read_whole_without_fragmenting(adata):
 
 def test_named_groups_of_one_column_match_by_value(adata):
     adata.obs["donor"] = np.repeat(np.arange(11), 20)
-    adata = run_step(add_split_labels, adata, group_by=[["obs", "donor"]], test=[1], val=[2.0], out=["obs", "split"])[
+    adata = run_step(split_labels, adata, group_by=[["obs", "donor"]], test=[1], val=[2.0], out=["obs", "split"])[
         "adata"
     ]
     assert adata.obs.groupby("split", observed=True)["donor"].unique().map(list).to_dict() == {
@@ -336,6 +336,6 @@ def test_named_groups_of_one_column_match_by_value(adata):
 
 def test_shared_rows_are_labelled_all(adata):
     adata = run_step(
-        add_split_labels, first(adata, 20), group_by=[["obs", "drug"]], shared=["obs", "first"], out=["obs", "split"]
+        split_labels, first(adata, 20), group_by=[["obs", "drug"]], shared=["obs", "first"], out=["obs", "split"]
     )["adata"]
     assert (adata.obs["split"] == "all").to_numpy().nonzero()[0].tolist() == list(range(20))
