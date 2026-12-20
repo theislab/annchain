@@ -157,9 +157,10 @@ def project_fields(adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnD
 
     def frame(slot: str) -> pd.DataFrame:
         df = getattr(adata, slot)
-        if paths is None or (slot,) in paths:
-            return df.copy()
-        return df[[c for c in df.columns if wanted((slot, c))]].copy()
+        if paths is not None and (slot,) not in paths:
+            df = df[[c for c in df.columns if wanted((slot, c))]]
+        # pandas 3 isolates ordinary frame edits with copy-on-write.
+        return df.copy(deep=pd.__version__.startswith("2."))
 
     out = ad.AnnData(obs=frame("obs"), var=frame("var"), raw=adata.raw if paths is None else None)
     for slot in SLOTS[2:]:
@@ -193,7 +194,7 @@ class AnnDataFieldHandler:
 
     field_types = (AdRef, RefAcc, MapAcc)
 
-    def parse(self, field: Any) -> AdRef | RefAcc | MapAcc:
+    def parse(self, field: object) -> AdRef | RefAcc | MapAcc:
         if isinstance(field, self.field_types):
             tuple_path(field)  # refuses what is not a field or a slot, such as A.obsm["pca"][:, 0]
             return field
@@ -205,22 +206,14 @@ class AnnDataFieldHandler:
         return tuple_path(field)
 
     fields = staticmethod(adata_fields)
-    get = staticmethod(adata_element)
     project = staticmethod(project_fields)
 
-    def same_element(self, old: Any, new: Any) -> bool:
-        # pandas can give a fresh wrapper for the same column.
-        return type(old) is type(new) and isinstance(old, pd.Series | pd.DataFrame) and old.equals(new)
-
-    def check_selection(self, adata: ad.AnnData, fields: Iterable[tuple] | None) -> None:
+    def select(self, adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnData:
         if fields is None and adata.raw is not None:
             raise ValueError(RAW_ERROR)
-
-    def select(self, adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnData:
-        self.check_selection(adata, fields)
         return project_fields(adata, fields)
 
-    def put(self, adata: ad.AnnData, field: tuple | AdRef | RefAcc, element: Any) -> None:
+    def put(self, adata: ad.AnnData, field: tuple | AdRef | RefAcc, element: object) -> None:
         adata[self.parse(field)] = element  # type: ignore[index]
 
 

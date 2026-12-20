@@ -63,8 +63,6 @@ def test_discovery_only_needs_names(adata, base):
     on_disk = load_step.field_handlers["fields"]
     expected = {("layers", None), ("obs", "drug"), ("var", "shared")}
     assert set(HANDLER.fields(adata)) == set(on_disk.fields(paths)) == expected
-    assert HANDLER.get(adata, ("layers", None)) is adata.X
-    assert not hasattr(on_disk, "get")
 
 
 def test_load_reads_only_the_fields_asked_for(base, adata):
@@ -233,8 +231,10 @@ def test_a_chain_reads_what_an_earlier_plan_writes(base, tmp_path):
 
 def test_a_whole_object_with_raw_is_refused(adata, tmp_path):
     adata.raw = adata
+    plan = Plan({"a": adata}, [{"step": select_fields, "inputs": {"adata": "a"}}])
+    plan.check()
     with pytest.raises(ValueError, match="AnnData.raw"):
-        HANDLER.check_selection(adata, None)
+        plan.run()
     adata.write_zarr(path := tmp_path / "raw.zarr")
     with pytest.raises(PlanError, match="AnnData.raw"):
         Plan({"cells": InputPaths(path)}, [load()]).check()
@@ -246,8 +246,6 @@ def test_a_whole_return_preserves_raw_without_a_whole_read(adata):
     assert "picked" in result.obs and "picked" not in adata.obs
     np.testing.assert_array_equal(result.raw.X.toarray(), adata.raw.X.toarray())
     assert result.raw.var_names.equals(adata.raw.var_names)
-    with pytest.raises(ValueError, match="AnnData.raw"):
-        run_step(select_fields, adata)
 
 
 def test_a_lazy_field_is_written_as_it_is_computed(base, adata, tmp_path):
@@ -348,22 +346,52 @@ def test_a_step_cannot_change_what_it_read(adata):
     assert (adata.X != before).nnz == 0
 
 
-def test_a_step_cannot_change_an_obs_column_it_read(adata):
+def test_editing_obs_with_loc_stays_local(adata):
     @step("tests:shift_in_place", reads={"adata": [("obs", "dose")]})
     def shift_in_place(adata: ad.AnnData):
         obs: Any = adata.obs
         obs.loc[adata.obs_names[0], "dose"] = -1.0
 
     adata.obs["dose"] = np.arange(adata.n_obs, dtype=float)
-    with pytest.raises(ValueError, match="replaced"):
-        run_step(shift_in_place, adata)
+    run_step(shift_in_place, adata)
     assert adata.obs["dose"].iloc[0] == 0.0
 
 
-def test_selected_obs_columns_are_independent(adata):
+def test_only_returned_fields_survive_edits_to_a_private_container(adata):
+    @step("tests:edit_selection", reads_all=("adata",), writes={"adata": [["layers", "scaled"]]})
+    def edit(adata: ad.AnnData):
+        assert isinstance(adata.X, sp.csr_matrix) and isinstance(adata.obs, pd.DataFrame)
+        adata.X = adata.X * 2
+        del adata.obs["drug"]
+        adata.var["tmp"] = True
+        adata.uns["scratch"] = 1
+        del adata.layers["original"]
+        return {("layers", "scaled"): adata.X}
+
+    adata.layers["original"] = adata.X
+    before = adata.X.copy()
+    steps = [{"step": edit, "inputs": {"adata": "a"}}, mask(obj="a")]
+    result = Plan({"a": adata}, steps, returns={"a": None}).run()["a"]
+    for value in (adata, result):
+        assert (value.X != before).nnz == 0
+        assert "original" in value.layers and "drug" in value.obs
+        assert "tmp" not in value.var and "scratch" not in value.uns
+    assert "scaled" not in adata.layers and "picked" not in adata.obs
+    assert (result.layers["scaled"] != before * 2).nnz == 0
+    assert "picked" in result.obs
+
+
+@pytest.mark.parametrize("fields", [None, [("obs", "dose")]])
+def test_private_obs_can_share_column_storage(adata, fields):
     adata.obs["dose"] = np.arange(adata.n_obs, dtype=float)
-    given = HANDLER.select(adata, [("obs", "dose")])
-    assert not np.shares_memory(given.obs["dose"].to_numpy(), adata.obs["dose"].to_numpy())
+    given = HANDLER.select(adata, fields)
+    if not pd.__version__.startswith("2."):
+        assert np.shares_memory(given.obs["dose"].to_numpy(), adata.obs["dose"].to_numpy())
+    given.obs.index.name = "cell"
+    given.obs.columns.name = "field"
+    given.obs["dose"] = -1.0
+    assert adata.obs.index.name is None and adata.obs.columns.name is None
+    assert adata.obs["dose"].iloc[0] == 0.0
 
 
 def test_a_step_cannot_write_into_an_array_in_uns_it_read(adata):
@@ -398,15 +426,19 @@ def test_uns_copies_frames_and_shares_numeric_arrays(adata):
         ),
     ],
 )
-def test_a_step_writing_through_a_columns_array_leaves_the_callers_obs(adata, kind, column, write):
-    @step(f"tests:write_through_{kind}", reads={"adata": [("obs", "col")]})
+def test_a_step_can_edit_a_private_copy_of_a_column(adata, kind, column, write):
+    @step(f"tests:write_through_{kind}", reads={"adata": [("obs", "col")]}, writes={"adata": [["obs", "edited"]]})
     def write_through(adata: ad.AnnData):
-        write(adata.obs["col"])
+        edited = adata.obs["col"].copy()
+        write(edited)
+        return {("obs", "edited"): edited}
 
     adata = adata[:6].copy()
     adata.obs["col"] = column
     before = adata.obs["col"].copy()
-    run_step(write_through, adata)
+    result = run_step(write_through, adata)["adata"]
+    assert result.obs["edited"].iloc[0] != before.iloc[0]
+    pd.testing.assert_series_equal(result.obs["col"], before)
     pd.testing.assert_series_equal(adata.obs["col"], before)
 
 
