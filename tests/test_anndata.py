@@ -777,7 +777,15 @@ def _chain(source: str, target=None, **load) -> list[dict]:
     ]
 
 
-def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, make_tissue, reads):
+@pytest.mark.parametrize(
+    "load",
+    [
+        {"backed": [["layers", None], ["layers", "counts"]]},
+        {"lazy": [["layers"], ["obsm", "spatial"], ["obsp", "graph"]]},
+    ],
+    ids=["backed", "lazy"],
+)
+def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, make_tissue, reads, load):
     adata = make_tissue()
     adata.layers["counts"] = adata.X.copy()
     adata.obsm["meta"] = pd.DataFrame({"depth": np.arange(adata.n_obs)}, index=adata.obs_names)
@@ -790,14 +798,11 @@ def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, mak
     memory = Plan({"t": InputPaths(store)}, _chain("t"), returns={"sorted": None}).run()["sorted"]
     target = tmp_path / "sorted.zarr"
     reads.clear()
-    streamed = Plan(
-        {"t": InputPaths(store)},
-        _chain("t", str(target), backed=[["layers", None], ["layers", "counts"]]),
-        returns={"sorted": None},
-    ).run()["sorted"]
+    streamed = Plan({"t": InputPaths(store)}, _chain("t", target, **load), returns={"sorted": None}).run()["sorted"]
     assert isinstance(streamed.X, ad.abc.CSRDataset)
-    for path in ("X/data", "layers/counts/data"):  # a block at a time, never all of it
-        assert 0 < max(n for p, n in reads if p == path) < adata.X.nnz
+    if "backed" in load:
+        for path in ("X/data", "layers/counts/data"):  # a block at a time, never all of it
+            assert 0 < max(n for p, n in reads if p == path) < adata.X.nnz
     assert (streamed.obs_names == memory.obs_names).all()
     pd.testing.assert_frame_equal(streamed.obs, memory.obs, check_index_type=False)
     assert (streamed.X.to_memory() != memory.X).nnz == 0
@@ -812,20 +817,6 @@ def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, mak
     keys = memory.obs["split"].astype(str) + "/" + memory.obs["sample"].astype(str)
     assert (keys != keys.shift()).sum() == keys.nunique()  # each (split, sample) is one run of rows
     assert memory.obs["expressed"].all() and memory.n_obs == (np.diff(adata.X.indptr) > 0).sum()
-
-
-def test_a_sort_into_a_target_reorders_lazy_arrays(tmp_path, make_tissue):
-    adata = make_tissue()
-    adata.obs["expressed"] = np.diff(adata.X.indptr) > 0
-    adata.obsp["g"] = sp.diags(np.arange(adata.n_obs, dtype=float), format="csr")
-    adata.write_zarr(store := tmp_path / "t.zarr")
-    inputs = {"t": InputPaths(store)}
-    expected = Plan(inputs, _chain("t"), returns={"sorted": None}).run()["sorted"]
-    steps = _chain("t", tmp_path / "sorted.zarr", lazy=[["layers", None], ["obsm", "spatial"], ["obsp", "g"]])
-    actual = Plan(inputs, steps, returns={"sorted": None}).run()["sorted"]
-    assert (actual.X.to_memory() != expected.X).nnz == 0
-    np.testing.assert_array_equal(actual.obsm["spatial"][...], expected.obsm["spatial"])
-    assert (actual.obsp["g"].to_memory() != expected.obsp["g"]).nnz == 0
 
 
 def test_a_sort_into_a_target_refuses_backed_obsp(tmp_path, make_tissue):

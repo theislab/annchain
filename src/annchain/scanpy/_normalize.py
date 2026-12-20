@@ -14,6 +14,8 @@ from annchain._utils import ARRAY_SLOTS, check_out_fits_use, field_in, kind, tup
 
 type _Array = np.ndarray | fau.CSBase | fau.DaskArray
 
+_preserves_use = representations(accepts={"use": {"memory", "lazy"}}, produces={"out": SameRepresentationAs("use")})
+
 
 def _check_use_out(use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc) -> None:
     field_in("use", use, ARRAY_SLOTS)
@@ -39,13 +41,8 @@ def _scanpy_pp(adata: ad.AnnData, use: LayerAcc | MultiAcc | GraphAcc, name: str
     return y.asformat(x.format) if isinstance(x, fau.CSBase) else y  # scanpy makes CSC into CSR
 
 
-@representations(accepts={"use": {"memory", "lazy"}}, produces={"out": SameRepresentationAs("use")})
-@step(
-    "scanpy:normalize_total",
-    reads={"adata": ["use"]},
-    writes={"adata": ["out"]},
-    validate_params=_check_use_out,
-)
+@_preserves_use
+@step("scanpy:normalize_total", reads={"adata": ["use"]}, writes={"adata": ["out"]}, validate_params=_check_use_out)
 def normalize_total(
     adata: ad.AnnData,
     *,
@@ -73,16 +70,11 @@ def normalize_total(
     --------
     - {step: "scanpy:normalize_total", inputs: {adata: adata}, use: [layers, counts], out: [layers, norm]}
     """
-    return {"out": _scanpy_pp(adata, use, "normalize_total", target_sum=target_sum)}
+    return {"out": _scanpy_pp(adata, use, "normalize_total", target_sum=float(target_sum))}
 
 
-@representations(accepts={"use": {"memory", "lazy"}}, produces={"out": SameRepresentationAs("use")})
-@step(
-    "scanpy:log1p",
-    reads={"adata": ["use"]},
-    writes={"adata": ["out"]},
-    validate_params=_check_use_out,
-)
+@_preserves_use
+@step("scanpy:log1p", reads={"adata": ["use"]}, writes={"adata": ["out"]}, validate_params=_check_use_out)
 def log1p(
     adata: ad.AnnData,
     *,

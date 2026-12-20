@@ -53,8 +53,9 @@ def test_load_prefix_and_renamed_selection_survive_deepcopy(base, op, mode):
         if mode == "backed"
         else rf"step 4 .*lazy from step 3 .*{op.name}"
     )
-    with pytest.raises(PlanError, match=error):
+    with pytest.raises(PlanError, match=error) as exc:
         plan.run(preflight=preflight)
+    assert len(str(exc.value).splitlines()) == 1  # A rejected input cannot determine the next step's mode.
 
 
 def test_checks_only_the_requested_field_without_computing(adata):
@@ -67,32 +68,19 @@ def test_checks_only_the_requested_field_without_computing(adata):
     Plan({"cells": adata[:5]}, [memory_read(["layers", "counts"])]).check(preflight=preflight)
 
 
-def test_decorated_write_supplies_a_representation(adata):
+@pytest.mark.parametrize(
+    ("case", "writes"), [("alone", ["out"]), ("last", [["layers"], "out"]), ("first", ["out", ["layers"]])]
+)
+def test_specific_write_keeps_its_mode_in_either_order(case, writes):
     @representations(produces={"out": "lazy"})
-    @step("tests:defer", reads={"adata": [["layers", None]]}, writes={"adata": ["out"]})
-    def defer(adata: ad.AnnData, *, out: LayerAcc):
-        return {"out": da.from_array(adata.X)}
-
-    assert get_step("tests:defer") is defer
-    create = {"step": defer, "inputs": {"adata": "cells"}, "out": A.layers["new"]}
-    p = Plan({"cells": adata}, [create, memory_read(A.layers["new"])])
-    with pytest.raises(PlanError, match="lazy from step 1 .*tests:defer"):
-        p.check(preflight=preflight)
-
-
-@pytest.mark.parametrize("slot_first", [False, True])
-def test_specific_write_keeps_its_mode_in_either_order(slot_first):
-    writes = [["layers"], "out"] if slot_first else ["out", ["layers"]]
-
-    @representations(produces={"out": "lazy"})
-    @step(f"tests:write_slot_first_{slot_first}", writes={"adata": writes})
+    @step(f"tests:write_{case}", writes={"adata": writes})
     def create(adata: ad.AnnData, *, out: LayerAcc):
-        return {"out": da.ones(adata.shape), ("layers", "other"): np.ones(adata.shape)}
+        return {"out": da.ones(adata.shape)}
 
-    write = {"step": create, "inputs": {"adata": "cells"}, "out": A.X}
-    consume = memory_read()
-    with pytest.raises(PlanError, match="lazy from step 1"):
-        Plan({"cells": ad.AnnData(shape=(2, 2))}, [write, consume]).check(preflight=preflight)
+    assert get_step(create.name) is create
+    write = {"step": create, "inputs": {"adata": "cells"}, "out": A.layers["new"]}
+    with pytest.raises(PlanError, match="lazy from step 1 .*tests:write"):
+        Plan({"cells": ad.AnnData(shape=(2, 2))}, [write, memory_read(A.layers["new"])]).check(preflight=preflight)
 
 
 @representations(produces={"out": SameRepresentationAs("use")})
@@ -110,24 +98,6 @@ def test_same_representation_follows_the_read_even_without_accepts(base, mode):
     steps = [read(**{mode: [X]}), alias(), memory_read(A.layers["alias"])]
     with pytest.raises(PlanError, match=rf"alias.*{mode} from step 2 .*alias_layer"):
         Plan({"raw": InputPaths(base)}, steps).check(preflight=preflight)
-
-
-def test_same_representation_follows_memory_into_a_renamed_output(adata):
-    @representations(produces={"result": SameRepresentationAs("use")})
-    @step("tests:forward_x", reads={"data": ["use"]}, outputs={"result": (ad.AnnData, [X])})
-    def forward(data: ad.AnnData, *, use: LayerAcc):
-        return ad.AnnData(data[use])
-
-    @representations(accepts={"use": {"lazy"}})
-    @step("tests:lazy_only", reads={"adata": ["use"]})
-    def lazy_only(adata: ad.AnnData, *, use: LayerAcc): ...
-
-    steps = [
-        {"step": forward, "inputs": {"data": "a"}, "use": A.X, "outputs": {"result": "b"}},
-        {"step": lazy_only, "inputs": {"adata": "b"}, "use": X},
-    ]
-    with pytest.raises(PlanError, match="memory from step 1 .*forward_x.*expected lazy"):
-        Plan({"a": adata}, steps).check(preflight=preflight)
 
 
 @step("tests:plugin", reads={"adata": [X]}, writes={"adata": ["out"]}, outputs={"result": (ad.AnnData, [X])})
@@ -162,16 +132,6 @@ def test_plugin_preserves_known_representation_of_untouched_fields(base):
         Plan({"raw": InputPaths(base)}, steps).check(preflight=preflight)
 
 
-@pytest.mark.parametrize("op", [select, sort])
-def test_materialized_output_can_feed_memory_only_step(base, op):
-    middle = {"step": op, "inputs": {"adata": "cells"}}
-    if op is sort:
-        middle["by"] = [["obs", "drug"]]
-    result = next(iter(op.outputs))
-    steps = [read(lazy=[X]), middle, memory_read(name=result)]
-    Plan({"raw": InputPaths(base)}, steps).check(preflight=preflight)
-
-
 @representations(accepts={"fields": {"lazy"}})
 @step("tests:lazy_or_metadata", reads={"adata": ["fields"]})
 def lazy_or_metadata(adata: ad.AnnData, *, fields: list[LayerAcc | MultiAcc]):
@@ -197,8 +157,7 @@ def test_slot_write_leaves_both_template_and_other_fields_unknown(use):
         return {X: da.ones(adata.shape), ("layers", "other"): da.ones(adata.shape)}
 
     write = {"step": create, "inputs": {"adata": "cells"}, "out": ["layers"]}
-    consume = memory_read(use)
-    Plan({"cells": ad.AnnData(shape=(2, 2))}, [write, consume]).check(preflight=preflight)
+    Plan({"cells": ad.AnnData(shape=(2, 2))}, [write, memory_read(use)]).check(preflight=preflight)
 
 
 @pytest.mark.parametrize(("op", "name"), [(load, "cells"), (select, "selected"), (sort, "sorted")])
@@ -214,7 +173,12 @@ def test_output_array_defaults_skip_dataframes(adata, tmp_path, op, name):
         params = {"by": [["obs", "drug"]]} if op is sort else {}
         steps.append({"step": op, "inputs": {"adata": "cells"}, **params})
     steps.append({"step": lazy_or_metadata, "inputs": {"adata": name}, "fields": fields})
-    Plan({"raw": InputPaths(path)}, steps).run(preflight=preflight)
+    inputs = {"raw": InputPaths(path)}
+    Plan(inputs, steps).run(preflight=preflight)
+    if op is not load:
+        fields.append(X)
+        with pytest.raises(PlanError, match="memory from step 2"):
+            Plan(inputs, steps).check(preflight=preflight)
 
 
 def test_backed_member_is_checked_only_when_read(base, adata):
@@ -226,62 +190,67 @@ def test_backed_member_is_checked_only_when_read(base, adata):
     Plan(inputs, [read(backed=[X]), join]).check(preflight=preflight)
 
 
+@step("tests:invalid_rep", writes={"adata": ["out", "both"]}, outputs={"both": ad.AnnData})
+def invalid(adata: ad.AnnData, *, out: LayerAcc, both: LayerAcc): ...
+
+
 @pytest.mark.parametrize(
-    ("case", "options", "error"),
+    ("options", "error"),
     [
-        ("read", {"accepts": {"typo": {"lazy"}}}, "invalid accepts"),
-        ("write", {"produces": {"out": "typo"}}, "invalid produces"),
-        ("source", {"produces": {"out": SameRepresentationAs("out")}}, "must name a read parameter"),
+        ({"accepts": {"typo": {"lazy"}}}, "invalid accepts"),
+        ({"produces": {"out": "typo"}}, "invalid produces"),
+        ({"produces": {"out": SameRepresentationAs("out")}}, "must name a read parameter"),
+        ({"produces": {"both": "lazy"}}, "'both'.*both a write parameter and an output"),
     ],
 )
-def test_invalid_representation_declarations(case, options, error):
-    @step(f"tests:invalid_rep_{case}", writes={"adata": ["out"]})
-    def invalid(adata: ad.AnnData, *, out: LayerAcc): ...
-
+def test_invalid_representation_declarations(options, error):
     with pytest.raises(ValueError, match=error):
         representations(**options)(invalid)
 
 
-def test_produces_cannot_name_both_a_write_and_an_output():
-    @step("tests:ambiguous_output", writes={"adata": ["out"]}, outputs={"out": ad.AnnData})
-    def ambiguous(adata: ad.AnnData, *, out: LayerAcc): ...
-
-    with pytest.raises(ValueError, match="'out'.*both a write parameter and an output"):
-        representations(produces={"out": "lazy"})(ambiguous)
-
-
-def test_new_output_is_checked_under_its_plan_name(adata):
-    @representations(produces={"result": "lazy"})
-    @step("tests:lazy_output", outputs={"result": (ad.AnnData, [X, ["layers"]])})
-    def create(adata: ad.AnnData):
-        x = da.from_array(adata.X)
+@pytest.mark.parametrize(("rule", "mode"), [("lazy", "lazy"), (SameRepresentationAs("use"), "memory")])
+def test_new_output_is_checked_under_its_plan_name(adata, rule, mode):
+    @representations(produces={"result": rule})
+    @step(f"tests:forward_{mode}", reads={"data": ["use"]}, outputs={"result": (ad.AnnData, [X, ["layers"]])})
+    def forward(data: ad.AnnData, *, use: LayerAcc):
+        x = da.from_array(data[use]) if mode == "lazy" else data[use]
         return ad.AnnData(x, layers={"other": x})
 
-    make = {"step": create, "inputs": {"adata": "input"}, "outputs": {"result": "cells"}}
-    with pytest.raises(PlanError, match="cells.*lazy from step 1"):
-        Plan({"input": adata}, [make, memory_read()]).check(preflight=preflight)
-    consume = memory_read(["layers", "other"])
-    Plan({"input": adata}, [make, consume]).check(preflight=preflight)
+    make = {"step": forward, "inputs": {"data": "input"}, "use": A.X, "outputs": {"result": "cells"}}
+    lazy_read = {"step": lazy_or_metadata, "inputs": {"adata": "cells"}, "fields": [X]}
+    reader = memory_read() if mode == "lazy" else lazy_read
+    with pytest.raises(PlanError, match=f"cells.*{mode} from step 1"):
+        Plan({"input": adata}, [make, reader]).check(preflight=preflight)
+    if mode == "lazy":
+        Plan({"input": adata}, [make, memory_read(["layers", "other"])]).check(preflight=preflight)
 
 
-@pytest.mark.parametrize("mode", ["memory", "lazy", "backed"])
-def test_sort_into_a_target_feeds_backed_x_to_the_next_step(adata, base, tmp_path, mode):
-    if mode != "memory":
-        adata = Plan({"raw": InputPaths(base)}, [read(**{mode: [X]})], returns={"cells": None}).run()["cells"]
+@pytest.mark.parametrize("mode", ["memory", "lazy", "backed", "normalized"])
+def test_sort_into_a_target_rejects_a_backed_read_before_writing(adata, base, tmp_path, mode):
     target = tmp_path / "sorted.zarr"
+    inputs = {"cells": adata} if mode == "memory" else {"raw": InputPaths(base)}
+    steps, use = [], X
+    if mode == "normalized":
+        use = ("layers", "norm")
+        steps = [read(lazy=[X]), {"step": normalize_total, "inputs": {"adata": "cells"}, "use": X, "out": use}]
+    elif mode != "memory":
+        steps = [read(**{mode: [X]})]
     middle = {"step": sort, "inputs": {"adata": "cells"}, "by": [["obs", "drug"]], "target": target}
-    consume = {"step": log1p, "inputs": {"adata": "sorted"}, "use": X, "out": ["layers", "log"]}
-    with pytest.raises(PlanError, match="backed from step 1 .*sort"):
-        Plan({"cells": adata}, [deepcopy(middle), consume]).run(preflight=preflight)
+    consume = {"step": log1p, "inputs": {"adata": "sorted"}, "use": use, "out": ["layers", "log"]}
+    with pytest.raises(PlanError, match=rf"backed from step {len(steps) + 1} .*sort"):
+        Plan(inputs, [*steps, middle, consume]).run(preflight=preflight)
     assert not target.exists()
 
 
-def test_sort_into_a_target_keeps_string_layers_in_memory(adata, tmp_path):
+@pytest.mark.parametrize("from_file", [True, False])
+def test_sort_into_a_target_keeps_string_layers_in_memory(adata, tmp_path, from_file):
     adata.layers["calls"] = np.full(adata.shape, "a")
     adata.write_zarr(path := tmp_path / "cells.zarr")
     middle = {"step": sort, "inputs": {"adata": "cells"}, "by": [["obs", "drug"]], "target": tmp_path / "sorted.zarr"}
     join = {"step": concat, "inputs": {"parts": {"one": "sorted"}}, "fields": [["layers", "calls"]]}
-    plan = Plan({"raw": InputPaths(path)}, [read(), middle, join], returns={"adata": None})
+    inputs = {"raw": InputPaths(path)} if from_file else {"cells": adata}
+    steps = [read(), middle, join] if from_file else [middle, join]
+    plan = Plan(inputs, steps, returns={"adata": None})
     result = plan.run(preflight=preflight)
     np.testing.assert_array_equal(result["adata"].layers["calls"], adata.layers["calls"])
 

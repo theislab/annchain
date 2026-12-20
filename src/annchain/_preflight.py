@@ -75,15 +75,21 @@ def representations(
     return decorate
 
 
-def _paths(bound: BoundStep, key: str) -> tuple[tuple, ...]:
+def _array_paths(bound: BoundStep, key: str) -> tuple[tuple, ...]:
+    """Only individually named array fields participate in plugin rules."""
     value = bound.field_paths[key]
     if value is None:
         return ()
-    return value if key in bound.step.lists else (value,)
+    paths = value if key in bound.step.lists else (value,)
+    return tuple(p for p in paths if len(p) == 2 and p[0] in ARRAY_SLOTS)
 
 
-def _individual(path: tuple) -> bool:
-    return len(path) == 2 and path[0] in ARRAY_SLOTS
+@dataclass(frozen=True)
+class _Hint:
+    mode: Mode | None
+    origin: str
+    # A representation alone doesn't say how Zarr will encode the field (e.g. string arrays).
+    backed_after_sort: bool = False
 
 
 @dataclass
@@ -91,32 +97,27 @@ class _Arrays:
     """Known representations of one plan object, with its caller-supplied value if available."""
 
     value: object = None
-    fields: dict[tuple, tuple[Mode | None, str]] = field(default_factory=dict)
+    fields: dict[tuple, _Hint] = field(default_factory=dict)
     sorted_at: str | None = None
 
-    def source(self, path: tuple) -> tuple[Mode | None, str]:
+    def source(self, path: tuple) -> _Hint:
         for prefix in (path, path[:1]):
             if prefix in self.fields:
                 return self.fields[prefix]
         # Accessing a view or a backed AnnData can read data. Leave those checks to the step.
         value = self.value
+        mode: Mode | None = None
         if isinstance(value, ad.AnnData) and not value.is_view and not value.isbacked:
             x = getattr(value, path[0])[path[1]]
-            if self.sorted_at is not None:
-                # Numeric arrays are backed after sorting. Other encodings can be read into memory.
-                if (
-                    isinstance(x, np.ndarray | fau.CSBase | fau.DaskArray | fau.ZarrArray | fau.CSDataset)
-                    and x.dtype.kind in "biufc"
-                ):
-                    return "backed", self.sorted_at
-                return None, self.sorted_at
             if isinstance(x, fau.DaskArray):
-                return "lazy", "plan input"
-            if is_backed(x):
-                return "backed", "plan input"
-            if isinstance(x, np.ndarray | fau.CSBase):
-                return "memory", "plan input"
-        return None, "plan input"
+                mode = "lazy"
+            elif is_backed(x):
+                mode = "backed"
+            elif isinstance(x, np.ndarray | fau.CSBase):
+                mode = "memory"
+            if self.sorted_at:
+                return _Hint("backed" if mode and x.dtype.kind in "biufc" else None, self.sorted_at)
+        return _Hint(mode, "plan input")
 
 
 def _output(call: PlanStep, bound: BoundStep, arrays: dict[str, _Arrays], origin: str) -> _Arrays:
@@ -125,19 +126,21 @@ def _output(call: PlanStep, bound: BoundStep, arrays: dict[str, _Arrays], origin
         src = call.inputs["adata"]
         assert isinstance(src, str)
         source = arrays[src]
-        if bound.targets:
-            # Only caller-supplied fields have a known dtype. Earlier writes may have any encoding.
-            return _Arrays(source.value, dict.fromkeys(source.fields, (None, origin)), sorted_at=origin)
-        return replace(source, fields=source.fields.copy())
+        if not bound.targets:
+            return replace(source, fields=source.fields.copy())
+        fields = {
+            p: _Hint("backed" if h.backed_after_sort else None, origin, h.backed_after_sort)
+            for p, h in source.fields.items()
+        }
+        return _Arrays(source.value, fields, sorted_at=origin)
     result = _Arrays()
     if bound.name == "anndata:load":
-        for path in _paths(bound, "lazy"):
-            result.fields[path] = "lazy", origin
-        for path in _paths(bound, "backed"):
-            result.fields[path] = "backed", origin
+        for mode in ("lazy", "backed"):
+            for path in bound.field_paths[mode]:
+                result.fields[path] = _Hint(mode, origin, backed_after_sort=True)
     if bound.name in {"anndata:load", "anndata:select", "anndata:sort"}:
         for slot in _ARRAY_ONLY:
-            result.fields.setdefault((slot,), ("memory", origin))
+            result.fields.setdefault((slot,), _Hint("memory", origin))
     return result
 
 
@@ -151,48 +154,51 @@ def preflight(plan: Plan, steps: Sequence[BoundStep]) -> None:
         origin = f"step {i} ({step.name})"
         accepts, declared = _RULES.get(step.name, ({}, {}))
         # Resolve against the inputs before adding any of this step's writes.
-        produces: dict[str, Mode | None] = {}
+        produces: dict[str, _Hint] = {}
+        numeric = step.name in {"scanpy:normalize_total", "scanpy:log1p", "scanpy:pca"}
         for key, rule in declared.items():
+            mode: Mode | None
             if isinstance(rule, str):
-                produces[key] = rule
-                continue
-            inp, param = rule
-            src = call.inputs[inp]
-            if not isinstance(src, str) or param in step.lists:
-                raise PlanError(f"{origin}: SameRepresentationAs({param!r}) requires a single field of one object")
-            path = bound.field_paths[param]
-            if path is not None and _individual(path):
-                produces[key] = arrays[src].source(path)[0]
+                mode = rule
+            else:
+                inp, param = rule
+                src = call.inputs[inp]
+                if not isinstance(src, str) or param in step.lists:
+                    raise PlanError(f"{origin}: SameRepresentationAs({param!r}) requires a single field of one object")
+                if not (source_paths := _array_paths(bound, param)):
+                    continue
+                mode = arrays[src].source(source_paths[0]).mode
+                if mode and param in accepts and mode not in accepts[param]:
+                    continue  # Don't propagate a representation the step rejects.
+            produces[key] = _Hint(mode, origin, backed_after_sort=numeric)
 
         for inp, binding in call.inputs.items():
             reads = [
                 (key, path, allowed)
                 for key, allowed in accepts.items()
                 if key in step.reads.get(inp, ())
-                for path in _paths(bound, key)
-                if _individual(path)
+                for path in _array_paths(bound, key)
             ]
-            writes: dict[tuple, Mode | None] = dict.fromkeys(bound.writes.get(inp, ()))
-            for key, mode in produces.items():
+            writes = dict.fromkeys(bound.writes.get(inp, ()), _Hint(None, origin))
+            for key, hint in produces.items():
                 if key in step.writes.get(inp, ()):
-                    writes.update((p, mode) for p in _paths(bound, key) if _individual(p))
+                    writes.update(dict.fromkeys(_array_paths(bound, key), hint))
 
             names = [binding] if isinstance(binding, str) else binding.values()
             for name in names:
                 fields = arrays[name].fields
                 for key, path, allowed in reads:
-                    actual, source = arrays[name].source(path)
-                    if actual is not None and actual not in allowed:
+                    actual = arrays[name].source(path)
+                    if actual.mode is not None and actual.mode not in allowed:
                         problems.append(
-                            f"{origin}: {key} {format_field(path)} of {name!r} is {actual} from {source}, "
+                            f"{origin}: {key} {format_field(path)} of {name!r} is {actual.mode} from {actual.origin}, "
                             f"expected {' or '.join(sorted(allowed))}"
                         )
-                for path in writes:
-                    if len(path) == 1:  # A new slot supersedes hints for fields dropped by select_fields.
-                        for old in [f for f in fields if f[:1] == path]:
-                            del fields[old]
-                for path, produced in writes.items():
-                    fields[path] = produced, origin
+                # A new slot supersedes hints for fields dropped by select_fields.
+                if any(len(p) == 1 for p in writes):
+                    for old in [p for p in fields if p[:1] in writes]:
+                        del fields[old]
+                fields.update(writes)
 
         for out, (_, paths) in bound.outputs.items():
             name = call.outputs.get(out, out)
@@ -200,6 +206,6 @@ def preflight(plan: Plan, steps: Sequence[BoundStep]) -> None:
             if out in produces and isinstance(paths, tuple):
                 for path in paths:
                     if len(path) == 2 and path[0] in _ARRAY_ONLY:
-                        arrays[name].fields[path] = produces[out], origin
+                        arrays[name].fields[path] = produces[out]
     if problems:
         raise PlanError("\n".join(problems))

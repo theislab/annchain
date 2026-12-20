@@ -22,11 +22,13 @@ A field of an AnnData is named by a JSON list: `[obsm, pca]`, `[obs, drug]` for 
 ## Checking representations before a run
 
 `annchain check` and `annchain chain` run preflight automatically, including for inline steps. In Python, pass
-`preflight=annchain.preflight` to `Plan.check`, `Plan.run`, `Chain.check` or `Chain.run`.
+`preflight=annchain.preflight` to `Plan.check`, `Plan.run`, `Chain.check` or `Chain.run`. A plan editor can
+call `plan.check(preflight=annchain.preflight)` and display `PlanError` without executing any steps.
 
 Preflight follows array fields from a load or a supplied AnnData to the steps that read them.
 It distinguishes `memory` (NumPy or SciPy sparse), `lazy` (Dask) and `backed` (on disk). For example,
 `select_fields` preserves these representations while `select` brings arrays into memory.
+A sort into a Zarr target returns known numeric arrays backed. Uncertain encodings are checked at runtime.
 
 Plugins can use `@step` without `@representations`. Preflight skips representation checks on their
 inputs and treats their writes and new outputs as unknown. Untouched fields keep their known

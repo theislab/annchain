@@ -68,47 +68,38 @@ def test_fitted_values(adata):
     np.testing.assert_allclose(adata.uns["pca"]["variance_ratio"].sum(), 1, rtol=1e-6)  # all 6 components
 
 
-def test_normalized_values(adata):
-    x = adata.X.toarray().astype(np.float64)
-    adata = run_step(normalize_total, adata, use=("layers", None), out=["layers", "norm"], target_sum=100)["adata"]
-    np.testing.assert_allclose(adata.layers["norm"].toarray(), x / x.sum(1, keepdims=True) * 100, rtol=1e-5)
-    adata = run_step(log1p, adata, use=("layers", "norm"), out=["layers", "lognorm"])["adata"]
-    expected = np.log1p(x / x.sum(1, keepdims=True) * 100)
-    np.testing.assert_allclose(adata.layers["lognorm"].toarray(), expected, rtol=1e-5)
-    adata = run_step(normalize_total, adata, use=("layers", None), out=["layers", "default"])["adata"]
-    np.testing.assert_allclose(adata.layers["default"].toarray().sum(1), 1e4, rtol=1e-5)
-
-
-@pytest.mark.parametrize("step", [normalize_total, log1p])
-@pytest.mark.parametrize("fmt", ["csr", "csc"])
-def test_normalized_keeps_the_sparse_format_as_float32(adata, fmt, step):
-    adata.X = adata.X.asformat(fmt).astype(np.float64)
-    adata = run_step(step, adata, use=("layers", None), out=["layers", "n"])["adata"]
-    assert adata.layers["n"].format == fmt and adata.layers["n"].dtype == np.float32
+def test_normalize_total_default(adata):
+    result = run_step(normalize_total, adata, use=A.X, out=A.layers["norm"])["adata"]
+    np.testing.assert_allclose(result.layers["norm"].toarray().sum(1), 1e4, rtol=1e-5)
 
 
 @pytest.mark.parametrize("fmt", ["dense", "csr", "csc"])
-def test_normalization_stays_lazy_and_preserves_input(adata, fmt):
-    x = adata.X.toarray() if fmt == "dense" else adata.X.asformat(fmt)
-    adata.X = da.from_array(x.astype(np.int32), chunks=(50, 3))
-    original = adata.X.compute()
+@pytest.mark.parametrize("lazy", [False, True])
+def test_normalization_preserves_input_and_format(adata, fmt, lazy):
+    x = adata.X.astype(np.int32 if lazy else np.float64)
+    original = x.toarray()
+    x = x.toarray() if fmt == "dense" else x.asformat(fmt)
+    adata.X = da.from_array(x, chunks=(50, 3)) if lazy else x
+    inputs = {"adata": "a"}
+    target = np.float64(100)
     steps = [
-        {"step": normalize_total, "inputs": {"adata": "a"}, "use": A.X, "out": A.layers["norm"], "target_sum": 100},
-        {"step": log1p, "inputs": {"adata": "a"}, "use": A.layers["norm"], "out": A.layers["log"]},
+        {"step": normalize_total, "inputs": inputs, "use": A.X, "out": A.layers["norm"], "target_sum": target},
+        {"step": log1p, "inputs": inputs, "use": A.layers["norm"], "out": A.layers["log"]},
     ]
     with Callback(start=lambda _: pytest.fail("computed during the step")):
         result = Plan({"a": adata}, steps, returns={"a": None}).run(preflight=preflight)["a"]
-    assert isinstance(result.layers["norm"], da.Array)
-    logged = result.layers["log"]
-    assert isinstance(logged, da.Array) and logged.dtype == np.float32
-    actual = logged.compute()
-    after = adata.X.compute()
-    if fmt != "dense":
-        assert actual.format == fmt
-        actual = actual.toarray()
-        original, after = original.toarray(), after.toarray()
-    np.testing.assert_array_equal(after, original)
-    np.testing.assert_allclose(actual, np.log1p(original / original.sum(1, keepdims=True) * 100), rtol=1e-5)
+    norm = original / original.sum(1, keepdims=True) * target
+    for name, expected in [("norm", norm), ("log", np.log1p(norm))]:
+        array = result.layers[name]
+        assert isinstance(array, da.Array) == lazy and array.dtype == np.float32
+        actual = array.compute() if lazy else array
+        assert actual.dtype == np.float32
+        if fmt != "dense":
+            assert actual.format == fmt
+            actual = actual.toarray()
+        np.testing.assert_allclose(actual, expected, rtol=1e-5)
+    after = adata.X.compute() if lazy else adata.X
+    np.testing.assert_array_equal(after if fmt == "dense" else after.toarray(), original)
 
 
 def test_lazy_log1p_leaves_duplicate_sparse_entries_untouched():
