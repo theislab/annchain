@@ -5,7 +5,18 @@ import pytest
 from annchain_core import InputPaths, Plan, PlanError, get_step, step
 from anndata.acc import A, LayerAcc
 
-from annchain import concat, load, log1p, normalize_total, preflight, representations, select, select_fields, sort
+from annchain import (
+    SameRepresentationAs,
+    concat,
+    load,
+    log1p,
+    normalize_total,
+    preflight,
+    representations,
+    select,
+    select_fields,
+    sort,
+)
 
 X = ("layers", None)
 
@@ -52,13 +63,48 @@ def test_decorated_write_supplies_a_representation(adata):
         p.check(preflight=preflight)
 
 
+@representations(produces={"out": SameRepresentationAs("use")})
+@step("tests:alias_layer", reads={"adata": ["use"]}, writes={"adata": ["out"]})
+def alias_layer(adata: ad.AnnData, *, use: LayerAcc, out: LayerAcc):
+    return {"out": adata[use]}
+
+
+def alias(use=X):
+    return {"step": alias_layer, "inputs": {"adata": "cells"}, "use": use, "out": A.layers["alias"]}
+
+
+@pytest.mark.parametrize("mode", ["lazy", "backed"])
+def test_same_representation_follows_the_read_even_without_accepts(base, mode):
+    steps = [read(**{mode: [X]}), alias(), transform(A.layers["alias"])]
+    with pytest.raises(PlanError, match=rf"alias.*{mode} from step 2 .*alias_layer"):
+        Plan({"raw": InputPaths(base)}, steps).check(preflight=preflight)
+
+
+def test_same_representation_follows_memory_into_a_renamed_output(adata):
+    @representations(produces={"result": SameRepresentationAs("use")})
+    @step("tests:forward_x", reads={"data": ["use"]}, outputs={"result": (ad.AnnData, [X])})
+    def forward(data: ad.AnnData, *, use: LayerAcc):
+        return ad.AnnData(data[use])
+
+    @representations(accepts={"use": {"lazy"}})
+    @step("tests:lazy_only", reads={"adata": ["use"]})
+    def lazy_only(adata: ad.AnnData, *, use: LayerAcc): ...
+
+    steps = [
+        {"step": forward, "inputs": {"data": "a"}, "use": A.X, "outputs": {"result": "b"}},
+        {"step": lazy_only, "inputs": {"adata": "b"}, "use": X},
+    ]
+    with pytest.raises(PlanError, match="memory from step 1 .*forward_x.*expected lazy"):
+        Plan({"a": adata}, steps).check(preflight=preflight)
+
+
 def test_unknown_write_under_lazy_prefix_is_deferred(base):
     @step("tests:unknown_mode", writes={"adata": ["out"]})
     def unknown(adata: ad.AnnData, *, out: LayerAcc):
         return {"out": np.ones(adata.shape)}
 
     write = {"step": unknown, "inputs": {"adata": "cells"}, "out": ["layers", "new"]}
-    steps = [read(lazy=[["layers"]]), write, transform(["layers", "new"])]
+    steps = [read(lazy=[["layers"]]), write, alias(["layers", "new"]), transform(A.layers["alias"])]
     Plan({"raw": InputPaths(base)}, steps).check(preflight=preflight)
 
 
@@ -81,12 +127,19 @@ def test_backed_member_is_checked_only_when_read(base, adata):
     Plan(inputs, [read(backed=[X]), join]).check(preflight=preflight)
 
 
-@pytest.mark.parametrize("options", [{"accepts": {"typo": {"lazy"}}}, {"produces": {"out": "typo"}}])
-def test_invalid_representation_declarations(options):
-    @step(f"tests:invalid_{next(iter(options))}", writes={"adata": ["out"]})
+@pytest.mark.parametrize(
+    ("case", "options", "error"),
+    [
+        ("read", {"accepts": {"typo": {"lazy"}}}, "invalid accepts"),
+        ("write", {"produces": {"out": "typo"}}, "invalid produces"),
+        ("source", {"produces": {"out": SameRepresentationAs("out")}}, "must name a read parameter"),
+    ],
+)
+def test_invalid_representation_declarations(case, options, error):
+    @step(f"tests:invalid_rep_{case}", writes={"adata": ["out"]})
     def invalid(adata: ad.AnnData, *, out: LayerAcc): ...
 
-    with pytest.raises(ValueError, match="invalid"):
+    with pytest.raises(ValueError, match=error):
         representations(**options)(invalid)
 
 

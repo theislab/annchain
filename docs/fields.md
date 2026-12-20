@@ -32,25 +32,30 @@ Step authors can declare what an array parameter accepts and what a write produc
 
 ```python
 import anndata as ad
+import dask.array as da
 import numpy as np
-from annchain import representations
+from annchain import SameRepresentationAs, representations
 from annchain_core import step
 from anndata.acc import LayerAcc
 from scipy.sparse import issparse
 
 
-@representations(accepts={"use": {"memory"}}, produces={"out": "memory"})
+@representations(accepts={"use": {"memory", "lazy"}}, produces={"out": SameRepresentationAs("use")})
 @step("example:double", reads={"adata": ["use"]}, writes={"adata": ["out"]})
 def double(adata: ad.AnnData, *, use: LayerAcc, out: LayerAcc):
     x = adata[use]
-    if not isinstance(x, np.ndarray) and not issparse(x):
-        raise TypeError("double requires an in-memory array")
+    if not isinstance(x, (np.ndarray, da.Array)) and not issparse(x):
+        raise TypeError("double requires an in-memory or Dask array")
     return {"out": x * 2}
 ```
 
 `accepts` names parameters in `reads`. A list of individual fields applies the check to each field,
 including each member of a collection. `produces` names parameters in `writes` or a new output whose
-arrays all have the same representation. Omit a declaration when the representation is unknown.
+arrays all have the same representation. Use a fixed mode such as `"memory"` when a step always materializes its result.
+
+`SameRepresentationAs("use")` follows a single field read from one input. If `use` is lazy, `out` is lazy too,
+so preflight catches a later `scanpy:log1p` reading it. If the source representation is unknown, the result
+stays unknown. The declaration says nothing about shared storage or permission to mutate the input.
 
 Preflight rejects only known conflicts. It skips whole-object and whole-slot reads and avoids inspecting
 views or backed AnnData objects that could load data. Unknown writes stay unknown even under a lazy load
