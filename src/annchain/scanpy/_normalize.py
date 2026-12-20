@@ -8,6 +8,7 @@ from annchain_core import step
 from anndata.acc import GraphAcc, LayerAcc, MultiAcc
 from fast_array_utils import types as fau
 
+from annchain._preflight import representations
 from annchain._utils import ARRAY_SLOTS, check_out_fits_use, field_in, in_memory
 
 
@@ -28,6 +29,7 @@ def _scanpy_pp(adata: ad.AnnData, use: LayerAcc | MultiAcc | GraphAcc, name: str
     return y if isinstance(x, np.ndarray) else y.asformat(x.format)  # scanpy makes CSC into CSR
 
 
+@representations(accepts={"use": {"memory"}}, produces={"out": "memory"})
 @step(
     "scanpy:normalize_total",
     reads={"adata": ["use"]},
@@ -64,6 +66,7 @@ def normalize_total(
     return {"out": _scanpy_pp(adata, use, "normalize_total", target_sum=target_sum)}
 
 
+@representations(accepts={"use": {"memory"}}, produces={"out": "memory"})
 @step(
     "scanpy:log1p",
     reads={"adata": ["use"]},

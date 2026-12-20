@@ -19,6 +19,43 @@ A field of an AnnData is named by a JSON list: `[obsm, pca]`, `[obs, drug]` for 
 - A mask is an `obs` or `var` field of numpy dtype `bool`. A step taking one refuses anything else, pandas' nullable
   `boolean` included; the planner does not check it.
 
+## Checking representations before a run
+
+`annchain check` and `annchain chain` run preflight automatically, including for inline steps. In Python, pass
+`preflight=annchain.preflight` to `Plan.check`, `Plan.run`, `Chain.check` or `Chain.run`.
+
+Preflight follows array fields from a load or a supplied AnnData to the steps that read them.
+It distinguishes `memory` (NumPy or SciPy sparse), `lazy` (Dask) and `backed` (on disk). For example,
+`select_fields` preserves these representations while `select` brings arrays into memory.
+
+Step authors can declare what an array parameter accepts and what a write produces.
+
+```python
+import anndata as ad
+import numpy as np
+from annchain import representations
+from annchain_core import step
+from anndata.acc import LayerAcc
+from scipy.sparse import issparse
+
+
+@representations(accepts={"use": {"memory"}}, produces={"out": "memory"})
+@step("example:double", reads={"adata": ["use"]}, writes={"adata": ["out"]})
+def double(adata: ad.AnnData, *, use: LayerAcc, out: LayerAcc):
+    x = adata[use]
+    if not isinstance(x, np.ndarray) and not issparse(x):
+        raise TypeError("double requires an in-memory array")
+    return {"out": x * 2}
+```
+
+`accepts` names parameters in `reads`. A list of individual fields applies the check to each field,
+including each member of a collection. `produces` names parameters in `writes` or a new output whose
+arrays all have the same representation. Omit a declaration when the representation is unknown.
+
+Preflight rejects only known conflicts. It skips whole-object and whole-slot reads and avoids inspecting
+views or backed AnnData objects that could load data. Unknown writes stay unknown even under a lazy load
+prefix. Keep runtime checks for the actual values, including dtype, sparsity and chunk requirements.
+
 ## Working with borrowed fields
 
 Run registered steps in a plan. Writes stay local to that run. Use `returns={"cells": None}` for the complete

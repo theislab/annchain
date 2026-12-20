@@ -1,0 +1,120 @@
+import anndata as ad
+import dask.array as da
+import numpy as np
+import pytest
+from annchain_core import InputPaths, Plan, PlanError, get_step, step
+from anndata.acc import A, LayerAcc
+
+from annchain import concat, load, log1p, normalize_total, preflight, representations, select, select_fields, sort
+
+X = ("layers", None)
+
+
+def read(**params):
+    return {"step": load, "inputs": {"source": "raw"}, "outputs": {"adata": "cells"}, **params}
+
+
+def transform(use=X, name="cells", op=normalize_total):
+    return {"step": op, "inputs": {"adata": name}, "use": use, "out": ["layers", "norm"]}
+
+
+@pytest.mark.parametrize("op", [normalize_total, log1p])
+@pytest.mark.parametrize("mode", ["lazy", "backed"])
+def test_load_prefix_and_renamed_selection(base, op, mode):
+    pick = {"step": select_fields, "inputs": {"adata": "cells"}, "keep": [A.X]}
+    steps = [read(**{mode: [["layers"]]}), pick, transform(A.X, "selected", op)]
+    plan = Plan({"raw": InputPaths(base)}, steps)
+    plan.check()
+    with pytest.raises(PlanError, match=rf"step 3 .*{op.name}.*use .*selected.*{mode} from step 1 .*load.*memory"):
+        plan.run(preflight=preflight)
+
+
+def test_checks_only_the_requested_field_without_computing(adata):
+    adata.layers["counts"] = da.ones(adata.shape)
+    p = Plan({"cells": adata}, [transform(["layers", "counts"])])
+    with pytest.raises(PlanError, match="lazy from plan input"):
+        p.check(preflight=preflight)
+    Plan({"cells": adata}, [transform()]).check(preflight=preflight)
+    # Inspecting a view may read the parent.
+    Plan({"cells": adata[:5]}, [transform(["layers", "counts"])]).check(preflight=preflight)
+
+
+def test_decorated_write_supplies_a_representation(adata):
+    @representations(produces={"out": "lazy"})
+    @step("tests:defer", reads={"adata": [["layers", None]]}, writes={"adata": ["out"]})
+    def defer(adata: ad.AnnData, *, out: LayerAcc):
+        return {"out": da.from_array(adata.X)}
+
+    assert get_step("tests:defer") is defer
+    create = {"step": defer, "inputs": {"adata": "cells"}, "out": A.layers["new"]}
+    p = Plan({"cells": adata}, [create, transform(A.layers["new"])])
+    with pytest.raises(PlanError, match="lazy from step 1 .*tests:defer"):
+        p.check(preflight=preflight)
+
+
+def test_unknown_write_under_lazy_prefix_is_deferred(base):
+    @step("tests:unknown_mode", writes={"adata": ["out"]})
+    def unknown(adata: ad.AnnData, *, out: LayerAcc):
+        return {"out": np.ones(adata.shape)}
+
+    write = {"step": unknown, "inputs": {"adata": "cells"}, "out": ["layers", "new"]}
+    steps = [read(lazy=[["layers"]]), write, transform(["layers", "new"])]
+    Plan({"raw": InputPaths(base)}, steps).check(preflight=preflight)
+
+
+@pytest.mark.parametrize("op", [select, sort])
+def test_materialized_output_can_feed_memory_only_step(base, op):
+    middle = {"step": op, "inputs": {"adata": "cells"}}
+    if op is sort:
+        middle["by"] = [["obs", "drug"]]
+    result = next(iter(op.outputs))
+    steps = [read(lazy=[X]), middle, transform(name=result)]
+    Plan({"raw": InputPaths(base)}, steps).check(preflight=preflight)
+
+
+def test_backed_member_is_checked_only_when_read(base, adata):
+    join = {"step": concat, "inputs": {"parts": {"a": "cells", "b": "other"}}, "fields": [X]}
+    inputs = {"raw": InputPaths(base), "other": adata}
+    with pytest.raises(PlanError, match="concat.*cells.*backed"):
+        Plan(inputs, [read(backed=[X]), join]).check(preflight=preflight)
+    join["fields"] = [["obs", "drug"]]
+    Plan(inputs, [read(backed=[X]), join]).check(preflight=preflight)
+
+
+@pytest.mark.parametrize("options", [{"accepts": {"typo": {"lazy"}}}, {"produces": {"out": "typo"}}])
+def test_invalid_representation_declarations(options):
+    @step(f"tests:invalid_{next(iter(options))}", writes={"adata": ["out"]})
+    def invalid(adata: ad.AnnData, *, out: LayerAcc): ...
+
+    with pytest.raises(ValueError, match="invalid"):
+        representations(**options)(invalid)
+
+
+def test_new_output_is_checked_under_its_plan_name(adata):
+    @representations(produces={"result": "lazy"})
+    @step("tests:lazy_output", outputs={"result": (ad.AnnData, [["layers", None]])})
+    def create(adata: ad.AnnData):
+        return ad.AnnData(da.from_array(adata.X))
+
+    make = {"step": create, "inputs": {"adata": "input"}, "outputs": {"result": "cells"}}
+    with pytest.raises(PlanError, match="cells.*lazy from step 1"):
+        Plan({"input": adata}, [make, transform()]).check(preflight=preflight)
+
+
+def test_sort_into_a_target_feeds_backed_x_to_the_next_step(adata, tmp_path):
+    target = tmp_path / "sorted.zarr"
+    middle = {"step": sort, "inputs": {"adata": "cells"}, "by": [["obs", "drug"]], "target": target}
+    with pytest.raises(PlanError, match="backed from step 1 .*sort"):
+        Plan({"cells": adata}, [middle, transform(name="sorted")]).run(preflight=preflight)
+    assert not target.exists()
+
+
+def test_recreated_slot_forgets_dropped_fields(base):
+    @step("tests:new_layers", writes={"adata": [["layers"]]})
+    def create(adata: ad.AnnData):
+        return {X: np.ones(adata.shape)}
+
+    drop = {"step": select_fields, "inputs": {"adata": "cells"}, "drop": [["layers"]]}
+    add = {"step": create, "inputs": {"adata": "selected"}}
+    steps = [read(lazy=[X]), drop, add, {**transform(name="selected"), "out": ["obsm", "norm"]}]
+    Plan({"raw": InputPaths(base)}, steps).check(preflight=preflight)

@@ -19,6 +19,7 @@ from annchain_core.fields.utils import field_is_under_any, format_field
 from anndata.acc import AdRef, MapAcc, RefAcc
 from fast_array_utils import types as fau
 
+from annchain._preflight import representations
 from annchain._utils import (
     ARRAY_ENCODINGS,
     ARRAY_SLOTS,
@@ -47,6 +48,7 @@ def _select_axis(adata: ad.AnnData, axis: str, indexer: np.ndarray) -> ad.AnnDat
     return (adata[indexer] if axis == "obs" else adata[:, indexer]).to_memory(copy=True)
 
 
+@representations(produces={"selected": "memory"})
 @step(
     "anndata:select",
     reads={"adata": ["mask"]},
@@ -299,6 +301,7 @@ def _check_concat(fields: list[AdRef | RefAcc], label: str) -> None:
             raise ValueError(f"label would overwrite [obs, {label}] in fields")
 
 
+@representations(accepts={"fields": {"memory", "lazy"}})
 @step(
     "anndata:concat",
     reads={"parts": ["fields"]},
