@@ -73,7 +73,8 @@ def main(argv: list[str] | None = None) -> None:
                 raise SystemExit("--plan and --target choose in a chain file; inline steps are one plan")
             inputs = {k: yaml.safe_load(v) for k, v in _pairs(a.input, "--input").items()}
             if not a.file:  # STEP k=v ... then STEP k=v ...; a key naming one of the step's inputs binds it
-                steps, segment = [], []
+                inline: list[PlanStep] = []
+                segment: list[str] = []
                 for t in [*tokens, "then"]:
                     if t != "then":
                         segment.append(t)
@@ -85,9 +86,9 @@ def main(argv: list[str] | None = None) -> None:
                     pairs = {k: yaml.safe_load(v) for k, v in _pairs(kv, step_name).items()}
                     given = {k: v for k, v in pairs.items() if k in step_inputs}
                     params = {k: v for k, v in pairs.items() if k not in step_inputs}
-                    steps.append(PlanStep(step_name, inputs=given, params=params))
+                    inline.append(PlanStep(step_name, inputs=given, params=params))
                     segment = []
-                Plan.from_dict({"inputs": inputs, "steps": steps}, folder=Path.cwd()).run()
+                Plan.from_dict({"inputs": inputs, "steps": inline}, folder=Path.cwd()).run()
                 return
             chain = Chain.load(a.file)
             name = a.plan or (next(iter(chain.plans)) if len(chain.plans) == 1 else None)

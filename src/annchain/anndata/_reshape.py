@@ -34,7 +34,7 @@ from annchain._utils import mask as as_mask
 from annchain.anndata._io import AnnDataPaths, check_write, load_fields, write_store
 
 
-def _check_select(axis: str, names: Sequence[str] | None, mask: AdRef | None) -> None:
+def _check_select(axis: Literal["obs", "var"], names: Sequence[str] | None, mask: AdRef | None) -> None:
     if axis not in ("obs", "var"):
         raise ValueError(f"axis is obs or var, not {axis!r}")
     if isinstance(names, str):
@@ -58,7 +58,7 @@ def _select_axis(adata: ad.AnnData, axis: str, indexer) -> ad.AnnData:
 def select(
     adata: ad.AnnData,
     *,
-    axis: str = "obs",
+    axis: Literal["obs", "var"] = "obs",
     names: Sequence[str] | None = None,
     mask: AdRef | None = None,
     rename: Mapping[str, str] | None = None,
