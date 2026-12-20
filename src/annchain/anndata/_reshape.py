@@ -43,7 +43,7 @@ def _check_select(axis: Literal["obs", "var"], names: Sequence[str] | None, mask
     field_in("mask", mask, (axis,))
 
 
-def _select_axis(adata: ad.AnnData, axis: str, indexer) -> ad.AnnData:
+def _select_axis(adata: ad.AnnData, axis: str, indexer: np.ndarray) -> ad.AnnData:
     return (adata[indexer] if axis == "obs" else adata[:, indexer]).to_memory(copy=True)
 
 
@@ -95,7 +95,6 @@ def select(
         index = index.map(lambda n: rename.get(n, n))
         if len(repeats := sorted(set(index[index.duplicated()]) & set(rename.values()))) > 0:
             raise ValueError(f"rename makes {axis} names repeat: {repeats}")
-    keep: Any
     if mask is not None:
         keep = np.flatnonzero(as_mask(adata, mask))  # positions: names may repeat
     elif names is not None:
@@ -162,7 +161,7 @@ def select_fields(
     return adata
 
 
-def budget_bytes(budget: Any) -> int:
+def budget_bytes(budget: object) -> int:
     """``budget``, a size with units such as ``"256 MiB"``, in bytes; raises unless it is a positive size."""
     try:
         q = pint.Quantity(budget).to_root_units() if isinstance(budget, str) else None

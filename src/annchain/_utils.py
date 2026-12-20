@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Iterable
-from typing import Any
 
 import anndata as ad
 import numpy as np
@@ -64,12 +63,12 @@ def accessor(field: tuple) -> AdRef | RefAcc | MapAcc:
     return getattr(A, field[0])[field[1]] if len(field) == 2 else getattr(A, field[0])
 
 
-def is_backed(x: Any) -> bool:
+def is_backed(x: object) -> bool:
     """Whether ``x`` is an array left on disk: a zarr array or an AnnData sparse dataset."""
     return isinstance(x, fau.ZarrArray | fau.CSDataset)
 
 
-def kind(x: Any) -> str:
+def kind(x: object) -> str:
     """What ``x`` is, for a message: a dask array and a zarr array are both called ``Array``."""
     if isinstance(x, fau.DaskArray):
         return f"lazy, a dask array of {type(x._meta).__name__} blocks"
@@ -86,7 +85,7 @@ def in_memory(x: object, name: str, field: AdRef | RefAcc) -> np.ndarray | fau.C
     return x
 
 
-def check_positive_int(name: str, value: Any) -> None:
+def check_positive_int(name: str, value: object) -> None:
     """Raise unless ``value``, parameter ``name``, is a positive integer."""
     if isinstance(value, bool) or not isinstance(value, int | np.integer) or value <= 0:
         raise ValueError(f"{name} is a positive integer, got {value!r}")
@@ -124,7 +123,7 @@ def _array(a: np.ndarray) -> np.ndarray:
     return view
 
 
-def _element(value: Any) -> Any:
+def _element(value: object) -> object:
     """Share array storage, detaching AnnData view setters and Dask graph assignment."""
     if isinstance(value, np.ndarray):
         return _array(value)
@@ -143,7 +142,7 @@ def adata_fields(adata: ad.AnnData) -> Iterable[tuple]:
         yield from ((slot, key) for key in getattr(adata, slot).keys())
 
 
-def adata_elements(adata: ad.AnnData, slots: Iterable[str] = SLOTS[2:]) -> Iterable[tuple[tuple, Any]]:
+def adata_elements(adata: ad.AnnData, slots: Iterable[str] = SLOTS[2:]) -> Iterable[tuple[tuple, object]]:
     """Yield paths and values from the requested mappings, skipping axis columns by default."""
     for slot in slots:
         for key, value in getattr(adata, slot).items():
@@ -174,7 +173,7 @@ def project_fields(adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnD
                 out[accessor((slot, key))] = _element(value)  # type: ignore[index]
                 continue
             # deepcopy handles nested containers and cycles; arrays in it are replaced by shared views
-            memo: dict[int, Any] = {}
+            memo: dict[int, object] = {}
             seen = set()
             pending = [value]
             while pending:

@@ -6,6 +6,7 @@ import anndata as ad
 import numpy as np
 from annchain_core import step
 from anndata.acc import GraphAcc, LayerAcc, MultiAcc
+from fast_array_utils import types as fau
 
 from annchain._utils import ARRAY_SLOTS, check_out_fits_use, field_in, in_memory
 
@@ -16,7 +17,7 @@ def _check_use_out(use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc
     check_out_fits_use(use, out)
 
 
-def _scanpy_pp(adata: ad.AnnData, use: LayerAcc | MultiAcc | GraphAcc, name: str, **kwargs) -> Any:
+def _scanpy_pp(adata: ad.AnnData, use: LayerAcc | MultiAcc | GraphAcc, name: str, **kwargs) -> np.ndarray | fau.CSBase:
     """Scanpy's ``pp.{name}`` of ``use`` as float32, on a copy; sparse stays sparse, in its format."""
     import scanpy as sc
 
@@ -39,7 +40,7 @@ def normalize_total(
     use: LayerAcc | MultiAcc | GraphAcc,
     out: LayerAcc | MultiAcc | GraphAcc,
     target_sum: float = 1e4,
-) -> dict[str, Any]:
+) -> dict[str, np.ndarray | fau.CSBase]:
     """Each row scaled to ``target_sum`` total counts.
 
     scanpy's ``normalize_total``; sparse stays sparse, in its format.
@@ -74,7 +75,7 @@ def log1p(
     *,
     use: LayerAcc | MultiAcc | GraphAcc,
     out: LayerAcc | MultiAcc | GraphAcc,
-) -> dict[str, Any]:
+) -> dict[str, np.ndarray | fau.CSBase]:
     """``log(1 + x)``.
 
     scanpy's ``log1p``; sparse stays sparse, in its format.
