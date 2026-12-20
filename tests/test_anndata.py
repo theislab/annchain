@@ -34,14 +34,14 @@ def write(target, fields, obj="adata"):
     }
 
 
-@step("tests:add_picked", reads={"adata": [["obs", "drug"]]}, writes={"adata": ["out"]})
-def add_picked(adata: ad.AnnData, *, out: AdRef):
+@step("tests:picked", reads={"adata": [["obs", "drug"]]}, writes={"adata": ["out"]})
+def picked(adata: ad.AnnData, *, out: AdRef):
     """Whether each cell's drug is d0, as ``out``."""
     return {"out": (adata.obs["drug"] == "d0").to_numpy()}
 
 
 def mask(out="picked", obj="adata"):
-    return {"step": "tests:add_picked", "inputs": {"adata": obj}, "out": ["obs", out]}
+    return {"step": "tests:picked", "inputs": {"adata": obj}, "out": ["obs", out]}
 
 
 READERS = itertools.count()
