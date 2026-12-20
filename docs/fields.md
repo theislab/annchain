@@ -24,25 +24,43 @@ A field of an AnnData is named by a JSON list: `[obsm, pca]`, `[obs, drug]` for 
 Run registered steps in a plan. Writes stay local to that run. Use `returns={"cells": None}` for the complete
 result or `returns={"cells": [["obs", "expressed"]]}` for one column. Neither adds fields to the supplied AnnData.
 
-A step receives the selected fields together with `obs_names` and `var_names`. Preserve both axes and
-their order. To subset or reorder an axis, return a new AnnData as `anndata:select` and `anndata:sort` do.
+A step gets a private AnnData with the selected fields, `obs_names` and `var_names`. Adding, deleting or
+replacing fields there stays local. Only declared writes and outputs that the step returns reach the plan.
+For example, assigning `adata.X = adata.X * 2` replaces X locally. `adata.X *= 2` can mutate borrowed data
+and is forbidden. Preserve both axes and their order. To subset or reorder an axis, return a new AnnData
+as `anndata:select` and `anndata:sort` do.
 
-A step borrows every field it reads, even at its last use. For example, returning `{"out": adata[use]}`
-with `use=A.X` and `out=A.layers["counts"]` can leave the layer sharing the caller’s X after the engine
-drops X. A later step must still copy before changing the layer.
-A read of `[layers]` keeps all layers, including X. See the
-[execution rules](https://github.com/theislab/annchain-core/blob/main/docs/spec.md#36-execution-state-and-memory).
+`anndata:select_fields` receives the fields named by `keep`, removes any fields named by `drop` from its
+private AnnData and returns that object. If a step returns multiple AnnData outputs, each needs its own
+container. They can share array storage.
+
+### Can I reuse X as a layer without copying it?
+
+Yes. Returning `{"out": adata[use]}` with `use=A.X` and `out=A.layers["counts"]` can share the caller’s X.
+A read of `[layers]` keeps all layers, including X. Even if the engine later
+[drops X](https://github.com/theislab/annchain-core/blob/main/docs/spec.md#execution-state-and-memory),
+the layer can keep its buffers alive. Copy the layer before changing its data.
+
+### What can share storage?
 
 - NumPy arrays and SciPy sparse buffers normally share storage through read-only views. Copy a sparse matrix
   before sorting its indices. The handler copies masked and object arrays and preserves record array access.
-- The handler copies pandas frames and metadata containers, including those in `uns`. Numeric arrays inside
-  metadata can still share storage. Treat nested values as borrowed too.
+- `obs` and `var` have private DataFrames. With pandas 3, columns can share storage through copy-on-write.
+  On pandas 2 the handler copies selected columns eagerly.
+  Never write through `.array`, `.values` or a NumPy view of a borrowed column. Copy the column first.
+  Metadata containers in `uns` are copied, but numeric arrays inside them can still share storage.
 - Dask arrays share a graph. Copy a block inside a task before calling an in-place function on it.
   Other tasks can depend on the same block.
 - Backed arrays can refer to the source store. Never write through them, even if the backend allows it.
 
-A whole in-memory result preserves `.raw`. Reading the whole AnnData in a step, including loading a
-base with `fields=None`, fails if it has `.raw`. Select explicit fields or remove `.raw` from a private copy.
+### Why can a result include `.raw` when a step cannot read it?
+
+A whole result preserves the caller’s `.raw`. A step receives only fields the handler can select, and
+`.raw` is outside that set. Reading the whole AnnData, including loading a base with `fields=None`,
+therefore fails if `.raw` is present. Select explicit fields or remove `.raw` from a private copy.
+
+Planning catches this for existing files. For objects supplied by the caller or produced by earlier
+steps, the handler checks when it builds the step’s selection.
 
 ## Bases and stores
 

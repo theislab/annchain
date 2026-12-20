@@ -137,14 +137,17 @@ def _element(value: Any) -> Any:
     return value
 
 
-def adata_fields(adata: ad.AnnData) -> dict[tuple, Any]:
-    """The elements of an AnnData keyed by their field paths."""
-    out: dict[tuple, Any] = {
-        (df, c): getattr(adata, df)[c] for df in ("obs", "var") for c in getattr(adata, df).columns
-    }
-    for slot in SLOTS[2:]:
-        out |= {(slot, k): v for k, v in getattr(adata, slot).items()}
-    return out
+def adata_fields(adata: ad.AnnData) -> Iterable[tuple]:
+    """The field names, without retrieving columns or arrays."""
+    for slot in SLOTS:
+        yield from ((slot, key) for key in getattr(adata, slot).keys())
+
+
+def adata_elements(adata: ad.AnnData, slots: Iterable[str] = SLOTS[2:]) -> Iterable[tuple[tuple, Any]]:
+    """Yield paths and values from the requested mappings, skipping axis columns by default."""
+    for slot in slots:
+        for key, value in getattr(adata, slot).items():
+            yield (slot, key), value
 
 
 def project_fields(adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnData:
@@ -155,15 +158,18 @@ def project_fields(adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnD
 
     def frame(slot: str) -> pd.DataFrame:
         df = getattr(adata, slot)
-        if paths is None or (slot,) in paths:
-            return df.copy()
-        return df[[c for c in df.columns if wanted((slot, c))]].copy()
+        if paths is not None and (slot,) not in paths:
+            df = df[[c for c in df.columns if wanted((slot, c))]]
+        # pandas 3 isolates ordinary frame edits with copy-on-write.
+        return df.copy(deep=pd.__version__.startswith("2."))
 
     out = ad.AnnData(obs=frame("obs"), var=frame("var"), raw=adata.raw if paths is None else None)
     for slot in SLOTS[2:]:
-        for key, value in getattr(adata, slot).items():
+        mapping = getattr(adata, slot)
+        for key in mapping:
             if not wanted((slot, key)):
                 continue
+            value = mapping[key]
             if slot != "uns":
                 out[accessor((slot, key))] = _element(value)  # type: ignore[index]
                 continue
@@ -191,7 +197,7 @@ class AnnDataFieldHandler:
 
     field_types = (AdRef, RefAcc, MapAcc)
 
-    def parse(self, field: Any) -> AdRef | RefAcc | MapAcc:
+    def parse(self, field: object) -> AdRef | RefAcc | MapAcc:
         if isinstance(field, self.field_types):
             tuple_path(field)  # refuses what is not a field or a slot, such as A.obsm["pca"][:, 0]
             return field
@@ -210,7 +216,7 @@ class AnnDataFieldHandler:
             raise ValueError(RAW_ERROR)
         return project_fields(adata, fields)
 
-    def put(self, adata: ad.AnnData, field: tuple | AdRef | RefAcc, element: Any) -> None:
+    def put(self, adata: ad.AnnData, field: tuple | AdRef | RefAcc, element: object) -> None:
         adata[self.parse(field)] = element  # type: ignore[index]
 
 
