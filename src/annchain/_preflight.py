@@ -87,7 +87,7 @@ class _Arrays:
     fields: dict[tuple, tuple[Mode | None, str]] = field(default_factory=dict)
 
     def source(self, path: tuple) -> tuple[Mode | None, str]:
-        for prefix in (path, path[:1], ()):
+        for prefix in (path, path[:1]):
             if prefix in self.fields:
                 return self.fields[prefix]
         # Accessing a view or a backed AnnData can read data. Leave those checks to the step.
@@ -105,24 +105,25 @@ class _Arrays:
 
 def _output(call: PlanStep, bound: BoundStep, arrays: dict[str, _Arrays], origin: str, mode: Mode | None) -> _Arrays:
     """Infer a new object's array modes when they depend on parameters or an input."""
-    if bound.name == "anndata:load":
-        result = _Arrays(fields={(): ("memory", origin)})
-        for path in _paths(bound, "lazy"):
-            result.fields[path] = "lazy", origin
-        for path in _paths(bound, "backed"):
-            result.fields[path] = "backed", origin
-        return result
     if bound.name == "anndata:select_fields":
         src = call.inputs["adata"]
         assert isinstance(src, str)
         source = arrays[src]
         return _Arrays(source.value, source.fields.copy())
-    if bound.name == "anndata:sort":
-        if bound.targets:
-            # A stored DataFrame under obsm or varm is still read into memory.
-            return _Arrays(fields={(slot,): ("backed", origin) for slot in ("layers", "obsp", "varp")})
+    result = _Arrays()
+    if bound.name == "anndata:load":
         mode = "memory"
-    return _Arrays(fields={(): (mode, origin)})
+        for path in _paths(bound, "lazy"):
+            result.fields[path] = "lazy", origin
+        for path in _paths(bound, "backed"):
+            result.fields[path] = "backed", origin
+    elif bound.name == "anndata:sort":
+        mode = "backed" if bound.targets else "memory"
+    # Only default slots that always contain arrays. obsm and varm can hold DataFrames.
+    if mode is not None:
+        for slot in ("layers", "obsp", "varp"):
+            result.fields.setdefault((slot,), (mode, origin))
+    return result
 
 
 def preflight(plan: Plan, steps: Sequence[BoundStep]) -> None:
@@ -171,10 +172,11 @@ def preflight(plan: Plan, steps: Sequence[BoundStep]) -> None:
                             f"{origin}: {key} {format_field(path)} of {name!r} is {actual} from {source}, "
                             f"expected {' or '.join(sorted(allowed))}"
                         )
-                for path, produced in writes.items():
+                for path in writes:
                     if len(path) == 1:  # A new slot supersedes hints for fields dropped by select_fields.
                         for old in [f for f in fields if f[:1] == path]:
                             del fields[old]
+                for path, produced in writes.items():
                     fields[path] = produced, origin
 
         for out in bound.outputs:

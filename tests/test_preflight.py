@@ -3,9 +3,10 @@ from copy import deepcopy
 import anndata as ad
 import dask.array as da
 import numpy as np
+import pandas as pd
 import pytest
 from annchain_core import InputPaths, Plan, PlanError, get_step, step
-from anndata.acc import A, LayerAcc
+from anndata.acc import A, LayerAcc, MultiAcc
 
 from annchain import (
     SameRepresentationAs,
@@ -63,6 +64,21 @@ def test_decorated_write_supplies_a_representation(adata):
     p = Plan({"cells": adata}, [create, transform(A.layers["new"])])
     with pytest.raises(PlanError, match="lazy from step 1 .*tests:defer"):
         p.check(preflight=preflight)
+
+
+@pytest.mark.parametrize("slot_first", [False, True])
+def test_specific_write_keeps_its_mode_in_either_order(slot_first):
+    writes = [["layers"], "out"] if slot_first else ["out", ["layers"]]
+
+    @representations(produces={"out": "lazy"})
+    @step(f"tests:write_slot_first_{slot_first}", writes={"adata": writes})
+    def create(adata: ad.AnnData, *, out: LayerAcc):
+        return {"out": da.ones(adata.shape), ("layers", "other"): np.ones(adata.shape)}
+
+    write = {"step": create, "inputs": {"adata": "cells"}, "out": A.X}
+    consume = {**transform(), "out": ["obsm", "norm"]}
+    with pytest.raises(PlanError, match="lazy from step 1"):
+        Plan({"cells": ad.AnnData(shape=(2, 2))}, [write, consume]).check(preflight=preflight)
 
 
 @representations(produces={"out": SameRepresentationAs("use")})
@@ -140,6 +156,28 @@ def test_materialized_output_can_feed_memory_only_step(base, op):
     result = next(iter(op.outputs))
     steps = [read(lazy=[X]), middle, transform(name=result)]
     Plan({"raw": InputPaths(base)}, steps).check(preflight=preflight)
+
+
+@representations(accepts={"fields": {"lazy"}})
+@step("tests:lazy_or_metadata", reads={"adata": ["fields"]})
+def lazy_or_metadata(adata: ad.AnnData, *, fields: list[LayerAcc | MultiAcc]):
+    assert all(isinstance(adata[f], da.Array | pd.DataFrame) for f in fields)
+
+
+@pytest.mark.parametrize(("op", "name"), [(load, "cells"), (select, "selected"), (sort, "sorted")])
+def test_output_array_defaults_skip_dataframes(adata, tmp_path, op, name):
+    adata.obsm["meta"] = adata.obs.copy()
+    adata.varm["meta"] = adata.var.copy()
+    adata.write_zarr(path := tmp_path / "cells.zarr")
+    steps = [read(lazy=[X])]
+    fields = [["obsm", "meta"], ["varm", "meta"]]
+    if op is load:
+        fields.append(X)
+    else:
+        params = {"by": [["obs", "drug"]]} if op is sort else {}
+        steps.append({"step": op, "inputs": {"adata": "cells"}, **params})
+    steps.append({"step": lazy_or_metadata, "inputs": {"adata": name}, "fields": fields})
+    Plan({"raw": InputPaths(path)}, steps).run(preflight=preflight)
 
 
 def test_backed_member_is_checked_only_when_read(base, adata):

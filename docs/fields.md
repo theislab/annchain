@@ -65,7 +65,8 @@ so preflight catches a later `scanpy:log1p` reading it. If the source representa
 stays unknown. The declaration says nothing about shared storage or permission to mutate the input.
 
 Preflight rejects only known conflicts. It skips whole-object and whole-slot reads and avoids inspecting
-views or backed AnnData objects that could load data. Each step must still check its inputs at runtime,
+views or backed AnnData objects that could load data. An output’s default array representation doesn’t
+apply to `obsm` or `varm` entries because they can be DataFrames. Each step must still check its inputs at runtime,
 including representation, dtype, sparsity and chunk requirements.
 
 ## Working with borrowed fields
