@@ -46,13 +46,16 @@ def zarrs() -> Generator[None]:
         yield
 
 
-def _elements(g: Any) -> dict[tuple, Any]:
-    out: dict[tuple, Any] = {("layers", None): g["X"]} if "X" in g else {}
-    for df in ("obs", "var"):
-        out |= {(df, c): g[df][c] for c in (g[df].attrs.get("column-order", []) if df in g else [])}
-    for slot in SLOTS[2:]:
-        out |= {(slot, k): g[slot][k] for k in (g[slot].keys() if slot in g else [])}
-    return out
+def _elements(g: Any) -> Iterable[tuple[tuple, Any]]:
+    """Yield stored elements one at a time, keeping only the current slot open."""
+    if "X" in g:
+        yield ("layers", None), g["X"]
+    for slot in SLOTS:
+        if slot in g:
+            group = g[slot]
+            keys = group.attrs.get("column-order", []) if slot in ("obs", "var") else group.keys()
+            for key in keys:
+                yield (slot, key), group[key]
 
 
 def _length(elem: Any) -> int:
@@ -76,7 +79,7 @@ class _Stores:
     """A base and its stores: each field's store and encoding, from metadata."""
 
     def __init__(self, source: InputPaths) -> None:
-        self.base, *self.stores = source.paths
+        self.base, *stores = source.paths
         if self.base.suffix in H5:
             import h5py
 
@@ -85,27 +88,18 @@ class _Stores:
             opened = nullcontext(zarr.open_group(self.base, mode="r"))
         with opened as g:
             self.has_raw = "raw" in g and g["raw"].attrs.get("encoding-type") != "null"
-            self.where = {f: Stored(self.base, e.attrs.get("encoding-type")) for f, e in _elements(g).items()}
+            self.where = {f: Stored(self.base, e.attrs.get("encoding-type")) for f, e in _elements(g)}
             shape = _shape(g)
-        for s in self.stores:
+        for s in stores:
             g = zarr.open_group(s, mode="r")
             if (got := _shape(g)) != shape:
                 raise ValueError(
                     f"{s} has {got[0]} obs and {got[1]} var; its base {self.base} has {shape[0]} and {shape[1]}"
                 )
-            for f, e in _elements(g).items():
+            for f, e in _elements(g):
                 if f in self.where:
                     raise ValueError(f"{format_field(f)} is in both {self.where[f].path} and {s}")
                 self.where[f] = Stored(s, e.attrs.get("encoding-type"))
-
-    def selected(self, fields: Iterable[tuple] | None) -> dict[tuple, Stored]:
-        """The fields under ``fields`` (``None``: every field), with their store and encoding."""
-        if fields is None:
-            if self.has_raw:
-                raise ValueError(RAW_ERROR)
-            return dict(self.where)
-        fields = tuple(fields)
-        return {f: w for f, w in self.where.items() if field_is_under_any(f, fields)}
 
 
 class AnnDataPaths(InputPaths):
@@ -213,8 +207,10 @@ def load_fields(
         "lazy" if field_is_under_any(f, lazy_paths) else "backed" if field_is_under_any(f, backed_paths) else None
     )
     by_path: dict[Path, list[tuple]] = {}
-    selected = stores.selected(None if fields is None else map(tuple_path, fields))
-    for f, (where, encoding) in selected.items():  # refused before anything is read
+    selected = None if fields is None else tuple(map(tuple_path, fields))
+    for f, (where, encoding) in stores.where.items():
+        if selected is not None and not field_is_under_any(f, selected):
+            continue
         mode = mode_of(f)
         if mode is not None and (where.suffix in H5 or encoding not in ARRAY_ENCODINGS):
             store = "an h5ad file" if where.suffix in H5 else "a zarr store"
