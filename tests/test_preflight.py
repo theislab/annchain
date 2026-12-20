@@ -100,14 +100,35 @@ def test_same_representation_follows_memory_into_a_renamed_output(adata):
         Plan({"a": adata}, steps).check(preflight=preflight)
 
 
-def test_unknown_write_under_lazy_prefix_is_deferred(base):
-    @step("tests:unknown_mode", writes={"adata": ["out"]})
-    def unknown(adata: ad.AnnData, *, out: LayerAcc):
-        return {"out": np.ones(adata.shape)}
+@step("tests:plugin", reads={"adata": [X]}, writes={"adata": ["out"]}, outputs={"result": (ad.AnnData, [X])})
+def plugin(adata: ad.AnnData, *, out: LayerAcc, materialize: bool = False):
+    x = adata.X.compute() if materialize else adata.X
+    return {"out": x}, ad.AnnData(x)
 
-    write = {"step": unknown, "inputs": {"adata": "cells"}, "out": ["layers", "new"]}
-    steps = [read(lazy=[["layers"]]), write, alias(["layers", "new"]), transform(A.layers["alias"])]
-    Plan({"raw": InputPaths(base)}, steps).check(preflight=preflight)
+
+@pytest.mark.parametrize("materialize", [False, True])
+@pytest.mark.parametrize(
+    "downstream",
+    [[alias(["layers", "new"]), transform(A.layers["alias"], op=log1p)], [transform(name="result", op=log1p)]],
+    ids=["write", "output"],
+)
+def test_plugin_without_representations_defers_to_runtime(base, materialize, downstream):
+    write = {"step": plugin, "inputs": {"adata": "cells"}, "out": ["layers", "new"], "materialize": materialize}
+    steps = [read(lazy=[["layers"]]), write, *downstream]
+    plan = Plan({"raw": InputPaths(base)}, steps)
+    plan.check(preflight=preflight)
+    if materialize:
+        plan.run(preflight=preflight)
+    else:
+        with pytest.raises(TypeError, match="lazy.*in memory"):
+            plan.run(preflight=preflight)
+
+
+def test_plugin_preserves_known_representation_of_untouched_fields(base):
+    write = {"step": plugin, "inputs": {"adata": "cells"}, "out": ["layers", "new"]}
+    steps = [read(lazy=[X]), write, transform(op=log1p)]
+    with pytest.raises(PlanError, match="lazy from step 1"):
+        Plan({"raw": InputPaths(base)}, steps).check(preflight=preflight)
 
 
 @pytest.mark.parametrize("op", [select, sort])

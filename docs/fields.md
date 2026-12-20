@@ -28,6 +28,11 @@ Preflight follows array fields from a load or a supplied AnnData to the steps th
 It distinguishes `memory` (NumPy or SciPy sparse), `lazy` (Dask) and `backed` (on disk). For example,
 `select_fields` preserves these representations while `select` brings arrays into memory.
 
+Plugins can use `@step` without `@representations`. Preflight skips representation checks on their
+inputs and treats their writes and new outputs as unknown. Untouched fields keep their known
+representations. For example, if a plugin forwards a known lazy X to a new layer, `scanpy:log1p`
+rejects that layer at runtime. Preflight still catches `scanpy:log1p` reading X directly.
+
 Step authors can declare what an array parameter accepts and what a write produces.
 
 ```python
@@ -60,8 +65,8 @@ so preflight catches a later `scanpy:log1p` reading it. If the source representa
 stays unknown. The declaration says nothing about shared storage or permission to mutate the input.
 
 Preflight rejects only known conflicts. It skips whole-object and whole-slot reads and avoids inspecting
-views or backed AnnData objects that could load data. Unknown writes stay unknown even under a lazy load
-prefix. Keep runtime checks for the actual values, including dtype, sparsity and chunk requirements.
+views or backed AnnData objects that could load data. Each step must still check its inputs at runtime,
+including representation, dtype, sparsity and chunk requirements.
 
 ## Working with borrowed fields
 
