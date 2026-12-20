@@ -102,6 +102,7 @@ def test_same_representation_follows_memory_into_a_renamed_output(adata):
 
 @step("tests:plugin", reads={"adata": [X]}, writes={"adata": ["out"]}, outputs={"result": (ad.AnnData, [X])})
 def plugin(adata: ad.AnnData, *, out: LayerAcc, materialize: bool = False):
+    assert isinstance(adata.X, da.Array)
     x = adata.X.compute() if materialize else adata.X
     return {"out": x}, ad.AnnData(x)
 
