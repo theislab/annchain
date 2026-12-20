@@ -568,23 +568,64 @@ def test_a_dict_in_uns_that_holds_itself_is_copied(adata):
     assert given["self"] is given and given is not loop
 
 
-def test_concat_takes_a_dict_of_anndata(make):
-    joined = run_step(concat, {"a": make()[:30].copy(), "b": make()[30:50].copy()}, label="donor", index_unique="-")[
-        "adata"
-    ]
+@pytest.fixture
+def parts(adata):
+    return {"a": adata[:30].copy(), "b": adata[30:50].copy()}
+
+
+def test_concat_keeps_selected_fields_and_label(parts):
+    for part in parts.values():
+        part.obs["extra"] = 1
+        part.obsm["df"] = pd.DataFrame({"x": range(part.n_obs)}, index=part.obs_names)
+    joined = run_step(concat, parts, fields=[("obs", "drug"), ("obsm", "df")], label="donor")["adata"]
     assert joined.obs["donor"].value_counts().to_dict() == {"a": 30, "b": 20}
+    assert set(joined.obs) == {"drug", "donor"}
+    assert joined.X is None
+    assert joined.obsm["df"].shape == (50, 1)
 
 
-def test_a_collection_reads_a_field_of_every_member(make):
-    @step("tests:count_each", reads={"parts": [["obs", "x"]]})
-    def count_each(parts: dict[str, ad.AnnData]): ...
+def test_concat_checks_member_fields_and_downstream_steps(parts):
+    spec = {
+        "step": concat,
+        "inputs": {"parts": {"plate1": "a", "plate2": "b"}},
+        "fields": [["obs", "drug"]],
+        "label": "donor",
+    }
+    Plan(parts, [spec, mask()]).check()
+    with pytest.raises(PlanError, match="would overwrite.*donor"):
+        Plan(parts, [spec, mask("donor")]).check()
+    with pytest.raises(PlanError, match="reads.*layers"):
+        Plan(parts, [spec, reader()[0]]).check()
+    del parts["b"].obs["drug"]
+    with pytest.raises(PlanError, match="reads.*drug.*'b'"):
+        Plan(parts, [spec]).check()
 
-    a = make()[:30].copy()
-    a.obs["x"] = 1
-    with pytest.raises(PlanError, match=r"reads \['\[obs, x\]'\] of 'b'"):
-        run_step(count_each, {"a": a, "b": make()[30:50].copy()})
+
+def test_concat_requires_aligned_variables(parts):
+    parts["b"] = parts["b"][:, ::-1].copy()
+    with pytest.raises(ValueError, match="same var names in the same order"):
+        run_step(concat, parts, fields=[("layers", None)])
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [(2, 3), ("x", "y"), ("x", 1), (1, "x")],
+    ids=["width", "columns", "frame-array", "array-frame"],
+)
+def test_concat_refuses_incompatible_obsm(parts, left, right):
+    for part, columns in ((parts["a"], left), (parts["b"], right)):
+        part.obsm["coords"] = (
+            np.ones((part.n_obs, columns))
+            if isinstance(columns, int)
+            else pd.DataFrame({columns: 1}, index=part.obs_names)
+        )
+    with pytest.raises(ValueError, match="incompatible.*coords"):
+        run_step(concat, parts, fields=[("obsm", "coords")])
+
+
+def test_select_refuses_a_collection(parts):
     with pytest.raises(PlanError, match="'adata' is of type dict; the step takes anndata:anndata"):
-        run_step(select, {"a": a}, names=["c0"])
+        run_step(select, parts, names=["c0"])
 
 
 def test_sort_is_stable():
@@ -593,16 +634,18 @@ def test_sort_is_stable():
     assert list(run_step(sort, adata, by=[["obs", "g"]])["sorted"].obs_names) == ["b", "d", "a", "c"]
 
 
-def test_concat_keeps_what_every_member_has(make):
-    a, b = make()[:30].copy(), make()[30:50].copy()
-    for m in (a, b):
-        m.varm["loadings"] = np.arange(12.0).reshape(6, 2)
-        m.uns["kept"] = "same"
-    b.uns["dropped"] = "b only"
-    joined = run_step(concat, {"a": a, "b": b})["adata"]
-    assert list(joined.var["shared"]) == list(a.var["shared"])
-    np.testing.assert_array_equal(joined.varm["loadings"], a.varm["loadings"])
+def test_concat_keeps_selected_shared_annotations(parts):
+    for part in parts.values():
+        part.varm["loadings"] = np.arange(12.0).reshape(6, 2)
+        part.uns["kept"] = part.uns["dropped"] = "same"
+    fields = [("var", "shared"), ("varm", "loadings"), ("uns", "kept")]
+    joined = run_step(concat, parts, fields=fields)["adata"]
+    assert joined.var["shared"].equals(parts["a"].var["shared"])
+    np.testing.assert_array_equal(joined.varm["loadings"], parts["a"].varm["loadings"])
     assert dict(joined.uns) == {"kept": "same"}
+    parts["b"].var["shared"] = False
+    with pytest.raises(ValueError, match="lacks.*shared"):
+        run_step(concat, parts, fields=fields)
 
 
 @pytest.mark.parametrize("name", ["out.h5ad", "out.h5"])
@@ -616,22 +659,25 @@ def test_a_write_to_an_h5ad_target_is_refused(base, tmp_path, name):
 def test_concat_refuses_repeated_obs_names_unless_made_unique(make):
     parts = {"a": make()[:30].copy(), "b": make()[:30].copy()}
     with pytest.raises(ValueError, match=r"obs names repeat across parts, e.g. \['c0'.*index_unique"):
-        run_step(concat, parts)
-    assert run_step(concat, parts, index_unique="-")["adata"].obs_names.is_unique
+        run_step(concat, parts, fields=[("layers", None)])
+    assert run_step(concat, parts, fields=[("layers", None)], index_unique="-")["adata"].obs_names.is_unique
 
 
-def test_concat_takes_in_memory_and_lazy_members_not_backed_ones(base):
+def test_concat_checks_only_selected_arrays(base):
+    x = [("layers", None)]
+    drug = [("obs", "drug")]
+
     def part(**mode):
-        return run_step(load_step, InputPaths(base), fields=[("layers", None)], **mode)["adata"]
+        return run_step(load_step, InputPaths(base), fields=x + drug, **mode)["adata"]
 
-    lazy = {"a": part(lazy=[("layers", None)]), "b": part(lazy=[("layers", None)])}
-    assert isinstance(run_step(concat, lazy, index_unique="-")["adata"].X, da.Array)
+    lazy = {"a": part(lazy=x), "b": part(lazy=x)}
+    assert isinstance(run_step(concat, lazy, fields=x, index_unique="-")["adata"].X, da.Array)
+    mixed = {"a": part(backed=x), "b": part()}
     with pytest.raises(TypeError, match=r"\['\[a, layers, null\]'\] are backed"):
-        run_step(concat, {"a": part(backed=[("layers", None)]), "b": part()}, index_unique="-")
-    frames = {"a": part(), "b": part()}
-    for m in frames.values():
-        m.obsm["df"] = pd.DataFrame({"x": range(m.n_obs)}, index=m.obs_names)
-    assert run_step(concat, frames, index_unique="-")["adata"].obsm["df"].shape == (440, 1)
+        run_step(concat, mixed, fields=x, index_unique="-")
+    joined = run_step(concat, mixed, fields=drug, index_unique="-")["adata"]
+    assert joined.X is None
+    assert set(joined.obs) == {"drug", "part"}
 
 
 def test_loading_and_writing_need_no_extra(tmp_path):
