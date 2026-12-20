@@ -290,46 +290,63 @@ def _stream_rows(array: Any, rows: np.ndarray, budget: int) -> Any:
     return da.concatenate(blocks)
 
 
-def _check_concat(join: str) -> None:
-    if join not in ("inner", "outer"):
-        raise ValueError(f"join is inner or outer, not {join!r}")
+def _check_concat(fields: list[AdRef | RefAcc], label: str) -> None:
+    if not isinstance(label, str) or not label:
+        raise ValueError("label must be a nonempty obs column name")
+    for field in fields:
+        field_in("fields", field, ("obs", "obsm", "layers", "var", "varm", "varp", "uns"))
+        if tuple_path(field) == ("obs", label):
+            raise ValueError(f"label would overwrite [obs, {label}] in fields")
 
 
 @step(
     "anndata:concat",
-    outputs={"adata": ad.AnnData},  # its fields are known once it runs
+    reads={"parts": ["fields"]},
+    outputs={"adata": (ad.AnnData, ["fields", ("obs", "{label}")])},
     validate_params=_check_concat,
 )
 def concat(
     parts: dict[str, ad.AnnData],
     *,
+    fields: list[AdRef | RefAcc],
     label: str = "part",
-    join: Literal["inner", "outer"] = "inner",
     index_unique: str | None = None,
 ):
-    """The members stacked along obs, ``obs[label]`` naming each row's member.
+    """Stack selected fields along obs and record each row's member in ``obs[label]``.
 
-    anndata's ``concat``, with ``merge="same"`` and ``uns_merge="same"``: a var column, varm, varp or uns entry is kept
-    only if every member has it, with the same value. ``join="inner"`` keeps the variables and fields every member
-    has, ``"outer"`` all of them; ``index_unique`` joins a row's name and its member's key to make the names unique.
-    Without it, names repeated across members are refused.
+    Members must have the same var names in the same order. X, layers, obs and obsm stack by row.
+    Selected var columns, varm and varp must agree. AnnData merges uns recursively with ``uns_merge="same"``,
+    keeping matching entries. A missing result field is an error.
 
-    Arrays are in memory or lazy: backed members are refused.
+    Arrays can be in memory or lazy. Selected backed arrays are refused.
 
     Parameters
     ----------
+    fields
+        Fields to read from every member and keep in the result. Name individual fields such as
+        ``[layers, null]`` for X or ``[obs, drug]``. Whole slots and obsp are unsupported.
     label
-        The obs column naming each row's member.
-    join
-        ``inner`` keeps what every member has, ``outer`` everything.
+        New obs column naming each row's member. Must be distinct from the selected columns.
     index_unique
-        A separator joining a row's name and its member's key, such as ``"-"``.
+        Separator joining each row's name and member key, such as ``"-"``. Required for repeated names.
 
     Examples
     --------
-    - {step: "anndata:concat", inputs: {parts: {plate1: p1, plate2: p2}}, label: plate, index_unique: "-"}
-    - {step: "anndata:concat", inputs: {parts: {ctrl: c, treated: t}}, join: outer}
+    - {step: "anndata:concat", inputs: {parts: {ctrl: c, treated: t}}, fields: [[layers, null]], label: group}
+    - {step: "anndata:concat", inputs: {parts: {a: a, b: b}}, fields: [[obs, drug], [obsm, spatial]], index_unique: "-"}
     """
+    first = next(iter(parts.values()))
+    for key, part in parts.items():
+        if not part.var_names.equals(first.var_names):
+            raise ValueError(f"{key!r} must have the same var names in the same order as the first member")
+        for name, value in part.obsm.items():
+            ref = first.obsm[name]
+            if isinstance(ref, pd.DataFrame):
+                compatible = isinstance(value, pd.DataFrame) and ref.columns.equals(value.columns)
+            else:
+                compatible = not isinstance(value, pd.DataFrame) and value.shape[1:] == ref.shape[1:]
+            if not compatible:
+                raise ValueError(f"{key!r} has incompatible dimensions or columns for [obsm, {name}]")
     backed = [format_field((k, *f)) for k, p in parts.items() for f, x in adata_elements(p) if is_backed(x)]
     if len(backed) > 0:
         raise TypeError(f"{backed} are backed; concat takes members in memory or lazy")
@@ -337,4 +354,4 @@ def concat(
     if index_unique is None and not names.is_unique:
         repeated = list(names[names.duplicated()].unique()[:3])
         raise ValueError(f"obs names repeat across parts, e.g. {repeated}; make them unique with index_unique='-'")
-    return ad.concat(parts, label=label, join=join, index_unique=index_unique, merge="same", uns_merge="same")
+    return ad.concat(parts, label=label, index_unique=index_unique, merge="same", uns_merge="same")

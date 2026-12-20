@@ -190,7 +190,12 @@ BOUND = {
         "a sort into a target orders cells",
     ),
     "sort into an h5ad": ("anndata:sort", {"by": [["obs", "g"]], "target": "s.h5ad"}, ValueError, "zarr store, not"),
-    "a left join": ("anndata:concat", {"join": "left"}, ValueError, "join is inner or outer"),
+    "concat prefix": ("anndata:concat", {"fields": [["obs"]]}, ValueError, "fields is one field"),
+    "concat pairwise": ("anndata:concat", {"fields": [["obsp", "d"]]}, ValueError, "fields is one field"),
+    "concat collision": ("anndata:concat", {"fields": [["obs", "part"]]}, ValueError, "label would overwrite"),
+    "concat null label": ("anndata:concat", {"fields": [], "label": None}, ValueError, "label must be"),
+    "concat without fields": ("anndata:concat", {}, TypeError, "needs the parameters"),
+    "concat join": ("anndata:concat", {"fields": [], "join": "outer"}, TypeError, "takes no parameter"),
 }
 
 

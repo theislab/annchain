@@ -568,11 +568,38 @@ def test_a_dict_in_uns_that_holds_itself_is_copied(adata):
     assert given["self"] is given and given is not loop
 
 
-def test_concat_takes_a_dict_of_anndata(make):
-    joined = run_step(concat, {"a": make()[:30].copy(), "b": make()[30:50].copy()}, label="donor", index_unique="-")[
-        "adata"
-    ]
-    assert joined.obs["donor"].value_counts().to_dict() == {"a": 30, "b": 20}
+def test_concat_declares_selected_fields_and_label(make):
+    a, b = make()[:30].copy(), make()[30:50].copy()
+    a.obs["extra"] = 1
+    inputs = {"a": a, "b": b}
+    spec = {
+        "step": concat,
+        "inputs": {"parts": {"plate1": "a", "plate2": "b"}},
+        "fields": [["obs", "drug"]],
+        "label": "donor",
+    }
+    plan = Plan(inputs, [spec, mask()], returns={"adata": None})
+    joined = plan.run()["adata"]
+    assert joined.obs["donor"].value_counts().to_dict() == {"plate1": 30, "plate2": 20}
+    assert set(joined.obs) == {"drug", "donor", "picked"}
+    assert joined.X is None
+    with pytest.raises(PlanError, match="would overwrite.*donor"):
+        Plan(inputs, [spec, mask("donor")]).check()
+    with pytest.raises(PlanError, match="reads.*layers"):
+        Plan(inputs, [spec, reader()[0]]).check()
+    del b.obs["drug"]
+    with pytest.raises(PlanError, match="reads.*drug.*'b'"):
+        Plan(inputs, [spec]).check()
+
+
+def test_concat_requires_aligned_variables_and_embeddings(make):
+    a, b = make()[:30].copy(), make()[30:50].copy()
+    with pytest.raises(ValueError, match="same var names in the same order"):
+        run_step(concat, {"a": a, "b": b[:, ::-1].copy()}, fields=[("layers", None)])
+    a.obsm["coords"] = np.ones((30, 2))
+    b.obsm["coords"] = np.ones((20, 3))
+    with pytest.raises(ValueError, match="incompatible.*coords"):
+        run_step(concat, {"a": a, "b": b}, fields=[("obsm", "coords")])
 
 
 def test_a_collection_reads_a_field_of_every_member(make):
@@ -593,16 +620,20 @@ def test_sort_is_stable():
     assert list(run_step(sort, adata, by=[["obs", "g"]])["sorted"].obs_names) == ["b", "d", "a", "c"]
 
 
-def test_concat_keeps_what_every_member_has(make):
+def test_concat_keeps_selected_shared_annotations(make):
     a, b = make()[:30].copy(), make()[30:50].copy()
     for m in (a, b):
         m.varm["loadings"] = np.arange(12.0).reshape(6, 2)
         m.uns["kept"] = "same"
     b.uns["dropped"] = "b only"
-    joined = run_step(concat, {"a": a, "b": b})["adata"]
+    fields = [("var", "shared"), ("varm", "loadings"), ("uns", "kept")]
+    joined = run_step(concat, {"a": a, "b": b}, fields=fields)["adata"]
     assert list(joined.var["shared"]) == list(a.var["shared"])
     np.testing.assert_array_equal(joined.varm["loadings"], a.varm["loadings"])
     assert dict(joined.uns) == {"kept": "same"}
+    b.var["shared"] = False
+    with pytest.raises(ValueError, match="lacks.*shared"):
+        run_step(concat, {"a": a, "b": b}, fields=fields)
 
 
 @pytest.mark.parametrize("name", ["out.h5ad", "out.h5"])
@@ -616,8 +647,8 @@ def test_a_write_to_an_h5ad_target_is_refused(base, tmp_path, name):
 def test_concat_refuses_repeated_obs_names_unless_made_unique(make):
     parts = {"a": make()[:30].copy(), "b": make()[:30].copy()}
     with pytest.raises(ValueError, match=r"obs names repeat across parts, e.g. \['c0'.*index_unique"):
-        run_step(concat, parts)
-    assert run_step(concat, parts, index_unique="-")["adata"].obs_names.is_unique
+        run_step(concat, parts, fields=[("layers", None)])
+    assert run_step(concat, parts, fields=[("layers", None)], index_unique="-")["adata"].obs_names.is_unique
 
 
 def test_concat_takes_in_memory_and_lazy_members_not_backed_ones(base):
@@ -625,13 +656,18 @@ def test_concat_takes_in_memory_and_lazy_members_not_backed_ones(base):
         return run_step(load_step, InputPaths(base), fields=[("layers", None)], **mode)["adata"]
 
     lazy = {"a": part(lazy=[("layers", None)]), "b": part(lazy=[("layers", None)])}
-    assert isinstance(run_step(concat, lazy, index_unique="-")["adata"].X, da.Array)
+    assert isinstance(run_step(concat, lazy, fields=[("layers", None)], index_unique="-")["adata"].X, da.Array)
     with pytest.raises(TypeError, match=r"\['\[a, layers, null\]'\] are backed"):
-        run_step(concat, {"a": part(backed=[("layers", None)]), "b": part()}, index_unique="-")
+        run_step(
+            concat, {"a": part(backed=[("layers", None)]), "b": part()}, fields=[("layers", None)], index_unique="-"
+        )
     frames = {"a": part(), "b": part()}
     for m in frames.values():
         m.obsm["df"] = pd.DataFrame({"x": range(m.n_obs)}, index=m.obs_names)
-    assert run_step(concat, frames, index_unique="-")["adata"].obsm["df"].shape == (440, 1)
+    assert run_step(concat, frames, fields=[("obsm", "df")], index_unique="-")["adata"].obsm["df"].shape == (440, 1)
+    frames["b"].obsm["df"].columns = ["y"]
+    with pytest.raises(ValueError, match="incompatible.*df"):
+        run_step(concat, frames, fields=[("obsm", "df")], index_unique="-")
 
 
 def test_loading_and_writing_need_no_extra(tmp_path):
