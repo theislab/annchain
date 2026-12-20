@@ -103,8 +103,11 @@ class _Arrays:
         if isinstance(value, ad.AnnData) and not value.is_view and not value.isbacked:
             x = getattr(value, path[0])[path[1]]
             if self.sorted_at is not None:
-                # Sorting into a store backs numeric arrays, but string arrays come back in memory.
-                if isinstance(x, np.ndarray | fau.CSBase) and x.dtype.kind in "biufc":
+                # Numeric arrays are backed after sorting. Other encodings can be read into memory.
+                if (
+                    isinstance(x, np.ndarray | fau.CSBase | fau.DaskArray | fau.ZarrArray | fau.CSDataset)
+                    and x.dtype.kind in "biufc"
+                ):
                     return "backed", self.sorted_at
                 return None, self.sorted_at
             if isinstance(x, fau.DaskArray):

@@ -814,20 +814,26 @@ def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, mak
     assert memory.obs["expressed"].all() and memory.n_obs == (np.diff(adata.X.indptr) > 0).sum()
 
 
-@pytest.mark.parametrize(
-    ("mode", "message"),
-    [
-        ({"lazy": [["layers", None]]}, r"\[layers, null\] is lazy, a dask array"),
-        ({"backed": [["obsp", "g"]]}, r"\[obsp, g\] is backed, a \w*CSRDataset"),
-    ],
-    ids=["lazy-X", "backed-obsp"],
-)
-def test_a_sort_into_a_target_refuses_lazy_fields_and_backed_obsp(tmp_path, make_tissue, mode, message):
+def test_a_sort_into_a_target_reorders_lazy_arrays(tmp_path, make_tissue):
+    adata = make_tissue()
+    adata.obs["expressed"] = np.diff(adata.X.indptr) > 0
+    adata.obsp["g"] = sp.diags(np.arange(adata.n_obs, dtype=float), format="csr")
+    adata.write_zarr(store := tmp_path / "t.zarr")
+    inputs = {"t": InputPaths(store)}
+    expected = Plan(inputs, _chain("t"), returns={"sorted": None}).run()["sorted"]
+    steps = _chain("t", tmp_path / "sorted.zarr", lazy=[["layers", None], ["obsm", "spatial"], ["obsp", "g"]])
+    actual = Plan(inputs, steps, returns={"sorted": None}).run()["sorted"]
+    assert (actual.X.to_memory() != expected.X).nnz == 0
+    np.testing.assert_array_equal(actual.obsm["spatial"][...], expected.obsm["spatial"])
+    assert (actual.obsp["g"].to_memory() != expected.obsp["g"]).nnz == 0
+
+
+def test_a_sort_into_a_target_refuses_backed_obsp(tmp_path, make_tissue):
     adata = make_tissue()
     adata.obsp["g"] = sp.random(adata.n_obs, adata.n_obs, density=0.01, format="csr", random_state=0)
     adata.write_zarr(store := tmp_path / "t.zarr")
     steps = [
-        {"step": "anndata:load", "inputs": {"source": "t"}, **mode},
+        {"step": "anndata:load", "inputs": {"source": "t"}, "backed": [["obsp", "g"]]},
         {
             "step": "anndata:sort",
             "inputs": {"adata": "adata"},
@@ -835,7 +841,7 @@ def test_a_sort_into_a_target_refuses_lazy_fields_and_backed_obsp(tmp_path, make
             "target": str(tmp_path / "s.zarr"),
         },
     ]
-    with pytest.raises(TypeError, match=message):
+    with pytest.raises(TypeError, match=r"\[obsp, g\] is backed, a \w*CSRDataset"):
         Plan({"t": InputPaths(store)}, steps).run()
     assert not (tmp_path / "s.zarr").exists()
 

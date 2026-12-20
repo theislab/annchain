@@ -30,8 +30,8 @@ It distinguishes `memory` (NumPy or SciPy sparse), `lazy` (Dask) and `backed` (o
 
 Plugins can use `@step` without `@representations`. Preflight skips representation checks on their
 inputs and treats their writes and new outputs as unknown. Untouched fields keep their known
-representations. For example, if a plugin forwards a known lazy X to a new layer, `scanpy:log1p`
-rejects that layer at runtime. Preflight still catches `scanpy:log1p` reading X directly.
+representations. For example, if a plugin forwards a backed X to a new layer, `scanpy:log1p`
+rejects that layer at runtime. Preflight still catches `scanpy:log1p` reading backed X directly.
 
 Step authors can declare what an array parameter accepts and what a write produces.
 
@@ -58,11 +58,13 @@ Plugin declarations apply only to individual array fields. `accepts` names param
 A list checks each named array for every member of a collection. `produces` names a write parameter
 or a new output, using distinct names for each. A new output’s mode applies only to arrays listed
 individually in its field declaration. Whole-slot writes stay unknown. A step can still declare
-the mode of a specific field it writes in that slot.
+the mode of a specific field it writes in that slot. Declaring a mode for a list of writes promises
+that every named field is an array. Use a separate parameter for metadata.
 
-`SameRepresentationAs("use")` follows a single field read from one input. If `use` is lazy, `out` is lazy too,
-so preflight catches a later `scanpy:log1p` reading it. If the source representation is unknown, the result
-stays unknown. The declaration says nothing about shared storage or permission to mutate the input.
+`SameRepresentationAs("use")` follows a single field read from one input. Both `scanpy:normalize_total`
+and `scanpy:log1p` use this rule. They accept NumPy or SciPy arrays in memory or as Dask blocks.
+Lazy input gives lazy float32 output. If the source representation is unknown, the result stays
+unknown. The declaration says nothing about shared storage or permission to mutate the input.
 
 Preflight rejects only known conflicts. It skips whole-object and whole-slot reads and avoids inspecting
 views or backed AnnData objects that could load data. An output’s default array representation doesn’t
@@ -132,8 +134,9 @@ holds the obs and var names, so it can also be read as a base.
   For example, a later plan can load `[cells.zarr, pca.zarr]` to read the original X and a saved `[obsm, pca]` together.
 
 - `anndata:select` and `anndata:sort` without a `target` make their output in memory.
-  `anndata:sort` with a `target` streams the sorted cells into a zarr store. Numeric arrays are backed
-  and string arrays return in memory. Preflight defers the check when the storage encoding is uncertain.
+  With a `target`, `anndata:sort` reorders Dask arrays lazily and computes them when writing the zarr
+  store. The `budget` controls reads of backed arrays. Dask uses its own chunks. Fields encoded as
+  `array`, `csr_matrix` or `csc_matrix` return backed. Fields encoded as `string-array` return in memory.
 
 - Each step says whether it takes a field in memory, lazy or backed, and refuses the others before computing.
   For a step that takes a field only in memory, load that field without `lazy` or `backed`.

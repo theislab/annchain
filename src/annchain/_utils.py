@@ -75,16 +75,6 @@ def kind(x: object) -> str:
     return f"backed, a {type(x).__name__}" if is_backed(x) else f"a {type(x).__name__}"
 
 
-def in_memory(x: object, name: str, field: AdRef | RefAcc) -> np.ndarray | fau.CSBase:
-    """``x``, the element of parameter ``name``, ``field``, if it is a numpy array or a SciPy sparse matrix; else raise."""
-    if not isinstance(x, np.ndarray | fau.CSBase):
-        raise TypeError(
-            f"{name} {format_field(tuple_path(field))} is {kind(x)}; this step takes it in memory "
-            "(load it without lazy or backed)"
-        )
-    return x
-
-
 def check_positive_int(name: str, value: object) -> None:
     """Raise unless ``value``, parameter ``name``, is a positive integer."""
     if isinstance(value, bool) or not isinstance(value, int | np.integer) or value <= 0:

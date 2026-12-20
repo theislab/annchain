@@ -5,11 +5,14 @@ from typing import Any
 import anndata as ad
 import numpy as np
 from annchain_core import step
+from annchain_core.fields.utils import format_field
 from anndata.acc import GraphAcc, LayerAcc, MultiAcc
 from fast_array_utils import types as fau
 
-from annchain._preflight import representations
-from annchain._utils import ARRAY_SLOTS, check_out_fits_use, field_in, in_memory
+from annchain._preflight import SameRepresentationAs, representations
+from annchain._utils import ARRAY_SLOTS, check_out_fits_use, field_in, kind, tuple_path
+
+type _Array = np.ndarray | fau.CSBase | fau.DaskArray
 
 
 def _check_use_out(use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc | GraphAcc) -> None:
@@ -18,18 +21,25 @@ def _check_use_out(use: LayerAcc | MultiAcc | GraphAcc, out: LayerAcc | MultiAcc
     check_out_fits_use(use, out)
 
 
-def _scanpy_pp(adata: ad.AnnData, use: LayerAcc | MultiAcc | GraphAcc, name: str, **kwargs) -> np.ndarray | fau.CSBase:
+def _scanpy_pp(adata: ad.AnnData, use: LayerAcc | MultiAcc | GraphAcc, name: str, **kwargs) -> _Array:
     """Scanpy's ``pp.{name}`` of ``use`` as float32, on a copy; sparse stays sparse, in its format."""
     import scanpy as sc
 
-    x = in_memory(adata[use], "use", use)
-    tmp = ad.AnnData(x.astype(np.float32))  # scanpy works in place, on this copy
+    x = adata[use]
+    if isinstance(x, fau.DaskArray) and isinstance(x._meta, np.ndarray | fau.CSBase):
+        # Dask astype can return x unchanged. Copy each block because sparse log1p can merge duplicates.
+        work = x.map_blocks(lambda block: block.astype(np.float32), dtype=np.float32)
+    elif isinstance(x, np.ndarray | fau.CSBase):
+        work = x.astype(np.float32)
+    else:
+        raise TypeError(f"use {format_field(tuple_path(use))} is {kind(x)}; expected NumPy or SciPy, in memory or lazy")
+    tmp = ad.AnnData(work)
     getattr(sc.pp, name)(tmp, **kwargs)
     y: Any = tmp.X
-    return y if isinstance(x, np.ndarray) else y.asformat(x.format)  # scanpy makes CSC into CSR
+    return y.asformat(x.format) if isinstance(x, fau.CSBase) else y  # scanpy makes CSC into CSR
 
 
-@representations(accepts={"use": {"memory"}}, produces={"out": "memory"})
+@representations(accepts={"use": {"memory", "lazy"}}, produces={"out": SameRepresentationAs("use")})
 @step(
     "scanpy:normalize_total",
     reads={"adata": ["use"]},
@@ -42,13 +52,13 @@ def normalize_total(
     use: LayerAcc | MultiAcc | GraphAcc,
     out: LayerAcc | MultiAcc | GraphAcc,
     target_sum: float = 1e4,
-) -> dict[str, np.ndarray | fau.CSBase]:
+) -> dict[str, _Array]:
     """Each row scaled to ``target_sum`` total counts.
 
     scanpy's ``normalize_total``; sparse stays sparse, in its format.
 
-    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (load it without
-    ``lazy`` or ``backed``). Writes float32.
+    Takes NumPy arrays or SciPy sparse matrices in memory or as Dask blocks. Writes float32.
+    Lazy input stays lazy. Load backed arrays with ``lazy`` before using this step.
 
     Parameters
     ----------
@@ -66,7 +76,7 @@ def normalize_total(
     return {"out": _scanpy_pp(adata, use, "normalize_total", target_sum=target_sum)}
 
 
-@representations(accepts={"use": {"memory"}}, produces={"out": "memory"})
+@representations(accepts={"use": {"memory", "lazy"}}, produces={"out": SameRepresentationAs("use")})
 @step(
     "scanpy:log1p",
     reads={"adata": ["use"]},
@@ -78,13 +88,13 @@ def log1p(
     *,
     use: LayerAcc | MultiAcc | GraphAcc,
     out: LayerAcc | MultiAcc | GraphAcc,
-) -> dict[str, np.ndarray | fau.CSBase]:
+) -> dict[str, _Array]:
     """``log(1 + x)``.
 
     scanpy's ``log1p``; sparse stays sparse, in its format.
 
-    Takes ``use`` in memory only, a numpy array or a SciPy sparse matrix; lazy or backed is refused (load it without
-    ``lazy`` or ``backed``). Writes float32.
+    Takes NumPy arrays or SciPy sparse matrices in memory or as Dask blocks. Writes float32.
+    Lazy input stays lazy. Load backed arrays with ``lazy`` before using this step.
 
     Parameters
     ----------
