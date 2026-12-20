@@ -19,25 +19,6 @@ A field of an AnnData is named by a JSON list: `[obsm, pca]`, `[obs, drug]` for 
 - A mask is an `obs` or `var` field of numpy dtype `bool`. A step taking one refuses anything else, pandas' nullable
   `boolean` included; the planner does not check it.
 
-## Stacking observations
-
-For `anndata:concat`, list the fields to keep once for the whole collection. For example, to keep X and
-the drug column from both plates and add their names in `obs["plate"]`, use this plan step.
-
-```yaml
-- step: anndata:concat
-  inputs: {parts: {plate1: p1, plate2: p2}}
-  fields: [[layers, null], [obs, drug]]
-  label: plate
-  index_unique: "-"
-```
-
-The planner checks each member for the requested fields and knows which fields later steps can read.
-Use individual fields such as `[obs, drug]` instead of whole slots such as `[obs]`. Other columns may differ
-between plates. The step checks that variable names and their order match when it runs.
-
-For older plans, remove `join` and supply `fields`. Align the variables before concatenating.
-
 ## Working with borrowed fields
 
 Run registered steps in a plan. Writes stay local to that run. Use `returns={"cells": None}` for the complete
