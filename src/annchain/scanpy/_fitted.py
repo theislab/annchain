@@ -111,7 +111,7 @@ def highly_variable_genes(
     """
     import scanpy as sc
 
-    x: Any = adata[use]
+    x = adata[use]
     if is_backed(x):
         raise TypeError(f"{format_field(tuple_path(use))} is backed; load it lazy, or into memory")
     rows = _fitted_rows(adata, mask_obs)
@@ -144,7 +144,7 @@ def pca(
     n_comps: int = 50,
     mask_var: AdRef | None = None,
     mask_obs: AdRef | None = None,
-) -> dict[str | tuple, Any]:
+) -> dict[str | tuple, np.ndarray | dict[str, np.ndarray]]:
     """Fit PCA on selected rows and project all rows.
 
     scanpy's PCA (``svd_solver="covariance_eigh"``, ``dtype="float64"``) of ``use`` over the ``mask_var`` columns,
