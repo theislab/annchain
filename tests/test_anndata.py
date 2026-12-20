@@ -777,7 +777,15 @@ def _chain(source: str, target=None, **load) -> list[dict]:
     ]
 
 
-def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, make_tissue, reads):
+@pytest.mark.parametrize(
+    "load",
+    [
+        {"backed": [["layers", None], ["layers", "counts"]]},
+        {"lazy": [["layers"], ["obsm", "spatial"], ["obsp", "graph"]]},
+    ],
+    ids=["backed", "lazy"],
+)
+def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, make_tissue, reads, load):
     adata = make_tissue()
     adata.layers["counts"] = adata.X.copy()
     adata.obsm["meta"] = pd.DataFrame({"depth": np.arange(adata.n_obs)}, index=adata.obs_names)
@@ -790,14 +798,11 @@ def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, mak
     memory = Plan({"t": InputPaths(store)}, _chain("t"), returns={"sorted": None}).run()["sorted"]
     target = tmp_path / "sorted.zarr"
     reads.clear()
-    streamed = Plan(
-        {"t": InputPaths(store)},
-        _chain("t", str(target), backed=[["layers", None], ["layers", "counts"]]),
-        returns={"sorted": None},
-    ).run()["sorted"]
+    streamed = Plan({"t": InputPaths(store)}, _chain("t", target, **load), returns={"sorted": None}).run()["sorted"]
     assert isinstance(streamed.X, ad.abc.CSRDataset)
-    for path in ("X/data", "layers/counts/data"):  # a block at a time, never all of it
-        assert 0 < max(n for p, n in reads if p == path) < adata.X.nnz
+    if "backed" in load:
+        for path in ("X/data", "layers/counts/data"):  # a block at a time, never all of it
+            assert 0 < max(n for p, n in reads if p == path) < adata.X.nnz
     assert (streamed.obs_names == memory.obs_names).all()
     pd.testing.assert_frame_equal(streamed.obs, memory.obs, check_index_type=False)
     assert (streamed.X.to_memory() != memory.X).nnz == 0
@@ -814,20 +819,12 @@ def test_a_sort_into_a_target_writes_what_the_in_memory_sort_makes(tmp_path, mak
     assert memory.obs["expressed"].all() and memory.n_obs == (np.diff(adata.X.indptr) > 0).sum()
 
 
-@pytest.mark.parametrize(
-    ("mode", "message"),
-    [
-        ({"lazy": [["layers", None]]}, r"\[layers, null\] is lazy, a dask array"),
-        ({"backed": [["obsp", "g"]]}, r"\[obsp, g\] is backed, a \w*CSRDataset"),
-    ],
-    ids=["lazy-X", "backed-obsp"],
-)
-def test_a_sort_into_a_target_refuses_lazy_fields_and_backed_obsp(tmp_path, make_tissue, mode, message):
+def test_a_sort_into_a_target_refuses_backed_obsp(tmp_path, make_tissue):
     adata = make_tissue()
     adata.obsp["g"] = sp.random(adata.n_obs, adata.n_obs, density=0.01, format="csr", random_state=0)
     adata.write_zarr(store := tmp_path / "t.zarr")
     steps = [
-        {"step": "anndata:load", "inputs": {"source": "t"}, **mode},
+        {"step": "anndata:load", "inputs": {"source": "t"}, "backed": [["obsp", "g"]]},
         {
             "step": "anndata:sort",
             "inputs": {"adata": "adata"},
@@ -835,7 +832,7 @@ def test_a_sort_into_a_target_refuses_lazy_fields_and_backed_obsp(tmp_path, make
             "target": str(tmp_path / "s.zarr"),
         },
     ]
-    with pytest.raises(TypeError, match=message):
+    with pytest.raises(TypeError, match=r"\[obsp, g\] is backed, a \w*CSRDataset"):
         Plan({"t": InputPaths(store)}, steps).run()
     assert not (tmp_path / "s.zarr").exists()
 

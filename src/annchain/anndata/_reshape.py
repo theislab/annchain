@@ -19,6 +19,7 @@ from annchain_core.fields.utils import field_is_under_any, format_field
 from anndata.acc import AdRef, MapAcc, RefAcc
 from fast_array_utils import types as fau
 
+from annchain._preflight import representations
 from annchain._utils import (
     ARRAY_ENCODINGS,
     ARRAY_SLOTS,
@@ -206,11 +207,11 @@ def sort(
     pandas' stable ``sort_values``: categorical columns sort in category order, missing values last. Only the rows (or
     columns) of the boolean ``mask`` are kept, as ``anndata:select`` then ``anndata:sort`` would; a mask selecting
     nothing is refused. With ``target``, the cells are written to that zarr store, as ``anndata:write`` writes, and
-    read back with every array backed, for data larger than memory. The result holds the same values with or without ``target``.
+    read back with dense and sparse arrays backed. Fields encoded as ``string-array`` return in memory.
 
     Without ``target``, takes fields in memory, lazy or backed, and the result is in memory: lazy and backed fields
-    are read. With ``target``, X, the layers and obsm are in memory or backed (dense or CSR); lazy X, layers and obsm
-    are refused (load them backed); obsp must be in memory; the result is backed. Dtypes are kept.
+    are read. With ``target``, Dask reorders lazy arrays before writing. X, layers and obsm can also
+    be backed (dense or CSR). Backed obsp is refused. Dtypes are kept.
 
     Parameters
     ----------
@@ -232,10 +233,10 @@ def sort(
     """
     if target is not None:
         for f, x in adata_elements(adata, ("layers", "obsm", "obsp")):
-            if isinstance(x, fau.DaskArray | fau.CSCDataset) or (f[0] == "obsp" and is_backed(x)):
+            if isinstance(x, fau.CSCDataset) or (f[0] == "obsp" and is_backed(x)):
                 raise TypeError(
-                    f"{format_field(f)} is {kind(x)}; a sort into a target copies X, layers and obsm in memory "
-                    "or backed as a dense array or CSR, and obsp in memory"
+                    f"{format_field(f)} is {kind(x)}; a sort into a target copies X, layers and obsm in memory, lazy "
+                    "or backed as a dense array or CSR, and obsp in memory or lazy"
                 )
     columns = [tuple_path(column) for column in by]
     axis = columns[0][0]
@@ -270,7 +271,7 @@ def sort(
 def _stream_rows(array: Any, rows: np.ndarray, budget: int) -> Any:
     """``array``'s ``rows``.
 
-    Indexed in memory, or, if backed, a dask array of blocks of about ``budget`` bytes, read when it is written.
+    Indexed directly, or, if backed, a dask array of blocks of about ``budget`` bytes, read when it is written.
     """
     if not is_backed(array):
         return array.iloc[rows] if isinstance(array, pd.DataFrame) else array[rows]
@@ -299,6 +300,7 @@ def _check_concat(fields: list[AdRef | RefAcc], label: str) -> None:
             raise ValueError(f"label would overwrite [obs, {label}] in fields")
 
 
+@representations(accepts={"fields": {"memory", "lazy"}})
 @step(
     "anndata:concat",
     reads={"parts": ["fields"]},

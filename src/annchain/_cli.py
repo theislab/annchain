@@ -13,6 +13,8 @@ from pathlib import Path
 import yaml
 from annchain_core import Chain, InputPaths, Plan, PlanError, PlanStep, get_step, installed_steps
 
+from annchain._preflight import preflight
+
 
 def _pairs(items: list[str], what: str) -> dict[str, str]:
     out = {}
@@ -60,7 +62,7 @@ def main(argv: list[str] | None = None) -> None:
                 raise SystemExit(e.args[0] if e.args else str(e)) from None
             print(json.dumps(bound, indent=2))
         elif a.command == "check":
-            for plan_name, steps in Chain.load(a.chain).check().items():
+            for plan_name, steps in Chain.load(a.chain).check(preflight=preflight).items():
                 for d in steps:
                     shown = {"plan": plan_name, "step": d["step"], "reads": d["reads"], "writes": d["writes"]}
                     print(json.dumps(shown))
@@ -88,7 +90,8 @@ def main(argv: list[str] | None = None) -> None:
                     params = {k: v for k, v in pairs.items() if k not in step_inputs}
                     inline.append(PlanStep(step_name, inputs=given, params=params))
                     segment = []
-                Plan.from_dict({"inputs": inputs, "steps": inline}, folder=Path.cwd()).run()
+                plan = Plan.from_dict({"inputs": inputs, "steps": inline}, folder=Path.cwd())
+                plan.run(preflight=preflight)
                 return
             chain = Chain.load(a.file)
             name = a.plan or (next(iter(chain.plans)) if len(chain.plans) == 1 else None)
@@ -97,7 +100,7 @@ def main(argv: list[str] | None = None) -> None:
             if name is not None:
                 if name not in chain.plans:
                     raise SystemExit(f"no plan {name!r}; the plans are {list(chain.plans)}")
-                plan: Plan = chain.plans[name]
+                plan = chain.plans[name]
                 if unknown := sorted(set(inputs) - set(plan.inputs)):
                     raise SystemExit(f"plan {name!r} has no inputs {unknown}; they are {list(plan.inputs)}")
                 for k, v in inputs.items():
@@ -119,7 +122,7 @@ def main(argv: list[str] | None = None) -> None:
                     for s, k in found:  # an overwrite target stays one
                         path = str(Path(new).resolve())
                         s.params[k] = {**s.params[k], "path": path} if isinstance(s.params[k], dict) else path
-            chain.run(only=a.plan)
+            chain.run(only=a.plan, preflight=preflight)
         else:
             print("\n".join(installed_steps()))
     except PlanError as e:

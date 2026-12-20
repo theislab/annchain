@@ -19,6 +19,7 @@ from anndata.acc import A, AdRef, GraphAcc, LayerAcc, MultiAcc
 from fast_array_utils import stats
 from fast_array_utils import types as fau
 
+from annchain._preflight import representations
 from annchain._utils import (
     check_positive_int,
     field_in,
@@ -65,6 +66,7 @@ def _check_hvg(use: LayerAcc, out: AdRef, n_top: int, flavor: str, mask_obs: AdR
         raise ValueError(f"flavor is one of {', '.join(HVG_FLAVORS)}, not {flavor!r}")
 
 
+@representations(accepts={"use": {"memory", "lazy"}})
 @step(
     "scanpy:highly_variable_genes",
     reads={"adata": ["use", "mask_obs", "batch"]},
@@ -130,6 +132,7 @@ def highly_variable_genes(
     return {"out": hvg["highly_variable"].to_numpy(dtype=bool)}
 
 
+@representations(produces={"out": "memory"})
 @step(
     "scanpy:pca",
     reads={"adata": ["use", "mask_var", "mask_obs"]},

@@ -9,6 +9,7 @@ AnnData; ``anndata:sort`` with a ``target`` writes sorted cells to a zarr store 
 field handler of ``anndata:anndata``. Run steps in a plan and request results with ``returns``.
 """
 
+from annchain._preflight import SameRepresentationAs, preflight, representations
 from annchain._utils import HANDLER
 from annchain.anndata import (
     concat,
@@ -28,6 +29,9 @@ from annchain.squidpy import (
 
 __all__ = [
     "HANDLER",
+    "SameRepresentationAs",
+    "preflight",
+    "representations",
     "highly_variable_genes",
     "log1p",
     "normalize_total",

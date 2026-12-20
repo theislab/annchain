@@ -19,6 +19,60 @@ A field of an AnnData is named by a JSON list: `[obsm, pca]`, `[obs, drug]` for 
 - A mask is an `obs` or `var` field of numpy dtype `bool`. A step taking one refuses anything else, pandas' nullable
   `boolean` included; the planner does not check it.
 
+## Checking representations before a run
+
+`annchain check` and `annchain chain` run preflight automatically, including for inline steps. In Python, pass
+`preflight=annchain.preflight` to `Plan.check`, `Plan.run`, `Chain.check` or `Chain.run`. A plan editor can
+call `plan.check(preflight=annchain.preflight)` and display `PlanError` without executing any steps.
+
+Preflight follows array fields from a load or a supplied AnnData to the steps that read them.
+It distinguishes `memory` (NumPy or SciPy sparse), `lazy` (Dask) and `backed` (on disk). For example,
+`select_fields` preserves these representations while `select` brings arrays into memory.
+A sort into a Zarr target returns known numeric arrays backed. Uncertain encodings are checked at runtime.
+
+Plugins can use `@step` without `@representations`. Preflight skips representation checks on their
+inputs and treats their writes and new outputs as unknown. Untouched fields keep their known
+representations. For example, if a plugin forwards a backed X to a new layer, `scanpy:log1p`
+rejects that layer at runtime. Preflight still catches `scanpy:log1p` reading backed X directly.
+
+Step authors can declare what an array parameter accepts and what a write produces.
+
+```python
+import anndata as ad
+import dask.array as da
+import numpy as np
+from annchain import SameRepresentationAs, representations
+from annchain_core import step
+from anndata.acc import LayerAcc
+from scipy.sparse import issparse
+
+
+@representations(accepts={"use": {"memory", "lazy"}}, produces={"out": SameRepresentationAs("use")})
+@step("example:double", reads={"adata": ["use"]}, writes={"adata": ["out"]})
+def double(adata: ad.AnnData, *, use: LayerAcc, out: LayerAcc):
+    x = adata[use]
+    if not isinstance(x, (np.ndarray, da.Array)) and not issparse(x):
+        raise TypeError("double requires an in-memory or Dask array")
+    return {"out": x * 2}
+```
+
+Plugin declarations apply only to individual array fields. `accepts` names parameters in `reads`.
+A list checks each named array for every member of a collection. `produces` names a write parameter
+or a new output, using distinct names for each. A new output’s mode applies only to arrays listed
+individually in its field declaration. Whole-slot writes stay unknown. A step can still declare
+the mode of a specific field it writes in that slot. Declaring a mode for a list of writes promises
+that every named field is an array. Use a separate parameter for metadata.
+
+`SameRepresentationAs("use")` follows a single field read from one input. Both `scanpy:normalize_total`
+and `scanpy:log1p` use this rule. They accept NumPy or SciPy arrays in memory or as Dask blocks.
+Lazy input gives lazy float32 output. If the source representation is unknown, the result stays
+unknown. The declaration says nothing about shared storage or permission to mutate the input.
+
+Preflight rejects only known conflicts. It skips whole-object and whole-slot reads and avoids inspecting
+views or backed AnnData objects that could load data. An output’s default array representation doesn’t
+apply to `obsm` or `varm` entries because they can be DataFrames. Each step must still check its inputs
+at runtime, including representation, dtype, sparsity and chunk requirements.
+
 ## Working with borrowed fields
 
 Run registered steps in a plan. Writes stay local to that run. Use `returns={"cells": None}` for the complete
@@ -81,8 +135,10 @@ holds the obs and var names, so it can also be read as a base.
 - `anndata:write` writes the fields it reads, with the obs and var names, to a new zarr store, as anndata writes it.
   For example, a later plan can load `[cells.zarr, pca.zarr]` to read the original X and a saved `[obsm, pca]` together.
 
-- `anndata:select` and `anndata:sort` make their output in memory: a backed or lazy field is read into memory.
-  `anndata:sort` with a `target` instead streams the sorted cells into a zarr store and reads it back backed.
+- `anndata:select` and `anndata:sort` without a `target` make their output in memory.
+  With a `target`, `anndata:sort` reorders Dask arrays lazily and computes them when writing the zarr
+  store. The `budget` controls reads of backed arrays. Dask uses its own chunks. Fields encoded as
+  `array`, `csr_matrix` or `csc_matrix` return backed. Fields encoded as `string-array` return in memory.
 
 - Each step says whether it takes a field in memory, lazy or backed, and refuses the others before computing.
   For a step that takes a field only in memory, load that field without `lazy` or `backed`.

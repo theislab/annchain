@@ -129,3 +129,24 @@ def test_the_cli_says_what_is_wrong(argv, message, base, tmp_path):
     files = {"chain": chain_file(base, tmp_path), "broken": broken}
     with pytest.raises(SystemExit, match=message):
         main([a.format(**files) for a in argv])
+
+
+@pytest.mark.parametrize("command", ["check", "chain", "inline"])
+def test_preflight_refuses_a_backed_input_before_any_step(base, tmp_path, command):
+    target = tmp_path / "out.zarr"
+    if command == "inline":
+        args = ["chain", "--input", f"raw={base}", "then", "anndata:load", "source=raw", "backed=[[layers, null]]",
+                "then", "anndata:write", "adata=adata", f"target={target}",
+                "then", "scanpy:log1p", "adata=adata", "use=[layers, null]", "out=[layers, log]"]  # fmt: skip
+    else:
+        steps = [
+            {"step": "anndata:load", "inputs": {"source": "raw"}, "backed": [["layers", None]]},
+            {"step": "anndata:write", "inputs": {"adata": "adata"}, "target": str(target)},
+            {"step": "scanpy:log1p", "inputs": {"adata": "adata"}, "use": ["layers", None], "out": ["layers", "log"]},
+        ]
+        path = tmp_path / "plan.yml"
+        path.write_text(yaml.safe_dump({"inputs": {"raw": str(base)}, "steps": steps}))
+        args = ["check", str(path)] if command == "check" else ["chain", "-f", str(path)]
+    with pytest.raises(SystemExit, match="scanpy:log1p.*backed.*anndata:load"):
+        main(args)
+    assert not target.exists()

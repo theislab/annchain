@@ -7,6 +7,8 @@ import scanpy as sc
 import scipy.sparse as sp
 from annchain_core import InputPaths, Plan, get_step
 from anndata.acc import A
+from dask import delayed
+from dask.callbacks import Callback
 from plans import run_step
 
 from annchain import (
@@ -15,6 +17,7 @@ from annchain import (
     log1p,
     normalize_total,
     pca,
+    preflight,
     split_labels,
 )
 
@@ -65,33 +68,54 @@ def test_fitted_values(adata):
     np.testing.assert_allclose(adata.uns["pca"]["variance_ratio"].sum(), 1, rtol=1e-6)  # all 6 components
 
 
-def test_normalized_values(adata):
-    x = adata.X.toarray().astype(np.float64)
-    adata = run_step(normalize_total, adata, use=("layers", None), out=["layers", "norm"], target_sum=100)["adata"]
-    np.testing.assert_allclose(adata.layers["norm"].toarray(), x / x.sum(1, keepdims=True) * 100, rtol=1e-5)
-    adata = run_step(log1p, adata, use=("layers", "norm"), out=["layers", "lognorm"])["adata"]
-    expected = np.log1p(x / x.sum(1, keepdims=True) * 100)
-    np.testing.assert_allclose(adata.layers["lognorm"].toarray(), expected, rtol=1e-5)
-    adata = run_step(normalize_total, adata, use=("layers", None), out=["layers", "default"])["adata"]
-    np.testing.assert_allclose(adata.layers["default"].toarray().sum(1), 1e4, rtol=1e-5)
+def test_normalize_total_default(adata):
+    result = run_step(normalize_total, adata, use=A.X, out=A.layers["norm"])["adata"]
+    np.testing.assert_allclose(result.layers["norm"].toarray().sum(1), 1e4, rtol=1e-5)
 
 
-@pytest.mark.parametrize("step", [normalize_total, log1p])
-@pytest.mark.parametrize("fmt", ["csr", "csc"])
-def test_normalized_keeps_the_sparse_format_as_float32(adata, fmt, step):
-    adata.X = adata.X.asformat(fmt).astype(np.float64)
-    adata = run_step(step, adata, use=("layers", None), out=["layers", "n"])["adata"]
-    assert adata.layers["n"].format == fmt and adata.layers["n"].dtype == np.float32
+@pytest.mark.parametrize("fmt", ["dense", "csr", "csc"])
+@pytest.mark.parametrize("lazy", [False, True])
+def test_normalization_preserves_input_and_format(adata, fmt, lazy):
+    x = adata.X.astype(np.int32 if lazy else np.float64)
+    original = x.toarray()
+    x = x.toarray() if fmt == "dense" else x.asformat(fmt)
+    adata.X = da.from_array(x, chunks=(50, 3)) if lazy else x
+    inputs = {"adata": "a"}
+    target = np.float64(100)
+    steps = [
+        {"step": normalize_total, "inputs": inputs, "use": A.X, "out": A.layers["norm"], "target_sum": target},
+        {"step": log1p, "inputs": inputs, "use": A.layers["norm"], "out": A.layers["log"]},
+    ]
+    with Callback(start=lambda _: pytest.fail("computed during the step")):
+        result = Plan({"a": adata}, steps, returns={"a": None}).run(preflight=preflight)["a"]
+    norm = original / original.sum(1, keepdims=True) * target
+    for name, expected in [("norm", norm), ("log", np.log1p(norm))]:
+        array = result.layers[name]
+        assert isinstance(array, da.Array) == lazy and array.dtype == np.float32
+        actual = array.compute() if lazy else array
+        assert actual.dtype == np.float32
+        if fmt != "dense":
+            assert actual.format == fmt
+            actual = actual.toarray()
+        np.testing.assert_allclose(actual, expected, rtol=1e-5)
+    after = adata.X.compute() if lazy else adata.X
+    np.testing.assert_array_equal(after if fmt == "dense" else after.toarray(), original)
 
 
-@pytest.mark.parametrize("name", ["scanpy:normalize_total", "scanpy:log1p"])
-def test_normalized_refuses_a_lazy_input(adata, name):
-    adata.X = da.from_array(adata.X.toarray())
-    step = {"step": name, "inputs": {"adata": "a"}, "use": ["layers", None], "out": ["layers", "n"]}
-    with pytest.raises(
-        TypeError, match=r"use \[layers, null\] is lazy, a dask array of \w+ blocks; this step takes it in memory"
-    ):
-        Plan({"a": adata}, [step]).run()
+def test_lazy_log1p_leaves_duplicate_sparse_entries_untouched():
+    block = sp.csr_matrix((np.array([2, 3], dtype=np.float32), [0, 0], [0, 2]), shape=(1, 1))
+    block.data.flags.writeable = False
+    x = da.from_delayed(delayed(block), shape=block.shape, dtype=block.dtype, meta=block)
+    result = run_step(log1p, ad.AnnData(x), use=A.X, out=A.layers["log"])["adata"]
+    np.testing.assert_allclose(result.layers["log"].compute().toarray(), [[np.log1p(5)]])
+    np.testing.assert_array_equal(block.data, [2, 3])
+
+
+@pytest.mark.parametrize("op", [normalize_total, log1p])
+def test_normalization_refuses_backed_input_at_runtime(base, op):
+    adata = run_step(load, InputPaths(base), backed=[A.X])["adata"]
+    with pytest.raises(TypeError, match=r"use \[layers, null\] is backed"):
+        run_step(op, adata, use=A.X, out=A.layers["n"])
 
 
 @pytest.mark.parametrize(

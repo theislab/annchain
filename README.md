@@ -29,9 +29,14 @@ PlanError: step 2 (scanpy:normalize_total): reads ['[layers, counts]'] of 'adata
 step 4 (scanpy:pca): reads ['[var, hvg]'] of 'adata', which no input or earlier step provides
 ```
 
-From a shell or a workflow engine, the `annchain` command does the same: `annchain check plan.yaml`, then
-`annchain chain -f plan.yaml`; `annchain list` shows the installed steps and `annchain bind STEP --set KEY=VALUE`
-what one reads and writes. It uses only annchain-core’s public API.
+Add `lazy: [[layers, null]]` to the load step to read X as a Dask array. Both `scanpy:normalize_total`
+and `scanpy:log1p` keep their results lazy.
+
+Run `annchain check plan.yaml` to check a file or `annchain chain -f plan.yaml` to run it. Both commands
+catch known representation conflicts, such as loading X with `backed` before normalization. In Python, pass
+`preflight=annchain.preflight` to `check` or `run` for the same checks.
+
+`annchain list` shows the installed steps and `annchain bind STEP --set KEY=VALUE` shows what one reads and writes.
 
 - [Documentation](https://annchain.readthedocs.io): every step, fields, bases and stores.
 - [annchain-core](https://github.com/theislab/annchain-core): the engine, the plans and the checks.
