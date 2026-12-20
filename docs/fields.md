@@ -51,7 +51,9 @@ def double(adata: ad.AnnData, *, use: LayerAcc, out: LayerAcc):
 
 `accepts` names parameters in `reads`. A list of individual fields applies the check to each field,
 including each member of a collection. `produces` names parameters in `writes` or a new output whose
-arrays all have the same representation. Use a fixed mode such as `"memory"` when a step always materializes its result.
+arrays all have the same representation. Each key in `produces` must identify exactly one of these.
+Use distinct names for the write parameter and the output. Use a fixed mode such as `"memory"` when a
+step always materializes its result.
 
 `SameRepresentationAs("use")` follows a single field read from one input. If `use` is lazy, `out` is lazy too,
 so preflight catches a later `scanpy:log1p` reading it. If the source representation is unknown, the result

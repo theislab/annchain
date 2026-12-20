@@ -1,3 +1,5 @@
+from copy import deepcopy
+
 import anndata as ad
 import dask.array as da
 import numpy as np
@@ -31,10 +33,10 @@ def transform(use=X, name="cells", op=normalize_total):
 
 @pytest.mark.parametrize("op", [normalize_total, log1p])
 @pytest.mark.parametrize("mode", ["lazy", "backed"])
-def test_load_prefix_and_renamed_selection(base, op, mode):
+def test_load_prefix_and_renamed_selection_survive_deepcopy(base, op, mode):
     pick = {"step": select_fields, "inputs": {"adata": "cells"}, "keep": [A.X]}
     steps = [read(**{mode: [["layers"]]}), pick, transform(A.X, "selected", op)]
-    plan = Plan({"raw": InputPaths(base)}, steps)
+    plan = Plan({"raw": InputPaths(base)}, deepcopy(steps))
     plan.check()
     with pytest.raises(PlanError, match=rf"step 3 .*{op.name}.*use .*selected.*{mode} from step 1 .*load.*memory"):
         plan.run(preflight=preflight)
@@ -143,6 +145,14 @@ def test_invalid_representation_declarations(case, options, error):
         representations(**options)(invalid)
 
 
+def test_produces_cannot_name_both_a_write_and_an_output():
+    @step("tests:ambiguous_output", writes={"adata": ["out"]}, outputs={"out": ad.AnnData})
+    def ambiguous(adata: ad.AnnData, *, out: LayerAcc): ...
+
+    with pytest.raises(ValueError, match="'out'.*both a write parameter and an output"):
+        representations(produces={"out": "lazy"})(ambiguous)
+
+
 def test_new_output_is_checked_under_its_plan_name(adata):
     @representations(produces={"result": "lazy"})
     @step("tests:lazy_output", outputs={"result": (ad.AnnData, [["layers", None]])})
@@ -158,7 +168,7 @@ def test_sort_into_a_target_feeds_backed_x_to_the_next_step(adata, tmp_path):
     target = tmp_path / "sorted.zarr"
     middle = {"step": sort, "inputs": {"adata": "cells"}, "by": [["obs", "drug"]], "target": target}
     with pytest.raises(PlanError, match="backed from step 1 .*sort"):
-        Plan({"cells": adata}, [middle, transform(name="sorted")]).run(preflight=preflight)
+        Plan({"cells": adata}, [deepcopy(middle), transform(name="sorted")]).run(preflight=preflight)
     assert not target.exists()
 
 
