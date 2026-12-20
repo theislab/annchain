@@ -31,8 +31,7 @@ from annchain._utils import (
     RAW_ERROR,
     SLOTS,
     accessor,
-    adata_element,
-    adata_fields,
+    adata_elements,
     tuple_path,
 )
 
@@ -236,10 +235,7 @@ def load_fields(
     )
     adata = ad.AnnData(obs=obs, var=var)  # before the fields: setting obs re-indexes obsm dataframes
     for part in (base, *parts.values()):
-        for f in adata_fields(part):
-            if f[0] in ("obs", "var"):
-                continue
-            value = adata_element(part, f)
+        for f, value in adata_elements(part):
             if part is not base and f[0] == "obsm" and isinstance(value, pd.DataFrame):  # numbered obs names
                 value.index = adata.obs_names.rename(value.index.name)  # with its own index name, as anndata reads it
             adata[accessor(f)] = value  # type: ignore[index]

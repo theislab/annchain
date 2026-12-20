@@ -143,10 +143,11 @@ def adata_fields(adata: ad.AnnData) -> Iterable[tuple]:
         yield from ((slot, key) for key in getattr(adata, slot).keys())
 
 
-def adata_element(adata: ad.AnnData, field: tuple) -> Any:
-    """One element of an in-memory AnnData, including X at ("layers", None)."""
-    slot, key = field
-    return getattr(adata, slot)[key]
+def adata_elements(adata: ad.AnnData, slots: Iterable[str] = SLOTS[2:]) -> Iterable[tuple[tuple, Any]]:
+    """Yield paths and values from the requested mappings, skipping axis columns by default."""
+    for slot in slots:
+        for key, value in getattr(adata, slot).items():
+            yield (slot, key), value
 
 
 def project_fields(adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnData:
@@ -164,9 +165,11 @@ def project_fields(adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnD
 
     out = ad.AnnData(obs=frame("obs"), var=frame("var"), raw=adata.raw if paths is None else None)
     for slot in SLOTS[2:]:
-        for key, value in getattr(adata, slot).items():
+        mapping = getattr(adata, slot)
+        for key in mapping:
             if not wanted((slot, key)):
                 continue
+            value = mapping[key]
             if slot != "uns":
                 out[accessor((slot, key))] = _element(value)  # type: ignore[index]
                 continue

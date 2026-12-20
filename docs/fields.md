@@ -30,6 +30,10 @@ For example, assigning `adata.X = adata.X * 2` replaces X locally. `adata.X *= 2
 and is forbidden. Preserve both axes and their order. To subset or reorder an axis, return a new AnnData
 as `anndata:select` and `anndata:sort` do.
 
+`anndata:select_fields` receives the fields named by `keep`, removes any fields named by `drop` from its
+private AnnData and returns that object. If a step returns multiple AnnData outputs, each needs its own
+container. They can share array storage.
+
 A step borrows every field it reads, even at its last use. For example, returning `{"out": adata[use]}`
 with `use=A.X` and `out=A.layers["counts"]` can leave the layer sharing the caller’s X after the engine
 drops X. A later step must still copy before changing the layer.

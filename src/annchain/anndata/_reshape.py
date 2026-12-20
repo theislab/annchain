@@ -23,12 +23,10 @@ from annchain._utils import (
     ARRAY_ENCODINGS,
     ARRAY_SLOTS,
     accessor,
-    adata_element,
-    adata_fields,
+    adata_elements,
     field_in,
     is_backed,
     kind,
-    project_fields,
     tuple_path,
 )
 from annchain._utils import mask as as_mask
@@ -140,7 +138,7 @@ def select_fields(
 
     Use this step when a later step reads a whole object but should see only a subset of its fields.
     The original object remains available to other steps. Arrays can share storage, including lazy graphs
-    and backed data. Frames are copied.
+    and backed data. The result has its own obs and var frames, which can share column storage.
 
     Parameters
     ----------
@@ -154,8 +152,14 @@ def select_fields(
     - {step: "anndata:select_fields", inputs: {adata: adata}, keep: [[obsm, pca], [obs]]}
     - {step: "anndata:select_fields", inputs: {adata: adata}, drop: [[layers, null]]}
     """
+    # The handler already gave us a private selection of keep.
     dropped = [tuple_path(field) for field in drop]
-    return project_fields(adata, [f for f in adata_fields(adata) if not field_is_under_any(f, dropped)])
+    for slot in {f[0] for f in dropped}:
+        mapping = getattr(adata, slot)
+        for key in list(mapping.keys()):
+            if field_is_under_any((slot, key), dropped):
+                del mapping[key]
+    return adata
 
 
 def budget_bytes(budget: Any) -> int:
@@ -228,10 +232,7 @@ def sort(
     - {step: "anndata:sort", inputs: {adata: adata}, by: [[obs, drug]], mask: [obs, expressed], target: sorted.zarr, budget: "512 MiB"}
     """
     if target is not None:
-        for f in adata_fields(adata):
-            if f[0] not in ("layers", "obsm", "obsp"):
-                continue
-            x = adata_element(adata, f)
+        for f, x in adata_elements(adata, ("layers", "obsm", "obsp")):
             if isinstance(x, fau.DaskArray | fau.CSCDataset) or (f[0] == "obsp" and is_backed(x)):
                 raise TypeError(
                     f"{format_field(f)} is {kind(x)}; a sort into a target copies X, layers and obsm in memory "
@@ -330,9 +331,7 @@ def concat(
     - {step: "anndata:concat", inputs: {parts: {plate1: p1, plate2: p2}}, label: plate, index_unique: "-"}
     - {step: "anndata:concat", inputs: {parts: {ctrl: c, treated: t}}, join: outer}
     """
-    backed = [
-        format_field((k, *f)) for k, p in parts.items() for f in adata_fields(p) if is_backed(adata_element(p, f))
-    ]
+    backed = [format_field((k, *f)) for k, p in parts.items() for f, x in adata_elements(p) if is_backed(x)]
     if len(backed) > 0:
         raise TypeError(f"{backed} are backed; concat takes members in memory or lazy")
     names = pd.Index(np.concatenate([p.obs_names for p in parts.values()]))

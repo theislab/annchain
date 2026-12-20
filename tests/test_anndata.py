@@ -58,11 +58,29 @@ def reader():
     return {"step": reads_x, "inputs": {"adata": "adata"}}, seen
 
 
-def test_discovery_only_needs_names(adata, base):
+def test_discovery_only_needs_names(adata, base, monkeypatch):
+    def unexpected(self, key):
+        pytest.fail(f"discovery fetched {key!r}")
+
+    monkeypatch.setattr(pd.DataFrame, "__getitem__", unexpected)
+    monkeypatch.setattr(type(adata.layers), "__getitem__", unexpected)
     paths = load_step.inputs["source"](base)
     on_disk = load_step.field_handlers["fields"]
     expected = {("layers", None), ("obs", "drug"), ("var", "shared")}
     assert set(HANDLER.fields(adata)) == set(on_disk.fields(paths)) == expected
+
+
+def test_selecting_obs_does_not_slice_layers_on_a_view(adata, monkeypatch):
+    adata.layers["counts"] = adata.X
+    view = adata[[1, 4, 8]]
+
+    def unexpected(self, key):
+        pytest.fail(f"selection fetched layer {key!r}")
+
+    monkeypatch.setattr(type(view.layers), "__getitem__", unexpected)
+    selected = HANDLER.select(view, [("obs", "drug")])
+    assert list(selected.obs_names) == list(view.obs_names)
+    assert set(HANDLER.fields(selected)) == {("obs", "drug")}
 
 
 def test_load_reads_only_the_fields_asked_for(base, adata):
@@ -277,6 +295,25 @@ def test_select_fields_keeps_what_keep_names_but_drop_does_not(adata):
     assert list(out.obs_names) == list(adata.obs_names)
     assert np.shares_memory(out.obsm["pca"], adata.obsm["pca"])
     assert set(HANDLER.fields(run_step(select_fields, adata)["selected"])) == set(HANDLER.fields(adata))
+
+
+@pytest.mark.parametrize("drop", [[], [["layers"], ["obs", "drug"], ["uns"]]])
+def test_select_fields_reuses_the_private_selection(adata, drop, monkeypatch):
+    adata.layers["counts"] = adata.X
+    adata.uns["fit"] = {"x": 1}
+    original = set(HANDLER.fields(adata))
+    select_input = HANDLER.select
+    seen = []
+
+    def record(value, fields):
+        seen.append(select_input(value, fields))
+        return seen[-1]
+
+    monkeypatch.setattr(HANDLER, "select", record)
+    out = run_step(select_fields, adata, drop=drop)["selected"]
+    assert out is seen[0] and out is not adata
+    assert set(HANDLER.fields(out)) == ({("var", "shared")} if drop else original)
+    assert set(HANDLER.fields(adata)) == original
 
 
 def test_select_fields_keeps_only_the_fields_kept(base):
