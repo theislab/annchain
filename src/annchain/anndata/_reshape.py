@@ -23,6 +23,7 @@ from annchain._utils import (
     ARRAY_ENCODINGS,
     ARRAY_SLOTS,
     accessor,
+    adata_element,
     adata_fields,
     field_in,
     is_backed,
@@ -227,10 +228,11 @@ def sort(
     - {step: "anndata:sort", inputs: {adata: adata}, by: [[obs, drug]], mask: [obs, expressed], target: sorted.zarr, budget: "512 MiB"}
     """
     if target is not None:
-        for f, x in adata_fields(adata).items():
-            if f[0] in ("layers", "obsm", "obsp") and (
-                isinstance(x, fau.DaskArray | fau.CSCDataset) or (f[0] == "obsp" and is_backed(x))
-            ):
+        for f in adata_fields(adata):
+            if f[0] not in ("layers", "obsm", "obsp"):
+                continue
+            x = adata_element(adata, f)
+            if isinstance(x, fau.DaskArray | fau.CSCDataset) or (f[0] == "obsp" and is_backed(x)):
                 raise TypeError(
                     f"{format_field(f)} is {kind(x)}; a sort into a target copies X, layers and obsm in memory "
                     "or backed as a dense array or CSR, and obsp in memory"
@@ -328,7 +330,9 @@ def concat(
     - {step: "anndata:concat", inputs: {parts: {plate1: p1, plate2: p2}}, label: plate, index_unique: "-"}
     - {step: "anndata:concat", inputs: {parts: {ctrl: c, treated: t}}, join: outer}
     """
-    backed = [format_field((k, *f)) for k, p in parts.items() for f, x in adata_fields(p).items() if is_backed(x)]
+    backed = [
+        format_field((k, *f)) for k, p in parts.items() for f in adata_fields(p) if is_backed(adata_element(p, f))
+    ]
     if len(backed) > 0:
         raise TypeError(f"{backed} are backed; concat takes members in memory or lazy")
     names = pd.Index(np.concatenate([p.obs_names for p in parts.values()]))

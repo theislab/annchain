@@ -137,14 +137,16 @@ def _element(value: Any) -> Any:
     return value
 
 
-def adata_fields(adata: ad.AnnData) -> dict[tuple, Any]:
-    """The elements of an AnnData keyed by their field paths."""
-    out: dict[tuple, Any] = {
-        (df, c): getattr(adata, df)[c] for df in ("obs", "var") for c in getattr(adata, df).columns
-    }
-    for slot in SLOTS[2:]:
-        out |= {(slot, k): v for k, v in getattr(adata, slot).items()}
-    return out
+def adata_fields(adata: ad.AnnData) -> Iterable[tuple]:
+    """The field names, without retrieving columns or arrays."""
+    for slot in SLOTS:
+        yield from ((slot, key) for key in getattr(adata, slot).keys())
+
+
+def adata_element(adata: ad.AnnData, field: tuple) -> Any:
+    """One element of an in-memory AnnData, including X at ("layers", None)."""
+    slot, key = field
+    return getattr(adata, slot)[key]
 
 
 def project_fields(adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnData:
@@ -203,11 +205,19 @@ class AnnDataFieldHandler:
         return tuple_path(field)
 
     fields = staticmethod(adata_fields)
+    get = staticmethod(adata_element)
     project = staticmethod(project_fields)
 
-    def select(self, adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnData:
+    def same_element(self, old: Any, new: Any) -> bool:
+        # pandas can give a fresh wrapper for the same column.
+        return type(old) is type(new) and isinstance(old, pd.Series | pd.DataFrame) and old.equals(new)
+
+    def check_selection(self, adata: ad.AnnData, fields: Iterable[tuple] | None) -> None:
         if fields is None and adata.raw is not None:
             raise ValueError(RAW_ERROR)
+
+    def select(self, adata: ad.AnnData, fields: Iterable[tuple] | None) -> ad.AnnData:
+        self.check_selection(adata, fields)
         return project_fields(adata, fields)
 
     def put(self, adata: ad.AnnData, field: tuple | AdRef | RefAcc, element: Any) -> None:

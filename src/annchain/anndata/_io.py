@@ -2,8 +2,8 @@
 
 A load reads a base (zarr or ``.h5ad``) and the stores written for it as one AnnData, each with anndata-utils'
 ``read_anndata``. Each field is read into memory,
-``lazy`` (a dask array) or ``backed`` (left on disk: a zarr array or a sparse dataset); the load refuses, before
-anything runs, to read lazy or backed what is not an array in a zarr store. A write writes the fields it reads, with the obs and var names, to a new
+``lazy`` (a dask array) or ``backed`` (left on disk: a zarr array or a sparse dataset); the load checks storage compatibility
+before reading the selected data. A write writes the fields it reads, with the obs and var names, to a new
 zarr store: a later load takes it after its base.
 """
 
@@ -24,7 +24,17 @@ from annchain_core.fields.utils import field_is_under, field_is_under_any, field
 from anndata.acc import AdRef, MapAcc, RefAcc
 from anndata_utils import read_anndata
 
-from annchain._utils import ARRAY_ENCODINGS, ARRAY_SLOTS, HANDLER, RAW_ERROR, SLOTS, accessor, adata_fields, tuple_path
+from annchain._utils import (
+    ARRAY_ENCODINGS,
+    ARRAY_SLOTS,
+    HANDLER,
+    RAW_ERROR,
+    SLOTS,
+    accessor,
+    adata_element,
+    adata_fields,
+    tuple_path,
+)
 
 H5 = (".h5ad", ".h5")
 
@@ -108,7 +118,7 @@ class AnnDataPaths(InputPaths):
 
 
 class AnnDataPathsFieldHandler:
-    """The fields of a base and its stores, each a :class:`Stored`, from metadata: no obs or var names are read.
+    """The fields of a base and its stores, from metadata alone.
 
     Listing them refuses stores of another shape than the base's and a field in two of them; selecting refuses a whole
     read of a base with ``.raw``.
@@ -118,11 +128,12 @@ class AnnDataPathsFieldHandler:
     parse = HANDLER.parse
     path = HANDLER.path
 
-    def fields(self, paths: AnnDataPaths) -> dict[tuple, Stored]:
-        return paths.listed.where
+    def fields(self, paths: AnnDataPaths) -> Iterable[tuple]:
+        return paths.listed.where.keys()
 
     def select(self, paths: AnnDataPaths, fields: Iterable[tuple] | None) -> AnnDataPaths:
-        paths.listed.selected(fields)
+        if fields is None and paths.listed.has_raw:
+            raise ValueError(RAW_ERROR)
         return paths
 
 
@@ -229,9 +240,10 @@ def load_fields(
     )
     adata = ad.AnnData(obs=obs, var=var)  # before the fields: setting obs re-indexes obsm dataframes
     for part in (base, *parts.values()):
-        for f, value in adata_fields(part).items():
+        for f in adata_fields(part):
             if f[0] in ("obs", "var"):
                 continue
+            value = adata_element(part, f)
             if part is not base and f[0] == "obsm" and isinstance(value, pd.DataFrame):  # numbered obs names
                 value.index = adata.obs_names.rename(value.index.name)  # with its own index name, as anndata reads it
             adata[accessor(f)] = value  # type: ignore[index]

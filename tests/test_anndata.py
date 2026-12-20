@@ -58,6 +58,15 @@ def reader():
     return {"step": reads_x, "inputs": {"adata": "adata"}}, seen
 
 
+def test_discovery_only_needs_names(adata, base):
+    paths = load_step.inputs["source"](base)
+    on_disk = load_step.field_handlers["fields"]
+    expected = {("layers", None), ("obs", "drug"), ("var", "shared")}
+    assert set(HANDLER.fields(adata)) == set(on_disk.fields(paths)) == expected
+    assert HANDLER.get(adata, ("layers", None)) is adata.X
+    assert not hasattr(on_disk, "get")
+
+
 def test_load_reads_only_the_fields_asked_for(base, adata):
     loaded = Plan(
         {"cells": InputPaths(base)}, [load(fields=[("layers", None), ["obs", "drug"]])], returns={"adata": None}
@@ -224,6 +233,8 @@ def test_a_chain_reads_what_an_earlier_plan_writes(base, tmp_path):
 
 def test_a_whole_object_with_raw_is_refused(adata, tmp_path):
     adata.raw = adata
+    with pytest.raises(ValueError, match="AnnData.raw"):
+        HANDLER.check_selection(adata, None)
     adata.write_zarr(path := tmp_path / "raw.zarr")
     with pytest.raises(PlanError, match="AnnData.raw"):
         Plan({"cells": InputPaths(path)}, [load()]).check()

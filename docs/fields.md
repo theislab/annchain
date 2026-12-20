@@ -42,7 +42,9 @@ A read of `[layers]` keeps all layers, including X. See the
 - Backed arrays can refer to the source store. Never write through them, even if the backend allows it.
 
 A whole in-memory result preserves `.raw`. Reading the whole AnnData in a step, including loading a
-base with `fields=None`, fails if it has `.raw`. Select explicit fields or remove `.raw` from a private copy.
+base with `fields=None`, fails if it has `.raw`. Planning catches this for existing files and in-memory
+inputs. For intermediate results the handler checks when the step receives the object. Select explicit fields
+or remove `.raw` from a private copy.
 
 ## Bases and stores
 
