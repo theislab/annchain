@@ -66,7 +66,7 @@ def _check_hvg(use: LayerAcc, out: AdRef, n_top: int, flavor: str, mask_obs: AdR
         raise ValueError(f"flavor is one of {', '.join(HVG_FLAVORS)}, not {flavor!r}")
 
 
-@representations(accepts={"use": {"memory", "lazy"}}, produces={"out": "memory"})
+@representations(accepts={"use": {"memory", "lazy"}})
 @step(
     "scanpy:highly_variable_genes",
     reads={"adata": ["use", "mask_obs", "batch"]},

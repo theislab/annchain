@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence, Set
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 import anndata as ad
@@ -19,6 +19,8 @@ type _Accepts = dict[str, frozenset[Mode]]
 # A pair identifies the input and read parameter whose mode the result preserves.
 type _Produces = dict[str, Mode | tuple[str, str]]
 _MODES = {"memory", "lazy", "backed"}
+# obsm and varm can hold DataFrames, so an output-wide promise about arrays isn't enough there.
+_ARRAY_ONLY = ("layers", "obsp", "varp")
 _RULES: dict[str, tuple[_Accepts, _Produces]] = {}
 
 
@@ -37,7 +39,8 @@ def representations(
     """Describe array representations for preflight. Place above ``@step``.
 
     ``accepts`` maps read parameters to sets of modes. ``produces`` maps write parameters or
-    new output names to a mode or ``SameRepresentationAs(read_parameter)``. Modes are ``memory``, ``lazy`` (Dask) and ``backed``.
+    new output names to a mode or ``SameRepresentationAs(read_parameter)``. Rules apply only to
+    individually named array fields. Modes are ``memory``, ``lazy`` (Dask) and ``backed``.
     The step still checks its actual arguments when it runs.
     """
     reads = {key: frozenset(modes) for key, modes in (accepts or {}).items()}
@@ -79,12 +82,17 @@ def _paths(bound: BoundStep, key: str) -> tuple[tuple, ...]:
     return value if key in bound.step.lists else (value,)
 
 
+def _individual(path: tuple) -> bool:
+    return len(path) == 2 and path[0] in ARRAY_SLOTS
+
+
 @dataclass
 class _Arrays:
     """Known representations of one plan object, with its caller-supplied value if available."""
 
     value: object = None
     fields: dict[tuple, tuple[Mode | None, str]] = field(default_factory=dict)
+    sorted_at: str | None = None
 
     def source(self, path: tuple) -> tuple[Mode | None, str]:
         for prefix in (path, path[:1]):
@@ -94,6 +102,11 @@ class _Arrays:
         value = self.value
         if isinstance(value, ad.AnnData) and not value.is_view and not value.isbacked:
             x = getattr(value, path[0])[path[1]]
+            if self.sorted_at is not None:
+                # Sorting into a store backs numeric arrays, but string arrays come back in memory.
+                if isinstance(x, np.ndarray | fau.CSBase) and x.dtype.kind in "biufc":
+                    return "backed", self.sorted_at
+                return None, self.sorted_at
             if isinstance(x, fau.DaskArray):
                 return "lazy", "plan input"
             if is_backed(x):
@@ -103,26 +116,25 @@ class _Arrays:
         return None, "plan input"
 
 
-def _output(call: PlanStep, bound: BoundStep, arrays: dict[str, _Arrays], origin: str, mode: Mode | None) -> _Arrays:
+def _output(call: PlanStep, bound: BoundStep, arrays: dict[str, _Arrays], origin: str) -> _Arrays:
     """Infer a new object's array modes when they depend on parameters or an input."""
-    if bound.name == "anndata:select_fields":
+    if bound.name == "anndata:select_fields" or (bound.name == "anndata:sort" and bound.targets):
         src = call.inputs["adata"]
         assert isinstance(src, str)
         source = arrays[src]
-        return _Arrays(source.value, source.fields.copy())
+        if bound.targets:
+            # Only caller-supplied fields have a known dtype. Earlier writes may have any encoding.
+            return _Arrays(source.value, dict.fromkeys(source.fields, (None, origin)), sorted_at=origin)
+        return replace(source, fields=source.fields.copy())
     result = _Arrays()
     if bound.name == "anndata:load":
-        mode = "memory"
         for path in _paths(bound, "lazy"):
             result.fields[path] = "lazy", origin
         for path in _paths(bound, "backed"):
             result.fields[path] = "backed", origin
-    elif bound.name == "anndata:sort":
-        mode = "backed" if bound.targets else "memory"
-    # Only default slots that always contain arrays. obsm and varm can hold DataFrames.
-    if mode is not None:
-        for slot in ("layers", "obsp", "varp"):
-            result.fields.setdefault((slot,), (mode, origin))
+    if bound.name in {"anndata:load", "anndata:select", "anndata:sort"}:
+        for slot in _ARRAY_ONLY:
+            result.fields.setdefault((slot,), ("memory", origin))
     return result
 
 
@@ -146,7 +158,7 @@ def preflight(plan: Plan, steps: Sequence[BoundStep]) -> None:
             if not isinstance(src, str) or param in step.lists:
                 raise PlanError(f"{origin}: SameRepresentationAs({param!r}) requires a single field of one object")
             path = bound.field_paths[param]
-            if path is not None and len(path) == 2 and path[0] in ARRAY_SLOTS:
+            if path is not None and _individual(path):
                 produces[key] = arrays[src].source(path)[0]
 
         for inp, binding in call.inputs.items():
@@ -155,12 +167,12 @@ def preflight(plan: Plan, steps: Sequence[BoundStep]) -> None:
                 for key, allowed in accepts.items()
                 if key in step.reads.get(inp, ())
                 for path in _paths(bound, key)
-                if len(path) == 2 and path[0] in ARRAY_SLOTS
+                if _individual(path)
             ]
             writes: dict[tuple, Mode | None] = dict.fromkeys(bound.writes.get(inp, ()))
             for key, mode in produces.items():
                 if key in step.writes.get(inp, ()):
-                    writes.update(dict.fromkeys(_paths(bound, key), mode))
+                    writes.update((p, mode) for p in _paths(bound, key) if _individual(p))
 
             names = [binding] if isinstance(binding, str) else binding.values()
             for name in names:
@@ -179,8 +191,12 @@ def preflight(plan: Plan, steps: Sequence[BoundStep]) -> None:
                 for path, produced in writes.items():
                     fields[path] = produced, origin
 
-        for out in bound.outputs:
+        for out, (_, paths) in bound.outputs.items():
             name = call.outputs.get(out, out)
-            arrays[name] = _output(call, bound, arrays, origin, produces.get(out))
+            arrays[name] = _output(call, bound, arrays, origin)
+            if out in produces and isinstance(paths, tuple):
+                for path in paths:
+                    if len(path) == 2 and path[0] in _ARRAY_ONLY:
+                        arrays[name].fields[path] = produces[out], origin
     if problems:
         raise PlanError("\n".join(problems))

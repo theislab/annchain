@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from annchain_core import InputPaths, Plan, PlanError, get_step, step
-from anndata.acc import A, LayerAcc, MultiAcc
+from anndata.acc import A, LayerAcc, MapAcc, MultiAcc
 
 from annchain import (
     SameRepresentationAs,
@@ -164,6 +164,29 @@ def lazy_or_metadata(adata: ad.AnnData, *, fields: list[LayerAcc | MultiAcc]):
     assert all(isinstance(adata[f], da.Array | pd.DataFrame) for f in fields)
 
 
+def test_slot_write_does_not_assign_an_array_mode_to_metadata(adata):
+    @representations(produces={"out": "memory"})
+    @step("tests:mixed_slot", writes={"adata": ["out"]})
+    def mixed(adata: ad.AnnData, *, out: MapAcc):
+        return {("obsm", "meta"): adata.obs.copy(), ("obsm", "embedding"): np.ones((adata.n_obs, 2))}
+
+    write = {"step": mixed, "inputs": {"adata": "cells"}, "out": ["obsm"]}
+    consume = {"step": lazy_or_metadata, "inputs": {"adata": "cells"}, "fields": [["obsm", "meta"]]}
+    Plan({"cells": adata}, [write, consume]).run(preflight=preflight)
+
+
+@pytest.mark.parametrize("use", [X, ("layers", "other")])
+def test_slot_write_leaves_both_template_and_other_fields_unknown(use):
+    @representations(produces={"out": "lazy"})
+    @step(f"tests:slot_{use[1]}", writes={"adata": ["out", X]})
+    def create(adata: ad.AnnData, *, out: MapAcc):
+        return {X: da.ones(adata.shape), ("layers", "other"): da.ones(adata.shape)}
+
+    write = {"step": create, "inputs": {"adata": "cells"}, "out": ["layers"]}
+    consume = {**transform(use), "out": ["obsm", "norm"]}
+    Plan({"cells": ad.AnnData(shape=(2, 2))}, [write, consume]).check(preflight=preflight)
+
+
 @pytest.mark.parametrize(("op", "name"), [(load, "cells"), (select, "selected"), (sort, "sorted")])
 def test_output_array_defaults_skip_dataframes(adata, tmp_path, op, name):
     adata.obsm["meta"] = adata.obs.copy()
@@ -215,13 +238,16 @@ def test_produces_cannot_name_both_a_write_and_an_output():
 
 def test_new_output_is_checked_under_its_plan_name(adata):
     @representations(produces={"result": "lazy"})
-    @step("tests:lazy_output", outputs={"result": (ad.AnnData, [["layers", None]])})
+    @step("tests:lazy_output", outputs={"result": (ad.AnnData, [X, ["layers"]])})
     def create(adata: ad.AnnData):
-        return ad.AnnData(da.from_array(adata.X))
+        x = da.from_array(adata.X)
+        return ad.AnnData(x, layers={"other": x})
 
     make = {"step": create, "inputs": {"adata": "input"}, "outputs": {"result": "cells"}}
     with pytest.raises(PlanError, match="cells.*lazy from step 1"):
-        Plan({"input": adata}, [make, transform()]).check(preflight=preflight)
+        Plan({"input": adata}, [make, {**transform(), "out": ["obsm", "norm"]}]).check(preflight=preflight)
+    consume = {**transform(["layers", "other"]), "out": ["obsm", "norm"]}
+    Plan({"input": adata}, [make, consume]).check(preflight=preflight)
 
 
 def test_sort_into_a_target_feeds_backed_x_to_the_next_step(adata, tmp_path):
@@ -230,6 +256,16 @@ def test_sort_into_a_target_feeds_backed_x_to_the_next_step(adata, tmp_path):
     with pytest.raises(PlanError, match="backed from step 1 .*sort"):
         Plan({"cells": adata}, [deepcopy(middle), transform(name="sorted")]).run(preflight=preflight)
     assert not target.exists()
+
+
+def test_sort_into_a_target_keeps_string_layers_in_memory(adata, tmp_path):
+    adata.layers["calls"] = np.full(adata.shape, "a")
+    adata.write_zarr(path := tmp_path / "cells.zarr")
+    middle = {"step": sort, "inputs": {"adata": "cells"}, "by": [["obs", "drug"]], "target": tmp_path / "sorted.zarr"}
+    join = {"step": concat, "inputs": {"parts": {"one": "sorted"}}, "fields": [["layers", "calls"]]}
+    plan = Plan({"raw": InputPaths(path)}, [read(), middle, join], returns={"adata": None})
+    result = plan.run(preflight=preflight)
+    np.testing.assert_array_equal(result["adata"].layers["calls"], adata.layers["calls"])
 
 
 def test_recreated_slot_forgets_dropped_fields(base):

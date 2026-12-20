@@ -54,11 +54,11 @@ def double(adata: ad.AnnData, *, use: LayerAcc, out: LayerAcc):
     return {"out": x * 2}
 ```
 
-`accepts` names parameters in `reads`. A list of individual fields applies the check to each field,
-including each member of a collection. `produces` names parameters in `writes` or a new output whose
-arrays all have the same representation. Each key in `produces` must identify exactly one of these.
-Use distinct names for the write parameter and the output. Use a fixed mode such as `"memory"` when a
-step always materializes its result.
+Plugin declarations apply only to individual array fields. `accepts` names parameters in `reads`.
+A list checks each named array for every member of a collection. `produces` names a write parameter
+or a new output, using distinct names for each. A new output’s mode applies only to arrays listed
+individually in its field declaration. Whole-slot writes stay unknown. A step can still declare
+the mode of a specific field it writes in that slot.
 
 `SameRepresentationAs("use")` follows a single field read from one input. If `use` is lazy, `out` is lazy too,
 so preflight catches a later `scanpy:log1p` reading it. If the source representation is unknown, the result
@@ -66,8 +66,8 @@ stays unknown. The declaration says nothing about shared storage or permission t
 
 Preflight rejects only known conflicts. It skips whole-object and whole-slot reads and avoids inspecting
 views or backed AnnData objects that could load data. An output’s default array representation doesn’t
-apply to `obsm` or `varm` entries because they can be DataFrames. Each step must still check its inputs at runtime,
-including representation, dtype, sparsity and chunk requirements.
+apply to `obsm` or `varm` entries because they can be DataFrames. Each step must still check its inputs
+at runtime, including representation, dtype, sparsity and chunk requirements.
 
 ## Working with borrowed fields
 
@@ -131,8 +131,9 @@ holds the obs and var names, so it can also be read as a base.
 - `anndata:write` writes the fields it reads, with the obs and var names, to a new zarr store, as anndata writes it.
   For example, a later plan can load `[cells.zarr, pca.zarr]` to read the original X and a saved `[obsm, pca]` together.
 
-- `anndata:select` and `anndata:sort` make their output in memory: a backed or lazy field is read into memory.
-  `anndata:sort` with a `target` instead streams the sorted cells into a zarr store and reads it back backed.
+- `anndata:select` and `anndata:sort` without a `target` make their output in memory.
+  `anndata:sort` with a `target` streams the sorted cells into a zarr store. Numeric arrays are backed
+  and string arrays return in memory. Preflight defers the check when the storage encoding is uncertain.
 
 - Each step says whether it takes a field in memory, lazy or backed, and refuses the others before computing.
   For a step that takes a field only in memory, load that field without `lazy` or `backed`.

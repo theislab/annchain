@@ -48,7 +48,6 @@ def _select_axis(adata: ad.AnnData, axis: str, indexer: np.ndarray) -> ad.AnnDat
     return (adata[indexer] if axis == "obs" else adata[:, indexer]).to_memory(copy=True)
 
 
-@representations(produces={"selected": "memory"})
 @step(
     "anndata:select",
     reads={"adata": ["mask"]},
@@ -208,11 +207,11 @@ def sort(
     pandas' stable ``sort_values``: categorical columns sort in category order, missing values last. Only the rows (or
     columns) of the boolean ``mask`` are kept, as ``anndata:select`` then ``anndata:sort`` would; a mask selecting
     nothing is refused. With ``target``, the cells are written to that zarr store, as ``anndata:write`` writes, and
-    read back with every array backed, for data larger than memory. The result holds the same values with or without ``target``.
+    read back with numeric arrays backed and string arrays in memory. The result holds the same values with or without ``target``.
 
     Without ``target``, takes fields in memory, lazy or backed, and the result is in memory: lazy and backed fields
     are read. With ``target``, X, the layers and obsm are in memory or backed (dense or CSR); lazy X, layers and obsm
-    are refused (load them backed); obsp must be in memory; the result is backed. Dtypes are kept.
+    are refused (load them backed); obsp must be in memory. Dtypes are kept.
 
     Parameters
     ----------
